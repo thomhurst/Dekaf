@@ -77,6 +77,7 @@ public sealed partial class ConnectionPool :
     private readonly Func<TimeSpan, CancellationToken, ValueTask>? _reconnectBackoffDelay;
     private readonly Func<long>? _timestampProvider;
     private readonly Func<long> _statusTimestampProvider;
+    private ClientStateNotifier? _clientStateNotifier;
 
     private readonly ConcurrentDictionary<int, BrokerInfo> _brokers = new();
     private int[]? _brokerStatusSnapshot;
@@ -1392,6 +1393,7 @@ public sealed partial class ConnectionPool :
                 Volatile.Read(ref _capabilityObserver),
                 _metadataClusterIdentity,
                 ResolveMetricBrokerId);
+            connection.SetStateObserver(Volatile.Read(ref _clientStateNotifier));
 
             await connection.ConnectAsync(connectionSetupTimeout, cancellationToken).ConfigureAwait(false);
 
@@ -1726,6 +1728,7 @@ public sealed partial class ConnectionPool :
                 Volatile.Read(ref _capabilityObserver),
                 _metadataClusterIdentity,
                 ResolveMetricBrokerId);
+            connection.SetStateObserver(Volatile.Read(ref _clientStateNotifier));
 
             await connection.ConnectAsync(connectionSetupTimeout, cancellationToken).ConfigureAwait(false);
 
@@ -1964,7 +1967,9 @@ public sealed partial class ConnectionPool :
     {
         if (Volatile.Read(ref _disposed) == 0)
         {
-            BrokerMetrics.RecordConnectionFailure(GetMetricBrokerId(brokerId, host, port), _clientId, exception);
+            int metricBrokerId = GetMetricBrokerId(brokerId, host, port);
+            BrokerMetrics.RecordConnectionFailure(metricBrokerId, _clientId, exception);
+            Volatile.Read(ref _clientStateNotifier)?.OnConnectionFailed(metricBrokerId, host, port, exception);
         }
     }
 
@@ -3307,6 +3312,23 @@ public sealed partial class ConnectionPool :
         }
     }
 
+    /// <summary>
+    /// Reports this pool's broker connectivity to <paramref name="listener"/>. Called once by the
+    /// client that owns the pool, before it opens any connection; the pool disposes the returned
+    /// notifier, which the client also uses to report fatal errors.
+    /// </summary>
+    internal ClientStateNotifier AttachClientStateListener(IClientStateListener listener)
+    {
+        if (Volatile.Read(ref _clientStateNotifier) is not null)
+        {
+            throw new InvalidOperationException("A client state listener is already attached to this connection pool.");
+        }
+
+        var notifier = new ClientStateNotifier(listener, _loggerFactory?.CreateLogger<ClientStateNotifier>());
+        Volatile.Write(ref _clientStateNotifier, notifier);
+        return notifier;
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -3314,6 +3336,9 @@ public sealed partial class ConnectionPool :
             return;
         }
 
+        // Connections this disposal closes are not state changes the listener should see.
+        ClientStateNotifier? clientStateNotifier = Volatile.Read(ref _clientStateNotifier);
+        clientStateNotifier?.Stop();
         _disposeCts.Cancel();
         CancellationTokenSource? idleReaperCts;
         Task? idleReaperTask;
@@ -3340,6 +3365,11 @@ public sealed partial class ConnectionPool :
         }
 
         _sharedOAuthBearerTokenProvider?.Dispose();
+        if (clientStateNotifier is not null)
+        {
+            await clientStateNotifier.DisposeAsync().ConfigureAwait(false);
+        }
+
         _disposeCts.Dispose();
         _disposeLock.Dispose();
         // _scaleLock is not disposed, for the same reason as the setup locks in CloseAllAsync: a

@@ -277,6 +277,42 @@ The first start of a new group counts one `no_committed_offset` per partition. F
 
 All observable instruments are registered per client instance and stop reporting when the client is disposed.
 
+## Connectivity and Fatal-Error Notifications
+
+To react the moment a client loses or regains its brokers, for example to flip readiness, fail over or alert, register an `IClientStateListener` with `WithClientStateListener` on the producer, consumer, Share Consumer or Admin client builder. It is the push counterpart of polling `IKafkaClientStatusProvider.GetStatus()`:
+
+```csharp
+using Dekaf.Diagnostics;
+using Dekaf.Errors;
+
+await using var producer = Kafka.CreateProducer<string, string>()
+    .WithBootstrapServers("localhost:9092")
+    .WithClientStateListener(new ReadinessListener())
+    .Build();
+
+sealed class ReadinessListener : IClientStateListener
+{
+    public void OnBrokerStateChanged(BrokerStateChange change) =>
+        Console.WriteLine($"Broker {change.BrokerId} ({change.Host}:{change.Port}): {change.Kind} {change.DisconnectReason}");
+
+    public void OnConnectivityChanged(ClientConnectivityChange change) =>
+        Console.WriteLine(change.AllBrokersDown ? "No broker reachable" : "Brokers reachable again");
+
+    public void OnFatalError(KafkaException exception) =>
+        Console.WriteLine($"Client must be recreated: {exception.Message}");
+}
+```
+
+| Callback | When |
+|----------|------|
+| `OnBrokerStateChanged` | `Connected` when the client opens its first connection to a broker; `Disconnected` when the broker's last connection ends, with a `DisconnectReason` (`PeerClosed`, `IoError`, `Timeout`, `Authentication`, `Idle`); `ConnectionFailed` or `AuthenticationFailed` when an attempt fails while the broker has no open connection |
+| `OnConnectivityChanged` | `AllBrokersDown` is `true` when no broker connection is open and the latest connections or attempts failed, and `false` once a broker connects again |
+| `OnFatalError` | Once, with the first error that leaves the client unusable (`KafkaException.IsFatal`): the error that stopped a consumer's fetch, or the one that made a transactional producer fatal |
+
+Notifications report changes, not every attempt: a broker that keeps refusing connections reports `ConnectionFailed` once, until it connects again or fails differently. Connections the client closes itself (on disposal, or when it retires a connection) are not reported, and an idle close is reported but does not count towards `AllBrokersDown`. Callbacks run one at a time, in order, on a background task, never inline on the client's network loops. Exceptions they throw are logged and ignored. Each notification is allocated when the state changes, never per message.
+
+Clients created from a shared `KafkaClient` share its connections, so their builders reject `WithClientStateListener`.
+
 ## Broker-Side Telemetry (KIP-714)
 
 Independently of OpenTelemetry, Dekaf implements [KIP-714 client metrics push telemetry](https://cwiki.apache.org/confluence/display/KAFKA/KIP-714%3A+Client+metrics+and+observability). When a broker has a client-metrics subscription configured, Dekaf clients automatically push standard client metrics to the broker at the subscribed interval — no client configuration required.

@@ -71,6 +71,7 @@ public sealed class ProducerBuilder<TKey, TValue>
     private IAsyncSerializer<TKey>? _asyncKeySerializer;
     private IAsyncSerializer<TValue>? _asyncValueSerializer;
     private Microsoft.Extensions.Logging.ILoggerFactory? _loggerFactory;
+    private Dekaf.Diagnostics.IClientStateListener? _clientStateListener;
     private ulong? _bufferMemory;
     private int? _maxBlockMs;
     private int? _topicMetadataPropagationTimeoutMs;
@@ -1025,6 +1026,23 @@ public sealed class ProducerBuilder<TKey, TValue>
     }
 
     /// <summary>
+    /// Registers a listener notified when the client loses or regains broker connections, loses
+    /// every broker, or hits a fatal error, so the application can react without polling
+    /// <see cref="Dekaf.Diagnostics.IKafkaClientStatusProvider.GetStatus"/>. Callbacks run on a
+    /// background task, never inline on the client's network loops; exceptions they throw are
+    /// logged and ignored. See <see cref="Dekaf.Diagnostics.IClientStateListener"/>.
+    /// </summary>
+    /// <param name="listener">The listener. A later call replaces it.</param>
+    /// <exception cref="InvalidOperationException">The builder creates a client that shares a <c>KafkaClient</c>'s connections.</exception>
+    public ProducerBuilder<TKey, TValue> WithClientStateListener(Dekaf.Diagnostics.IClientStateListener listener)
+    {
+        ArgumentNullException.ThrowIfNull(listener);
+        ThrowIfClientOwnedConnectionSettings();
+        _clientStateListener = listener;
+        return this;
+    }
+
+    /// <summary>
     /// Sets the metadata recovery strategy for when all known brokers become unavailable.
     /// </summary>
     /// <param name="strategy">The recovery strategy to use.</param>
@@ -1853,7 +1871,8 @@ public sealed class ProducerBuilder<TKey, TValue>
             ScaleCooldownMsOverride = _scaleCooldownMsOverride,
             EnableDeliveryDiagnostics = _enableDeliveryDiagnostics,
             EnableMetricsPush = _enableMetricsPush,
-            ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : []
+            ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : [],
+            ClientStateListener = _clientStateListener
         };
 
         var metadataOptions = new MetadataOptions
@@ -2054,6 +2073,7 @@ public sealed class ConsumerBuilder<TKey, TValue>
     private TimeSpan _partitionStopTimeout = TimeSpan.FromSeconds(5);
     private IOffsetCommitObserver? _commitObserver;
     private Microsoft.Extensions.Logging.ILoggerFactory? _loggerFactory;
+    private Dekaf.Diagnostics.IClientStateListener? _clientStateListener;
     private bool _enablePartitionEof;
     private int _socketSendBufferBytes;
     private int _socketReceiveBufferBytes;
@@ -3035,6 +3055,23 @@ public sealed class ConsumerBuilder<TKey, TValue>
     public ConsumerBuilder<TKey, TValue> WithLoggerFactory(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory)
     {
         _loggerFactory = loggerFactory;
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a listener notified when the client loses or regains broker connections, loses
+    /// every broker, or hits a fatal error, so the application can react without polling
+    /// <see cref="Dekaf.Diagnostics.IKafkaClientStatusProvider.GetStatus"/>. Callbacks run on a
+    /// background task, never inline on the client's network loops; exceptions they throw are
+    /// logged and ignored. See <see cref="Dekaf.Diagnostics.IClientStateListener"/>.
+    /// </summary>
+    /// <param name="listener">The listener. A later call replaces it.</param>
+    /// <exception cref="InvalidOperationException">The builder creates a client that shares a <c>KafkaClient</c>'s connections.</exception>
+    public ConsumerBuilder<TKey, TValue> WithClientStateListener(Dekaf.Diagnostics.IClientStateListener listener)
+    {
+        ArgumentNullException.ThrowIfNull(listener);
+        ThrowIfClientOwnedConnectionSettings();
+        _clientStateListener = listener;
         return this;
     }
 
@@ -4024,7 +4061,8 @@ public sealed class ConsumerBuilder<TKey, TValue>
             EnableAdaptiveFetchSizing = _enableAdaptiveFetchSizing,
             AdaptiveFetchSizingOptions = _adaptiveFetchSizingOptions,
             EnableMetricsPush = _enableMetricsPush,
-            ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : []
+            ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : [],
+            ClientStateListener = _clientStateListener
         };
 
         var metadataOptions = new MetadataOptions
@@ -4190,6 +4228,7 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     private IDeserializer<TKey>? _keyDeserializer;
     private IDeserializer<TValue>? _valueDeserializer;
     private ILoggerFactory? _loggerFactory;
+    private Dekaf.Diagnostics.IClientStateListener? _clientStateListener;
     private int _socketSendBufferBytes;
     private int _socketReceiveBufferBytes;
     private int _connectionsPerBroker = 2;
@@ -4893,6 +4932,23 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
     }
 
     /// <summary>
+    /// Registers a listener notified when the client loses or regains broker connections, loses
+    /// every broker, or hits a fatal error, so the application can react without polling
+    /// <see cref="Dekaf.Diagnostics.IKafkaClientStatusProvider.GetStatus"/>. Callbacks run on a
+    /// background task, never inline on the client's network loops; exceptions they throw are
+    /// logged and ignored. See <see cref="Dekaf.Diagnostics.IClientStateListener"/>.
+    /// </summary>
+    /// <param name="listener">The listener. A later call replaces it.</param>
+    /// <exception cref="InvalidOperationException">The builder creates a client that shares a <c>KafkaClient</c>'s connections.</exception>
+    public ShareConsumerBuilder<TKey, TValue> WithClientStateListener(Dekaf.Diagnostics.IClientStateListener listener)
+    {
+        ArgumentNullException.ThrowIfNull(listener);
+        ThrowIfClientOwnedConnectionSettings();
+        _clientStateListener = listener;
+        return this;
+    }
+
+    /// <summary>
     /// Sets the number of TCP connections per broker. Default is 2.
     /// </summary>
     /// <param name="connectionsPerBroker">The number of connections per broker. Must be at least 1.</param>
@@ -5180,7 +5236,8 @@ public sealed class ShareConsumerBuilder<TKey, TValue>
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             RetryPolicy = _retryPolicy,
             EnableMetricsPush = _enableMetricsPush,
-            ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : []
+            ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : [],
+            ClientStateListener = _clientStateListener
         };
     }
 

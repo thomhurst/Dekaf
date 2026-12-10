@@ -1116,6 +1116,15 @@ public sealed class ProducerOptions
     } = [];
 
     /// <summary>
+    /// Listener notified when broker connectivity changes or the client hits a fatal error, or
+    /// <see langword="null"/> for none. See <see cref="Dekaf.Diagnostics.IClientStateListener"/>.
+    /// </summary>
+    public Dekaf.Diagnostics.IClientStateListener? ClientStateListener
+    {
+        get; init;
+    }
+
+    /// <summary>
     /// Whether the client pushes its metrics to the cluster through KIP-714 client telemetry
     /// (Java's <c>enable.metrics.push</c>). When false, the client sends no
     /// <c>GetTelemetrySubscriptions</c> or <c>PushTelemetry</c> requests. Default is true.

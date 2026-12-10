@@ -204,6 +204,9 @@ public sealed partial class KafkaConnection :
     // The first DisconnectReason wins: teardown re-enters MarkDisposed from several paths.
     private int _disconnectReason;
     private int _disconnectRecorded;
+    private IConnectionStateObserver? _stateObserver;
+    // 0: not reported, 1: open reported, 2: closed. Pairs every reported open with one close.
+    private int _stateReport;
     private int _idleClose;
     // Maps a bootstrap connection's endpoint to the broker that metadata later registered there.
     private readonly Func<string, int, int>? _brokerIdResolver;
@@ -636,6 +639,7 @@ public sealed partial class KafkaConnection :
         Touch(connectedTimestampMs);
         Volatile.Write(ref _lastConnectionStateChangeTimestampMs, connectedTimestampMs);
         Interlocked.Exchange(ref _connected, 1);
+        ReportOpened();
         if (Volatile.Read(ref _disposed) != 0)
         {
             // The connection died before it was marked connected, so MarkDisposed did not count it.
@@ -2534,10 +2538,30 @@ public sealed partial class KafkaConnection :
     {
         if (Interlocked.Exchange(ref _disconnectRecorded, 1) == 0)
         {
-            BrokerMetrics.RecordDisconnect(
-                GetMetricBrokerId(),
-                _clientId,
-                (DisconnectReason)Volatile.Read(ref _disconnectReason));
+            var reason = (DisconnectReason)Volatile.Read(ref _disconnectReason);
+            BrokerMetrics.RecordDisconnect(GetMetricBrokerId(), _clientId, reason);
+            if (_stateObserver is { } observer && Interlocked.Exchange(ref _stateReport, 2) == 1)
+            {
+                observer.OnConnectionClosed(GetMetricBrokerId(), _host, _port, reason);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sets the observer told when this connection opens and closes. Set before
+    /// <see cref="ConnectAsync(CancellationToken)"/>; once per connection.
+    /// </summary>
+    internal void SetStateObserver(IConnectionStateObserver? observer)
+    {
+        _stateObserver = observer;
+    }
+
+    private void ReportOpened()
+    {
+        // A concurrent close that already ran leaves 2, so the observer never sees a close first.
+        if (_stateObserver is { } observer && Interlocked.CompareExchange(ref _stateReport, 1, 0) == 0)
+        {
+            observer.OnConnectionOpened(GetMetricBrokerId(), _host, _port);
         }
     }
 

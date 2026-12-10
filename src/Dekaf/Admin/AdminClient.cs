@@ -105,6 +105,7 @@ public sealed partial class AdminClient :
                 AwsMskIamConfig = options.AwsMskIamConfig
             },
             loggerFactory);
+        AttachClientStateListener(options, _connectionPool);
 
         metadataOptions ??= new MetadataOptions
         {
@@ -188,6 +189,19 @@ public sealed partial class AdminClient :
             _telemetryMetricCollector,
             enabled: options.EnableMetricsPush);
         _ownsResources = ownsResources;
+        if (ownsResources)
+        {
+            AttachClientStateListener(options, connectionPool);
+        }
+    }
+
+    // Admin clients report connectivity only: none of their errors is fatal.
+    private static void AttachClientStateListener(AdminClientOptions options, IConnectionPool connectionPool)
+    {
+        if (options.ClientStateListener is { } listener && connectionPool is ConnectionPool ownedPool)
+        {
+            ownedPool.AttachClientStateListener(listener);
+        }
     }
 
     IReadOnlyList<string> IAdminClientConfigurationInfo.BootstrapServers => _options.BootstrapServers;
@@ -7894,6 +7908,15 @@ public sealed class AdminClientOptions
     } = [];
 
     /// <summary>
+    /// Listener notified when broker connectivity changes or the client hits a fatal error, or
+    /// <see langword="null"/> for none. See <see cref="Dekaf.Diagnostics.IClientStateListener"/>.
+    /// </summary>
+    public Dekaf.Diagnostics.IClientStateListener? ClientStateListener
+    {
+        get; init;
+    }
+
+    /// <summary>
     /// Whether the client pushes its metrics to the cluster through KIP-714 client telemetry
     /// (Java's <c>enable.metrics.push</c>). When false, the client sends no
     /// <c>GetTelemetrySubscriptions</c> or <c>PushTelemetry</c> requests. Default is true.
@@ -7941,6 +7964,7 @@ public sealed class AdminClientBuilder
     private RemoteCertificateValidationCallback? _remoteCertificateValidationCallback;
     private AwsMskIamConfig? _awsMskIamConfig;
     private ILoggerFactory? _loggerFactory;
+    private Dekaf.Diagnostics.IClientStateListener? _clientStateListener;
     private MetadataRecoveryStrategy _metadataRecoveryStrategy = MetadataRecoveryStrategy.Rebootstrap;
     private bool _metadataClusterCheckEnabled = true;
     private int _metadataRecoveryRebootstrapTriggerMs = 300000;
@@ -8296,6 +8320,23 @@ public sealed class AdminClientBuilder
     public AdminClientBuilder WithLoggerFactory(ILoggerFactory loggerFactory)
     {
         _loggerFactory = loggerFactory;
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a listener notified when the client loses or regains broker connections, loses
+    /// every broker, or hits a fatal error, so the application can react without polling
+    /// <see cref="Dekaf.Diagnostics.IKafkaClientStatusProvider.GetStatus"/>. Callbacks run on a
+    /// background task, never inline on the client's network loops; exceptions they throw are
+    /// logged and ignored. See <see cref="Dekaf.Diagnostics.IClientStateListener"/>.
+    /// </summary>
+    /// <param name="listener">The listener. A later call replaces it.</param>
+    /// <exception cref="InvalidOperationException">The builder creates a client that shares a <c>KafkaClient</c>'s connections.</exception>
+    public AdminClientBuilder WithClientStateListener(Dekaf.Diagnostics.IClientStateListener listener)
+    {
+        ArgumentNullException.ThrowIfNull(listener);
+        ThrowIfClientOwnedConnectionSettings();
+        _clientStateListener = listener;
         return this;
     }
 
@@ -8700,7 +8741,8 @@ public sealed class AdminClientBuilder
             Proxy = _proxy,
             BootstrapResolveTimeoutMs = _bootstrapResolveTimeoutMs,
             EnableMetricsPush = _enableMetricsPush,
-            ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : []
+            ApplicationMetrics = _applicationMetrics.Count > 0 ? _applicationMetrics.Values.ToArray() : [],
+            ClientStateListener = _clientStateListener
         };
 
         var metadataOptions = new MetadataOptions

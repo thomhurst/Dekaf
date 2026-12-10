@@ -1869,6 +1869,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private readonly IAsyncDeserializerPreparer<TValue>? _valueDeserializerPreparer;
     private readonly bool _hasDeserializerPreparers;
     private readonly IConnectionPool _connectionPool;
+    private readonly ClientStateNotifier? _clientStateNotifier;
     private readonly MetadataManager _metadataManager;
     private readonly ClientTelemetryMetricCollector _telemetryMetricCollector;
     private readonly ClientTelemetryManager _telemetryManager;
@@ -2809,6 +2810,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (ownsInfrastructure)
         {
             _metadataManager.SetConsumerTopicProvider(GetMetadataTopics);
+        }
+
+        // Builders reject a listener on a consumer that shares a KafkaClient's connections.
+        if (options.ClientStateListener is { } clientStateListener && _connectionPool is ConnectionPool pool)
+        {
+            _clientStateNotifier = pool.AttachClientStateListener(clientStateListener);
         }
 
         _memoryBudget = memoryBudget;
@@ -6303,7 +6310,20 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 completionError = drainError;
             }
 
-            CompletePrefetchBuffer(_prefetchBuffer, completionError);
+            CompletePrefetch(completionError);
+        }
+    }
+
+    /// <summary>
+    /// Ends the prefetch buffer (<see cref="CompletePrefetchBuffer"/>) and reports the error that
+    /// stopped the loop, which is now fatal, to the client state listener. Once per consumer.
+    /// </summary>
+    internal void CompletePrefetch(Exception? completionError)
+    {
+        CompletePrefetchBuffer(_prefetchBuffer, completionError);
+        if (completionError is KafkaException fatalError)
+        {
+            _clientStateNotifier?.ReportFatal(fatalError);
         }
     }
 
