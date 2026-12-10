@@ -1730,6 +1730,9 @@ public sealed partial class MetadataManager : IAsyncDisposable
         bool retryRequestedRebootstrap = false;
         List<string>? unresolvedBootstrapServers = null;
         bool sawNonDnsFailure = false;
+        // Failures against single endpoints stay at Debug while another endpoint or a
+        // rebootstrap can still answer; they reach Warning only when the whole refresh fails.
+        List<(string Host, int Port, Exception Failure)>? endpointFailures = null;
 
         if (_options.MetadataRecoveryStrategy == MetadataRecoveryStrategy.Rebootstrap
             && TryConsumeMetadataRebootstrapRequest())
@@ -1821,7 +1824,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
                         ErrorCode.RebootstrapRequired,
                         $"Broker {host}:{port} returned REBOOTSTRAP_REQUIRED; its metadata was not applied",
                         isRetriable: true);
-                    LogMetadataRefreshFailed(rejected, host, port);
+                    RecordEndpointFailure(ref endpointFailures, rejected, host, port);
                     lastException = rejected;
                     sawNonDnsFailure = true;
                     continue;
@@ -1870,7 +1873,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                LogMetadataRefreshFailed(ex, host, port);
+                RecordEndpointFailure(ref endpointFailures, ex, host, port);
                 lastException = ex;
                 if (!_hasSuccessfulRefresh && IsDnsResolutionFailure(ex))
                 {
@@ -1887,6 +1890,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
             && unresolvedBootstrapServers is not null
             && !sawNonDnsFailure)
         {
+            LogRefreshFailedOnEveryEndpoint(endpointFailures);
             throw new BootstrapResolutionPendingException(unresolvedBootstrapServers, lastException!);
         }
 
@@ -1917,6 +1921,7 @@ public sealed partial class MetadataManager : IAsyncDisposable
             RequestMetadataRebootstrap();
         }
 
+        LogRefreshFailedOnEveryEndpoint(endpointFailures);
         throw new MetadataRefreshFailedException(lastException);
     }
 
@@ -2675,15 +2680,26 @@ public sealed partial class MetadataManager : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Debug, Message = "Refreshed metadata: {BrokerCount} brokers, {TopicCount} topics")]
     private partial void LogMetadataRefreshed(int brokerCount, int topicCount);
 
-    private void LogMetadataRefreshFailed(Exception ex, string host, int port)
+    private void RecordEndpointFailure(
+        ref List<(string Host, int Port, Exception Failure)>? endpointFailures,
+        Exception ex,
+        string host,
+        int port)
     {
-        if (ShouldWarnAboutMetadataFailure())
+        LogMetadataRefreshFailedDebug(ex, host, port);
+        (endpointFailures ??= []).Add((host, port, ex));
+    }
+
+    private void LogRefreshFailedOnEveryEndpoint(List<(string Host, int Port, Exception Failure)>? endpointFailures)
+    {
+        if (endpointFailures is null || !ShouldWarnAboutMetadataFailure())
         {
-            LogMetadataRefreshFailedWarning(ex, host, port);
+            return;
         }
-        else
+
+        foreach ((string host, int port, Exception failure) in endpointFailures)
         {
-            LogMetadataRefreshFailedDebug(ex, host, port);
+            LogMetadataRefreshFailedWarning(failure, host, port);
         }
     }
 
