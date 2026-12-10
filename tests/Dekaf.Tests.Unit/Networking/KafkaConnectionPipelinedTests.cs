@@ -4,6 +4,7 @@ using Dekaf.Internal;
 using Dekaf.Networking;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
+using Microsoft.Extensions.Logging;
 
 namespace Dekaf.Tests.Unit.Networking;
 
@@ -298,6 +299,62 @@ public sealed class KafkaConnectionPipelinedTests
         await Assert.That(exception!.ErrorCode).IsEqualTo(ErrorCode.RequestTimedOut);
         await Assert.That(exception.Message).Contains("Receive timeout");
         await receiveTask.WaitAsync(TimeSpan.FromSeconds(1));
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task ReceiveLoop_ReceiveTimeout_LogsOnceAtWarning(
+        bool responseMemoryAdmissionsEnabled,
+        bool hasReceivedResponse)
+    {
+        var logger = new CapturingLogger<KafkaConnection>();
+        var connection = new KafkaConnection(
+            "localhost",
+            9092,
+            clientId: null,
+            new ConnectionOptions { RequestTimeout = TimeSpan.FromMilliseconds(50) },
+            logger,
+            ResponseBufferPool.Default,
+            responseMemoryAdmissionsEnabled: responseMemoryAdmissionsEnabled);
+        using var stream = new ScriptedReadStream(
+            [],
+            blockAfterChunks: true,
+            runContinuationsAsynchronously: false);
+        using ResponseFrameReader frameReader = CreateFrameReader(stream);
+        using var receiveCts = new CancellationTokenSource();
+        SetPrivateField(connection, "_frameReader", frameReader);
+
+        // Before the first response the receive loop's generic handler logs at Debug, after it
+        // at Error; the timeout must be logged once in both states.
+        SetPrivateField(connection, "_hasReceivedResponse", hasReceivedResponse);
+
+        await ReservePendingRequestSlotAsync(connection);
+        var request = new PooledPendingRequest();
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        Task<PooledResponseBuffer> requestTask = request.AsValueTask().AsTask();
+        AddPendingRequest(connection, correlationId: 1, request);
+
+        Task receiveTask = StartReceiveLoop(connection, receiveCts.Token);
+        await stream.ReadStarted.WaitAsync(TimeSpan.FromSeconds(1));
+        SetPrivateField(connection, "_receiveTimeoutDeadlineTimestamp", 1L);
+        InvokeReceiveTimeout(connection);
+
+        await Assert.That(async () => await requestTask.WaitAsync(TimeSpan.FromSeconds(1)))
+            .Throws<KafkaException>()
+            .WithMessageContaining("Receive timeout");
+        await receiveTask.WaitAsync(TimeSpan.FromSeconds(1));
+
+        // One receive timeout is one event: a single Warning, not a second Error from the
+        // receive loop's generic failure handler.
+        (LogLevel Level, string Message)[] failures = logger.Messages
+            .Where(static entry => entry.Level >= LogLevel.Warning)
+            .ToArray();
+        await Assert.That(failures).Count().IsEqualTo(1);
+        await Assert.That(failures[0].Level).IsEqualTo(LogLevel.Warning);
+        await Assert.That(failures[0].Message).Contains("Receive timeout");
     }
 
     [Test]

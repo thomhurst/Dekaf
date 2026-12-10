@@ -1533,6 +1533,121 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    [Arguments(AbandonedWriteReason.CallerOwnedTimeout)]
+    [Arguments(AbandonedWriteReason.Cancellation)]
+    [Arguments(AbandonedWriteReason.RequestTimeout)]
+    public async Task WriteTimeout_AbandonedWriteCompletes_LateResponseIsNotLoggedAsUnknown(AbandonedWriteReason reason)
+    {
+        var logger = new CapturingLogger<KafkaConnection>();
+        await using var connection = new KafkaConnection(
+            "localhost",
+            9092,
+            clientId: null,
+            options: new ConnectionOptions { RequestTimeout = TimeSpan.FromMilliseconds(50) },
+            logger: logger,
+            responseBufferPool: ResponseBufferPool.Default,
+            // Wait for the abandoned write itself, so the grace period cannot expire and abort
+            // the connection before the test completes the write.
+            waitForAbandonedWriteAsync: static (writeTask, _) => writeTask);
+        var stream = new PendingWriteStream();
+        SetPrivateField(connection, "_stream", stream);
+
+        (Task writeTask, _) = await StartFrameWriteAsync(connection);
+        using var cts = new CancellationTokenSource();
+        if (reason != AbandonedWriteReason.RequestTimeout)
+        {
+            cts.Cancel();
+        }
+
+        // The caller gives up while its frame is still being written (correlation id 1). With
+        // RequestTimeout the token stays live and the connection's own write timeout elapses.
+        await Assert.That(async () =>
+                await InvokeAwaitFrameWriteAsync(
+                    connection,
+                    writeTask,
+                    callerOwnsTimeout: reason == AbandonedWriteReason.CallerOwnedTimeout,
+                    cts.Token))
+            .ThrowsException();
+
+        // The frame still reaches the broker, which answers it after the caller is gone.
+        stream.CompletePendingWrite();
+        await writeTask;
+        InvokeDispatchResponse(connection, correlationId: 1);
+
+        await Assert.That(logger.Entries.Any(static entry =>
+            entry.Level == LogLevel.Debug &&
+            entry.Message.Contains("late response for cancelled/timed-out correlation ID 1", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(logger.Entries.Any(static entry =>
+            entry.Message.Contains("unknown correlation ID", StringComparison.Ordinal))).IsFalse();
+    }
+
+    public enum AbandonedWriteReason
+    {
+        CallerOwnedTimeout,
+        Cancellation,
+        RequestTimeout,
+    }
+
+    [Test]
+    public async Task DispatchResponse_CorrelationIdNeverIssued_LogsUnknownAtWarning()
+    {
+        var logger = new CapturingLogger<KafkaConnection>();
+        await using var connection = new KafkaConnection("localhost", 9092, logger: logger);
+
+        InvokeDispatchResponse(connection, correlationId: 42);
+
+        await Assert.That(logger.Entries.Any(static entry =>
+            entry.Level == LogLevel.Warning &&
+            entry.Message.Contains("unknown correlation ID 42", StringComparison.Ordinal))).IsTrue();
+    }
+
+    [Test]
+    [Timeout(10_000)]
+    public async Task SendAsync_CancelledBeforeWriteStarts_DoesNotRememberCorrelationId(
+        CancellationToken cancellationToken)
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        try
+        {
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            Task<TcpClient> acceptTask = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+            await using var connection = new KafkaConnection(IPAddress.Loopback.ToString(), port);
+
+            await connection.ConnectAsync(cancellationToken);
+            using TcpClient serverClient = await acceptTask.ConfigureAwait(false);
+
+            // Hold the write lock so the request is cancelled while waiting to write: no byte
+            // of it reaches the broker, so no response can arrive for it.
+            SemaphoreSlim writeLock = GetPrivateField<SemaphoreSlim>(connection, "_writeLock");
+            await writeLock.WaitAsync(cancellationToken);
+            try
+            {
+                using var callerCancellation = new CancellationTokenSource();
+                Task<ApiVersionsResponse> sendTask = connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
+                    new ApiVersionsRequest { ClientSoftwareName = "test", ClientSoftwareVersion = "1.0" },
+                    apiVersion: 3,
+                    callerCancellation.Token).AsTask();
+                await callerCancellation.CancelAsync();
+                await Assert.ThrowsAsync<OperationCanceledException>(async () => await sendTask.ConfigureAwait(false));
+            }
+            finally
+            {
+                writeLock.Release();
+            }
+
+            CancelledCorrelationIdTracker tracker =
+                GetPrivateField<CancelledCorrelationIdTracker>(connection, "_cancelledCorrelationIds");
+            await Assert.That(tracker.QueuedCount).IsEqualTo(0);
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Test]
     [Timeout(5_000)]
     public async Task WriteTimeout_BorrowedWrite_AbortsAndWaitsForWriteCompletion(
         CancellationToken cancellationToken)
@@ -1933,6 +2048,19 @@ public sealed partial class KafkaConnectionTests
 
         object? result = method.Invoke(connection, [writeTask, 1, callerOwnsTimeout, cancellationToken, shutdownToken]);
         await ((ValueTask)result!).ConfigureAwait(false);
+    }
+
+    private static void InvokeDispatchResponse(KafkaConnection connection, int correlationId)
+    {
+        MethodInfo? method = typeof(KafkaConnection).GetMethod(
+            "DispatchResponse",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        if (method is null)
+        {
+            throw new InvalidOperationException("DispatchResponse was not found.");
+        }
+
+        method.Invoke(connection, [correlationId, new PooledResponseBuffer([], 0, isPooled: false), null]);
     }
 
     private static async ValueTask InvokeAwaitBorrowedFrameWriteAsync(

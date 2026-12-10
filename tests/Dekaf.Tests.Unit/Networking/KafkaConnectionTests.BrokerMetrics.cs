@@ -143,6 +143,8 @@ public sealed partial class KafkaConnectionTests
     [Arguments(false)]
     [Arguments(true)]
     [Timeout(30_000)]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool.
+    [NotInParallel("PipelinedApiVersionsPool")]
     public async Task BrokerMetrics_UnansweredRequest_CountsOneTimeout(
         bool pipelined,
         CancellationToken cancellationToken)
@@ -165,6 +167,8 @@ public sealed partial class KafkaConnectionTests
     [Arguments(false)]
     [Arguments(true)]
     [Timeout(30_000)]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool.
+    [NotInParallel("PipelinedApiVersionsPool")]
     public async Task BrokerMetrics_ConnectionLostWithRequestInFlight_CountsTransportFailure(
         bool pipelined,
         CancellationToken cancellationToken)
@@ -191,6 +195,8 @@ public sealed partial class KafkaConnectionTests
     [Arguments(false)]
     [Arguments(true)]
     [Timeout(30_000)]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool.
+    [NotInParallel("PipelinedApiVersionsPool")]
     public async Task BrokerMetrics_ClientClosesWithRequestInFlight_CountsOnlyTheDisconnect(
         bool pipelined,
         CancellationToken cancellationToken)
@@ -215,6 +221,8 @@ public sealed partial class KafkaConnectionTests
     [Arguments(false)]
     [Arguments(true)]
     [Timeout(30_000)]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool.
+    [NotInParallel("PipelinedApiVersionsPool")]
     public async Task BrokerMetrics_CallerCancelsRequest_CountsNothing(
         bool pipelined,
         CancellationToken cancellationToken)
@@ -239,6 +247,8 @@ public sealed partial class KafkaConnectionTests
     [Arguments(false)]
     [Arguments(true)]
     [Timeout(30_000)]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool.
+    [NotInParallel("PipelinedApiVersionsPool")]
     public async Task BrokerMetrics_ThrottledResponse_RecordsThrottleSeconds(
         bool pipelined,
         CancellationToken cancellationToken)
@@ -270,6 +280,8 @@ public sealed partial class KafkaConnectionTests
     [Arguments(false)]
     [Arguments(true)]
     [Timeout(30_000)]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool.
+    [NotInParallel("PipelinedApiVersionsPool")]
     public async Task BrokerMetrics_ThrottleAppliedByBroker_RecordsThrottleSeconds(
         bool pipelined,
         CancellationToken cancellationToken)
