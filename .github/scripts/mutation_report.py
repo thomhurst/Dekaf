@@ -1,4 +1,4 @@
-"""Summarize Stryker.NET JSON and gate only material score regressions."""
+"""Summarize a Stryker-schema mutation report (Mutato --json) and gate only material score regressions."""
 
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ from typing import Any, Sequence
 DETECTED_STATUSES = frozenset({"Killed", "Timeout"})
 UNDETECTED_STATUSES = frozenset({"Survived", "NoCoverage"})
 BACKLOG_PRIORITY = {"Survived": 0, "NoCoverage": 1}
-OUTCOME_ORDER = ("Killed", "Timeout", "Survived", "NoCoverage", "CompileError", "RuntimeError", "Ignored")
+# Pending marks a mutant an interrupted run never scored; it is reported but not scored.
+OUTCOME_ORDER = ("Killed", "Timeout", "Survived", "NoCoverage", "Pending", "CompileError", "RuntimeError", "Ignored")
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,7 @@ def summarize(report: dict[str, Any]) -> MutationSummary:
 
     files = report.get("files")
     if not isinstance(files, dict):
-        raise ValueError("Stryker report has no 'files' object")
+        raise ValueError("Mutation report has no 'files' object")
 
     for path, source_file in files.items():
         for mutant in source_file.get("mutants", []):
@@ -156,7 +157,7 @@ def _load(path: Path) -> MutationSummary:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("current", type=Path, help="Current Stryker JSON report")
+    parser.add_argument("current", type=Path, help="Current Stryker-schema JSON report")
     parser.add_argument("--previous", type=Path, help="Previous successful main-branch JSON report")
     parser.add_argument("--max-drop", type=float, default=5.0, help="Maximum allowed score drop in points")
     parser.add_argument("--summary", type=Path, help="Write GitHub-flavored Markdown summary here")

@@ -93,6 +93,17 @@ class MutationReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no 'files' object"):
             mutation_report.summarize({})
 
+    def test_pending_mutants_are_reported_but_not_scored(self):
+        summary = mutation_report.summarize(
+            report_with(mutant("Killed", 1), mutant("Survived", 2), mutant("Pending", 3))
+        )
+
+        markdown, failed = mutation_report.render_markdown(summary, None, max_drop=5)
+
+        self.assertEqual(50.0, summary.score)
+        self.assertIn("| Pending | 1 |", markdown)
+        self.assertFalse(failed)
+
     def test_non_positive_max_drop_is_rejected(self):
         current = mutation_report.summarize(report_with(mutant("Killed", 1)))
 
@@ -106,34 +117,21 @@ class MutationReportTests(unittest.TestCase):
         self.assertIn('if [ -f artifacts/mutation-summary.md ]; then', workflow)
         self.assertIn('cat artifacts/mutation-summary.md >> "$GITHUB_STEP_SUMMARY"', workflow)
 
-    def test_producer_mutation_host_presizes_thread_pool(self):
-        project_path = (
-            Path(__file__).parents[2]
-            / "tests"
-            / "Dekaf.Tests.Mutation.Producer"
-            / "Dekaf.Tests.Mutation.Producer.csproj"
-        )
-
-        self.assertIn(
-            "ThreadPoolConfiguration.cs",
-            project_path.read_text(encoding="utf-8"),
-        )
-
     def test_workflow_finds_only_successful_campaign_baselines(self):
         workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
         workflow = workflow_path.read_text(encoding="utf-8")
 
-        self.assertIn("ARTIFACT_NAME: mutation-baseline-${{ matrix.campaign }}", workflow)
+        self.assertIn("ARTIFACT_NAME: mutato-baseline-${{ matrix.campaign }}", workflow)
         self.assertIn("actions/artifacts?name=${ARTIFACT_NAME}", workflow)
         self.assertIn("- name: Upload successful mutation baseline\n        if: success()", workflow)
-        self.assertIn("name: mutation-baseline-${{ matrix.campaign }}", workflow)
+        self.assertIn("name: mutato-baseline-${{ matrix.campaign }}", workflow)
         self.assertIn("name: mutation-results-${{ matrix.campaign }}", workflow)
 
     def test_workflow_fails_closed_when_baseline_download_fails(self):
         workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
         workflow = workflow_path.read_text(encoding="utf-8")
         download_step = workflow.split("- name: Download previous mutation result", 1)[1]
-        download_step = download_step.split("- name: Run focused mutation tests", 1)[0]
+        download_step = download_step.split("- name: Run mutation tests", 1)[0]
 
         self.assertNotIn("continue-on-error", download_step)
 

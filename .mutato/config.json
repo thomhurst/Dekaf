@@ -1,0 +1,25 @@
+{
+  "$schema": "https://mutato.dev/schema/v1/config.json",
+  // Mutato reruns only the tests that cover each mutant, so the whole unit suite decides
+  // verdicts: no linked subset project is needed. Scope a run with --files, --filter or
+  // --since (a detached run defaults to the changes against origin/main); the weekly
+  // campaigns in .github/workflows/mutation-tests.yml pass --files.
+  "projects": [
+    "src/Dekaf/Dekaf.csproj"
+  ],
+  "test-projects": [
+    "tests/Dekaf.Tests.Unit/Dekaf.Tests.Unit.csproj"
+  ],
+  // The tests build for net11.0 (Mutato picks the newest framework of a multi-targeted test
+  // project: StuDevLabs/mutato#931), which adds the benchmark-fixture and stress suites. They
+  // take seconds a run and would rerun for every producer mutant they reach.
+  "exclude-test-classes": [
+    "Dekaf.Tests.Unit.BenchmarkFixtures.*",
+    "Dekaf.Tests.Unit.Stress.*",
+    "Dekaf.Tests.Unit.StressTests.*"
+  ],
+  // Match PR CI: allocation and timing assertions in the unit suite expect Release.
+  "configuration": "Release",
+  "json-report": ".mutato/reports/mutation-report.json",
+  "html-report": ".mutato/reports/mutation-report.html"
+}

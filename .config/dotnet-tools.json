@@ -2,10 +2,10 @@
   "version": 1,
   "isRoot": true,
   "tools": {
-    "dotnet-stryker": {
-      "version": "5.2.0",
+    "dotnet-mutato": {
+      "version": "0.9.3",
       "commands": [
-        "dotnet-stryker"
+        "mutato"
       ],
       "rollForward": false
     }

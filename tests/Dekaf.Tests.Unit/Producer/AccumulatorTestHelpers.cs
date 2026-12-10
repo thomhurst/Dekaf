@@ -31,8 +31,8 @@ internal static class AccumulatorTestHelpers
     /// <summary>
     /// Fails the batches a test leaves queued or drained. Call it before disposing an accumulator
     /// that has no sender: nothing else takes a drained batch out of the pipeline, so disposal
-    /// would wait its full 5 s for it. Slow tests also lengthen Stryker's per-mutant timeouts,
-    /// which are based on the summed duration of the covering tests (#4593).
+    /// would wait its full 5 s for it. A mutation run also pays a slow test's time again for
+    /// every mutant it covers (#4593).
     /// </summary>
     public static void PurgeUndelivered(RecordAccumulator accumulator)
     {
