@@ -542,8 +542,8 @@ public sealed class FetchResponsePartition
     /// <summary>
     /// A <see cref="MalformedProtocolDataException"/> for unreadable record data, a
     /// <see cref="CompressionCodecNotRegisteredException"/> when the batch uses a codec that is not registered,
-    /// or a <see cref="DecompressedBatchTooLargeException"/> for a batch over the decompression limit. Only the
-    /// last keeps <see cref="Records"/>: the whole batches before the oversized one, which the consumer owns.
+    /// or a <see cref="DecompressedBatchTooLargeException"/> for a batch over the decompression limit. The last
+    /// two keep <see cref="Records"/>: the whole batches before the failing one, which the consumer owns.
     /// </summary>
     internal Exception? RecordParseError
     {
@@ -724,11 +724,12 @@ public sealed class FetchResponsePartition
                         // This is a normal Kafka scenario when the fetch response is truncated.
                         break;
                     }
-                    catch (DecompressedBatchTooLargeException ex)
+                    catch (Exception ex) when (ex is DecompressedBatchTooLargeException or CompressionCodecNotRegisteredException)
                     {
-                        // Not malformed data, so not in the parse-error metric. The batches before it
-                        // are whole and readable: they stay, and the consumer delivers them before the
-                        // error, so the error comes at the oversized batch's own offset.
+                        // An oversized batch or a codec that is not registered: not malformed data, so not in
+                        // the parse-error metric. The batches before it are whole and readable: they stay, and
+                        // the consumer delivers them before the error, so the error comes at the failing
+                        // batch's own offset.
                         recordParseError = ex;
                         if (records.Count == 0)
                         {
@@ -736,14 +737,6 @@ public sealed class FetchResponsePartition
                             records = null;
                         }
 
-                        break;
-                    }
-                    catch (CompressionCodecNotRegisteredException ex)
-                    {
-                        // A configuration problem, not malformed data: keep it out of the parse-error metric.
-                        recordParseError = ex;
-                        ReturnRecordBatchListAfterFailedParse(records);
-                        records = null;
                         break;
                     }
                     catch (Exception ex)

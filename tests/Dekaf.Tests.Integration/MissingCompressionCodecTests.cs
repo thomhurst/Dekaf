@@ -49,6 +49,51 @@ public sealed class MissingCompressionCodecTests(KafkaTestContainer kafka) : Kaf
         await Assert.That(exception.IsRetriable).IsFalse();
     }
 
+    // A gzip record, then a Zstd one, in one fetch response: the consumer delivers the gzip record first,
+    // then throws for the Zstd batch, and throws again while the codec is still missing.
+    [Test]
+    public async Task Consumer_BatchesBeforeOneWithUnregisteredCodec_AreDeliveredBeforeTheError()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using (IKafkaProducer<string, string> gzip = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .UseGzipCompression()
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync())
+        {
+            await ProduceAsync(gzip, topic, "gzip");
+        }
+
+        await ProduceZstdRecordAsync(topic);
+
+        ConsumeResult<string, string>? first;
+        ConsumeException? exception;
+        ConsumeException? again;
+        using (DefaultRegistryWithoutZstd())
+        {
+            await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+                .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                .WithGroupId($"missing-codec-prefix-{Guid.NewGuid():N}")
+                .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+                .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+                .BuildAsync();
+            consumer.Subscribe(topic);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            first = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token);
+            exception = await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token))
+                .Throws<ConsumeException>();
+            again = await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token))
+                .Throws<ConsumeException>();
+        }
+
+        await Assert.That(first?.Value).IsEqualTo("gzip");
+        await Assert.That(first?.Offset).IsEqualTo(0);
+        await Assert.That(exception!.Message).IsEqualTo(
+            $"Records in {topic}-0 are compressed with Zstd, but no Zstd codec is registered. {ExpectedHint}");
+        await Assert.That(((CompressionCodecNotRegisteredException)exception.InnerException!).BaseOffset).IsEqualTo(1);
+        await Assert.That(again!.Message).IsEqualTo(exception.Message);
+    }
+
     // "before" and "after" are uncompressed batches around a Zstd one. The consumer delivers the record
     // before it, throws, delivers the record after it, and releases the Zstd batch: the broker delivers it
     // again, so the error comes back long before the record lock (raised to 60 seconds here) expires.

@@ -48,6 +48,7 @@ public sealed class FetchResponseMissingCodecTests
 
         FetchResponsePartition partition = response.Responses[0].Partitions[0];
         await Assert.That(partition.RecordParseError).IsTypeOf<CompressionCodecNotRegisteredException>();
+        await Assert.That(((CompressionCodecNotRegisteredException)partition.RecordParseError!).BaseOffset).IsEqualTo(0);
         await Assert.That(partition.Records).IsNull();
         await Assert.That(parseErrors).IsEqualTo(0);
 
@@ -59,6 +60,37 @@ public sealed class FetchResponseMissingCodecTests
         await Assert.That(exception.IsRetriable).IsFalse();
 
         response.ReturnToPool();
+    }
+
+    [Test]
+    public async Task Read_BatchesBeforeOneWithUnregisteredCodec_StayReadable()
+    {
+        // The gzip batch at offset 0 is readable; the Zstd batch at offset 1 is not. The consumer delivers
+        // the gzip batch, then raises the missing codec at offset 1.
+        ReadOnlyMemory<byte> buffer = CreateResponseWithZstdBatch(gzipBatchFirst: true);
+
+        FetchResponse response;
+        using (DefaultRegistryWithout(CompressionType.Zstd))
+        {
+            response = ReadResponse(buffer);
+        }
+
+        FetchResponsePartition partition = response.Responses[0].Partitions[0];
+        Exception? parseError = partition.RecordParseError;
+        int batches = partition.Records?.Count ?? -1;
+        long readableBaseOffset = partition.Records?[0].BaseOffset ?? -1;
+        foreach (RecordBatch batch in partition.Records ?? [])
+        {
+            batch.Dispose();
+        }
+
+        partition.Records = null;
+        response.ReturnToPool();
+
+        await Assert.That(parseError).IsTypeOf<CompressionCodecNotRegisteredException>();
+        await Assert.That(((CompressionCodecNotRegisteredException)parseError!).BaseOffset).IsEqualTo(1);
+        await Assert.That(batches).IsEqualTo(1);
+        await Assert.That(readableBaseOffset).IsEqualTo(0);
     }
 
     [Test]
@@ -120,12 +152,28 @@ public sealed class FetchResponseMissingCodecTests
 
     // With an aborted producer id, the batch is that producer's transactional batch and the partition lists
     // its transaction as aborted from offset 0.
-    private static ReadOnlyMemory<byte> CreateResponseWithZstdBatch(long abortedProducerId = -1)
+    // With gzipBatchFirst, a gzip batch at offset 0 comes before the Zstd batch, which is then at offset 1.
+    private static ReadOnlyMemory<byte> CreateResponseWithZstdBatch(long abortedProducerId = -1, bool gzipBatchFirst = false)
     {
         var batchBuffer = new ArrayBufferWriter<byte>();
+        if (gzipBatchFirst)
+        {
+            using var gzipBatch = new RecordBatch
+            {
+                BaseOffset = 0,
+                PartitionLeaderEpoch = -1,
+                BaseTimestamp = 1_000,
+                MaxTimestamp = 1_000,
+                ProducerId = -1,
+                Attributes = RecordBatchAttributes.None,
+                Records = [new Record { OffsetDelta = 0, TimestampDelta = 0, Value = "gzip"u8.ToArray() }]
+            };
+            gzipBatch.Write(batchBuffer, CompressionType.Gzip, new CompressionCodecRegistry());
+        }
+
         using (var batch = new RecordBatch
         {
-            BaseOffset = 0,
+            BaseOffset = gzipBatchFirst ? 1 : 0,
             PartitionLeaderEpoch = -1,
             BaseTimestamp = 1_000,
             MaxTimestamp = 1_000,
@@ -147,8 +195,9 @@ public sealed class FetchResponseMissingCodecTests
         writer.WriteUnsignedVarInt(2);
         writer.WriteInt32(0);
         writer.WriteInt16((short)ErrorCode.None);
-        writer.WriteInt64(1);
-        writer.WriteInt64(1);
+        long highWatermark = gzipBatchFirst ? 2 : 1;
+        writer.WriteInt64(highWatermark);
+        writer.WriteInt64(highWatermark);
         writer.WriteInt64(0);
         if (abortedProducerId >= 0)
         {
