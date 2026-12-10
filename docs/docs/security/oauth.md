@@ -226,6 +226,14 @@ the gate is released and another caller can retry; the failure is not cached.
 Providers must honor cancellation to bound their active work. Tokens returned
 inside the refresh buffer can trigger another refresh on the next call.
 
+When a broker rejects a token from the built-in `OAuthBearerTokenProvider` (for
+example, because the token was revoked or the broker's clock is ahead of the
+client's), the provider drops it, and the next connection or re-authentication
+fetches a new token instead of resending the rejected one. A token fetched less
+than 10 seconds earlier is replaced once those 10 seconds have passed, so a broker
+that rejects every token does not trigger a token request on each reconnect.
+Custom token provider delegates decide their own caching.
+
 ```csharp
 .WithOAuthBearer(async ct =>
 {
