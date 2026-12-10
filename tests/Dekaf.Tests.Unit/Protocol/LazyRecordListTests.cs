@@ -354,6 +354,59 @@ public class LazyRecordListTests
     }
 
     [Test]
+    public async Task LazyRecordList_TruncatedTail_ReportsTruncatedTail()
+    {
+        // The consumer reads HasTruncatedTail to reject a batch whose records stop short of the
+        // declared count (#4027). Capping the count alone would deliver the parsed prefix and let
+        // a commit skip the missing offsets.
+        Record[] records =
+        [
+            new Record { OffsetDelta = 0, Value = "value-0"u8.ToArray() },
+            new Record { OffsetDelta = 1, Value = new byte[100] }
+        ];
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        foreach (Record record in records)
+        {
+            record.Write(ref writer);
+        }
+
+        var firstBuffer = new ArrayBufferWriter<byte>();
+        var firstWriter = new KafkaProtocolWriter(firstBuffer);
+        records[0].Write(ref firstWriter);
+        ReadOnlyMemory<byte> truncatedData = buffer.WrittenMemory[..(firstBuffer.WrittenCount + 40)];
+        using var lazyList = LazyRecordList.Create(truncatedData, count: records.Length);
+
+        lazyList.EnsureAllParsed();
+
+        await Assert.That(lazyList.Count).IsEqualTo(1);
+        await Assert.That(lazyList.HasTruncatedTail).IsTrue();
+    }
+
+    [Test]
+    public async Task LazyRecordList_CompleteData_DoesNotReportTruncatedTail()
+    {
+        Record[] records =
+        [
+            new Record { OffsetDelta = 0, Value = "value-0"u8.ToArray() },
+            new Record { OffsetDelta = 1, Value = "value-1"u8.ToArray() }
+        ];
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        foreach (Record record in records)
+        {
+            record.Write(ref writer);
+        }
+
+        using var lazyList = LazyRecordList.Create(buffer.WrittenMemory, count: records.Length);
+
+        lazyList.EnsureAllParsed();
+
+        await Assert.That(lazyList.Count).IsEqualTo(2);
+        await Assert.That(lazyList.HasTruncatedTail).IsFalse();
+    }
+
+    [Test]
     public async Task LazyRecordList_CompletelyTruncated_ReducesCountToZero()
     {
         // Arrange: provide just 1 byte of data but claim 5 records

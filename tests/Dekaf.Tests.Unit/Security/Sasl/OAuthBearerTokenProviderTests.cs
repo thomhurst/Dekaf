@@ -211,18 +211,28 @@ public sealed partial class OAuthBearerTokenProviderTests
     }
 
     [Test]
-    public async Task JwtBearerAssertion_WithReservedAdditionalClaim_ThrowsInvalidOperationException()
+    [Arguments("iss")]
+    [Arguments("sub")]
+    [Arguments("aud")]
+    [Arguments("exp")]
+    [Arguments("nbf")]
+    [Arguments("iat")]
+    [Arguments("jti")]
+    public async Task JwtBearerAssertion_WithReservedAdditionalClaim_ThrowsInvalidOperationException(string claim)
     {
+        // An additional claim must not replace one the assertion sets itself: a caller's "exp"
+        // or "aud" would otherwise change what the token endpoint validates.
         using var rsa = RSA.Create(2048);
         OAuthBearerConfig config = CreateJwtBearerConfig(rsa, additionalClaims: new Dictionary<string, object?>
         {
-            ["iss"] = "other-issuer"
+            [claim] = "caller-value"
         });
 
         await Assert.That(() => OAuthBearerJwtAssertion.Create(
                 config,
                 DateTimeOffset.FromUnixTimeSeconds(1_700_000_000)))
-            .Throws<InvalidOperationException>();
+            .Throws<InvalidOperationException>()
+            .WithMessageContaining($"'{claim}' conflicts with a reserved assertion claim");
     }
 
     [Test]
