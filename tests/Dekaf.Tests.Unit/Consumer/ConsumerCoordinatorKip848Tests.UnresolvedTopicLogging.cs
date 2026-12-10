@@ -1,4 +1,5 @@
 using Dekaf.Consumer;
+using Dekaf.Protocol.Messages;
 using Microsoft.Extensions.Logging;
 
 namespace Dekaf.Tests.Unit.Consumer;
@@ -92,6 +93,42 @@ public sealed partial class ConsumerCoordinatorKip848Tests
                     StringComparison.Ordinal)))
             .IsTrue();
         await Assert.That(WarningsAndAbove(logger)).Count().IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ConsumerProtocol_AssignmentTopicStuckBehindPendingRefresh_StillWarnsOnce()
+    {
+        var logger = new CapturingLogger<ConsumerCoordinator>();
+        // The refresh never answers, so the metadata snapshot never changes.
+        var refresh = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        SetupUnresolvedTopicCluster(
+            count => LateTopicBeat(count == 1 ? CreateLateAssignment() : null),
+            _ => new ValueTask<MetadataResponse>(refresh.Task),
+            out _);
+        await using var coordinator = new ConsumerCoordinator(
+            CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000), _connectionPool, _metadataManager, logger);
+        coordinator.UnresolvedTopicWarningDelay = TimeSpan.Zero;
+
+        try
+        {
+            await coordinator.EnsureActiveGroupAsync(
+                new HashSet<string> { "test-topic", "late-topic" }, CancellationToken.None);
+            await coordinator.StopHeartbeatAsync();
+            await Assert.That(WarningsAndAbove(logger)).IsEmpty();
+
+            await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
+            await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
+
+            await Assert.That(coordinator.HasUnresolvedAssignment).IsTrue();
+            (LogLevel Level, string Message)[] warnings = WarningsAndAbove(logger);
+            await Assert.That(warnings).Count().IsEqualTo(1);
+            await Assert.That(warnings[0].Message).StartsWith(
+                "ConsumerGroupHeartbeat: topic ID 00000000-0000-0000-0000-000000000002 in assignment is still unknown after ");
+        }
+        finally
+        {
+            refresh.TrySetResult(CreateLateTopicMetadata(includeLateTopic: false));
+        }
     }
 
     private static (LogLevel Level, string Message)[] WarningsAndAbove(CapturingLogger<ConsumerCoordinator> logger)

@@ -3851,9 +3851,10 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     }
 
     /// <summary>
-    /// The pending unresolved assignment, once metadata has changed since it was last resolved;
-    /// null otherwise. While metadata is unchanged its unknown topics are still unknown, so this
-    /// only asks for a background refresh (rate-limited) instead of waiting for one: the
+    /// The pending unresolved assignment, once metadata has changed since it was last resolved
+    /// or its unknown topics are due their Warning; null otherwise. While metadata is unchanged
+    /// its unknown topics are still unknown, so this only asks for a background refresh
+    /// (rate-limited) instead of waiting for one: the
     /// heartbeat publishes what it can (revocations included) and keeps its cadence. Runs only
     /// while an assignment is pending.
     /// </summary>
@@ -3868,7 +3869,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         if (ReferenceEquals(_metadataManager.Metadata.CaptureSnapshot(), Volatile.Read(ref _unresolvedSnapshot)))
         {
             _unresolvedRefresher.Request();
-            return null;
+            // Once, when the wait becomes overdue: a pass over the same snapshot changes nothing
+            // but logs the Warning, which a topic stuck behind failing refreshes still needs.
+            return _pendingAssignmentWait.IsWarningDue() ? pending : null;
         }
 
         return pending;
@@ -3932,7 +3935,6 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         {
             return _pendingAssignmentWait.WarningDelay;
         }
-
         set
         {
             _pendingAssignmentWait.WarningDelay = value;

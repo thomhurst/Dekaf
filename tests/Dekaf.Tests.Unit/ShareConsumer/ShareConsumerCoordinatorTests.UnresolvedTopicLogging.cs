@@ -94,4 +94,39 @@ public sealed partial class ShareConsumerCoordinatorTests
             .IsTrue();
         await Assert.That(logger.Messages.Count(static m => m.Level >= LogLevel.Warning)).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task Assignment_TopicStuckBehindPendingRefresh_StillWarnsOnce(CancellationToken cancellationToken)
+    {
+        var logger = new CapturingLogger();
+        var cluster = new UnresolvedTopicCluster("share-late-topic-stuck");
+        // The refresh never answers, so the metadata snapshot never changes.
+        var refresh = new TaskCompletionSource<MetadataResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        cluster.Heartbeat = count => Beat(count == 1 ? CreateLateAssignment() : null);
+        cluster.Metadata = _ => new ValueTask<MetadataResponse>(refresh.Task);
+        await using MetadataManager metadata = cluster.CreateMetadataManager();
+        await using var coordinator = new ShareConsumerCoordinator(cluster.Options, cluster.Pool, metadata, logger);
+        coordinator.UnresolvedTopicWarningDelay = TimeSpan.Zero;
+        coordinator.UpdateSubscription(["first", "late"]);
+
+        try
+        {
+            await coordinator.EnsureActiveGroupAsync(cancellationToken);
+            await coordinator.StopHeartbeatAsync();
+            await Assert.That(logger.Messages.Where(static m => m.Level >= LogLevel.Warning)).IsEmpty();
+
+            await SendHeartbeatAsync(coordinator, cancellationToken);
+            await SendHeartbeatAsync(coordinator, cancellationToken);
+
+            await Assert.That(coordinator.HasUnresolvedAssignment).IsTrue();
+            (LogLevel Level, string Message)[] warnings = [.. logger.Messages.Where(static m => m.Level >= LogLevel.Warning)];
+            await Assert.That(warnings).Count().IsEqualTo(1);
+            await Assert.That(warnings[0].Message).StartsWith(
+                "ShareGroupHeartbeat: topic ID 00000000-0000-0000-0000-000000000002 in assignment is still unknown after ");
+        }
+        finally
+        {
+            refresh.TrySetResult(CreateClusterMetadata(includeLateTopic: false));
+        }
+    }
 }
