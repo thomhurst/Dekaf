@@ -1966,7 +1966,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     if (!closeSession && response.ErrorCode is (ErrorCode.ShareSessionNotFound
                         or ErrorCode.InvalidShareSessionEpoch))
                     {
-                        _sessionManager.RecordSessionRejected(brokerId);
+                        // The thrown error reports this rejection. Counting it toward the ShareFetch
+                        // streak would turn one expiry that rejects a fetch and an acknowledgement into a warning.
+                        _sessionManager.ResetSession(brokerId);
                     }
                     else if (!closeSession)
                     {

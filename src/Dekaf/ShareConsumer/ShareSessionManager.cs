@@ -44,8 +44,10 @@ internal sealed class ShareSessionManager
 
     /// <summary>
     /// Resets a broker's session to epoch 0 (new session).
-    /// Called on ShareSessionNotFound or InvalidShareSessionEpoch errors, and after a transport
-    /// failure that may have reached the broker, because the broker's epoch may then have moved.
+    /// Called when ShareAcknowledge reports ShareSessionNotFound or InvalidShareSessionEpoch, and
+    /// after a transport failure that may have reached the broker, because the broker's epoch may
+    /// then have moved. ShareFetch rejections use <see cref="RecordSessionRejected"/>, which also
+    /// counts them.
     /// </summary>
     internal void ResetSession(int brokerId)
     {

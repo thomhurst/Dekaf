@@ -1652,7 +1652,8 @@ public sealed partial class ShareConsumerRenewalTests
         int fetchMaxWaitMs = 200,
         int retryBackoffMs = 100,
         SharedTopicInterests? sharedTopics = null,
-        ILoggerFactory? loggerFactory = null)
+        ILoggerFactory? loggerFactory = null,
+        int? retryBackoffMaxMs = null)
     {
         var options = new ShareConsumerOptions
         {
@@ -1662,7 +1663,7 @@ public sealed partial class ShareConsumerRenewalTests
             MaxPollRecords = maxPollRecords,
             FetchMaxWaitMs = fetchMaxWaitMs,
             RetryBackoffMs = retryBackoffMs,
-            RetryBackoffMaxMs = Math.Max(retryBackoffMs, 1000),
+            RetryBackoffMaxMs = retryBackoffMaxMs ?? Math.Max(retryBackoffMs, 1000),
             AcknowledgementCommitCallback = acknowledgementCommitCallback
         };
         IConnectionPool pool = Substitute.For<IConnectionPool>();
