@@ -9,17 +9,17 @@ namespace Dekaf.DocTests;
 
 internal static partial class Program
 {
-    private static readonly CSharpParseOptions ParseOptions = new(
+    private static readonly CSharpParseOptions s_parseOptions = new(
         LanguageVersion.Preview);
 
-    private static readonly CSharpCompilationOptions CompilationOptions = new(
+    private static readonly CSharpCompilationOptions s_compilationOptions = new(
         OutputKind.DynamicallyLinkedLibrary,
         optimizationLevel: OptimizationLevel.Release,
         allowUnsafe: true,
         nullableContextOptions: NullableContextOptions.Enable);
 
     // Shared context validates API shape for fragments; it does not prove standalone prerequisites.
-    private static readonly string Prelude = """
+    private static readonly string s_prelude = """
         using System;
         using System.Buffers;
         using System.Buffers.Binary;
@@ -109,7 +109,7 @@ internal static partial class Program
         {
             Snippet snippet = snippets[index];
             string source = BuildSource(snippet);
-            SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(source, ParseOptions, snippet.Path);
+            SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(source, s_parseOptions, snippet.Path);
             OutputKind outputKind = syntaxTree.GetCompilationUnitRoot().Members
                 .Any(static member => member is Microsoft.CodeAnalysis.CSharp.Syntax.GlobalStatementSyntax)
                 ? OutputKind.ConsoleApplication
@@ -118,13 +118,13 @@ internal static partial class Program
                 $"DekafDocSnippet{index}",
                 [syntaxTree],
                 references,
-                CompilationOptions.WithOutputKind(outputKind));
+                s_compilationOptions.WithOutputKind(outputKind));
             ImmutableArray<Diagnostic> generatorDiagnostics = [];
 
             if (snippet.Source.Contains("[JsonSerializable(", StringComparison.Ordinal))
             {
                 CSharpGeneratorDriver
-                    .Create([jsonGenerator], parseOptions: ParseOptions)
+                    .Create([jsonGenerator], parseOptions: s_parseOptions)
                     .RunGeneratorsAndUpdateCompilation(
                         compilation,
                         out compilation,
@@ -314,7 +314,7 @@ internal static partial class Program
             .ToHashSet(StringComparer.Ordinal);
         string prelude = string.Join(
             Environment.NewLine,
-            Prelude
+            s_prelude
                 .ReplaceLineEndings("\n")
                 .Split('\n')
                 .Where(line => !snippetUsings.Contains(line.Trim())));

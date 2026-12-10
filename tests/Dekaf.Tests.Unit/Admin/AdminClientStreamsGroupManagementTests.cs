@@ -2056,7 +2056,8 @@ public sealed class AdminClientStreamsGroupManagementTests
                     new ApiVersion(ApiKey.OffsetFetch, 6, offsetFetchMaxVersion),
                     new ApiVersion(ApiKey.OffsetCommit, 8, 10),
                     new ApiVersion(ApiKey.OffsetDelete, 0, 0),
-                    new ApiVersion(ApiKey.DeleteGroups, 2, 2)
+                    new ApiVersion(ApiKey.DeleteGroups, 2, 2),
+                    new ApiVersion(ApiKey.ListOffsets, 6, 11)
                 ]
             }));
 
@@ -2068,6 +2069,7 @@ public sealed class AdminClientStreamsGroupManagementTests
         metadataManager.SetApiVersion(ApiKey.OffsetCommit, 8, 10);
         metadataManager.SetApiVersion(ApiKey.OffsetDelete, 0, 0);
         metadataManager.SetApiVersion(ApiKey.DeleteGroups, 2, 2);
+        metadataManager.SetApiVersion(ApiKey.ListOffsets, 6, 11);
 
         return (new AdminClient(
             new AdminClientOptions
