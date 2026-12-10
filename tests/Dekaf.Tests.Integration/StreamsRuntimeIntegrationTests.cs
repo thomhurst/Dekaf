@@ -1014,6 +1014,56 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
     }
 
     [Test]
+    public async Task NewTask_RestoresAChangelogTransactionThatCompletesAfterTheTaskWasAssigned()
+    {
+        string input = await CreateTopicAsync();
+        string output = await CreateTopicAsync();
+        string applicationId = $"streams-open-changelog-txn-{Guid.NewGuid():N}";
+        string changelog = $"{applicationId}-counts-changelog";
+
+        await using (RunningApp first = Start(CountPerKey(applicationId, input, output)))
+        {
+            await ProduceAsync(input, ("key", "value"));
+            await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("key") == 1);
+            await first.StopAsync();
+        }
+
+        // A previous owner's last transaction on the changelog: committed only once the next owner has the task,
+        // as when the commit markers of an owner that just stopped are still being written.
+        await using IKafkaProducer<string, long> previousOwner = await Kafka.CreateProducer<string, long>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"previous-owner-{Guid.NewGuid():N}")
+            .WithAcks(Acks.All)
+            .WithValueSerializer(Serializers.Int64)
+            .BuildAsync();
+        await previousOwner.InitTransactionsAsync();
+        await using ITransaction<string, long> transaction = previousOwner.BeginTransaction();
+        await transaction.ProduceAsync(
+            new ProducerMessage<string, long> { Topic = changelog, Partition = 0, Key = "key", Value = 41 },
+            CancellationToken.None);
+
+        await using RunningApp second = Start(CountPerKey(applicationId, input, output));
+        await ProduceAsync(input, ("key", "value"));
+        await using Admin.IAdminClient admin = KafkaContainer.CreateAdminClient();
+        await TestWait.WaitForConditionAsync(
+            async () =>
+            {
+                Admin.StreamsGroupDescription group = (await admin.DescribeStreamsGroupsAsync([applicationId]))[applicationId];
+                return group.Members.Sum(member => member.Assignment.ActiveTasks.Sum(tasks => tasks.Partitions.Count));
+            },
+            static owned => owned == 1,
+            maxRetries: 60,
+            description: "the task is assigned to the new instance");
+        // Long enough for a restore that did not wait to have processed the input.
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        await transaction.CommitAsync();
+
+        Dictionary<string, long> counts = await ReadLatestAsync(output, static latest => latest.GetValueOrDefault("key") == 42);
+        await Assert.That(counts["key"]).IsEqualTo(42L);
+        await second.StopAsync();
+    }
+
+    [Test]
     public async Task StreamTableJoinAndWindowedCount_RunOnTheBroker()
     {
         string orders = await CreateTopicAsync(partitions: 2);
@@ -2581,9 +2631,17 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         {
         }
 
+        // The latest value of every key shows the state of all of them; the tail shows how it got there.
+        var latest = new Dictionary<string, TValue>();
+        foreach ((string key, TValue value) in records)
+        {
+            latest[key] = value;
+        }
+
         throw new TimeoutException(
-            $"Topic '{topic}' did not reach the expected output within {s_timeout}. Read {records.Count} records: " +
-            string.Join(", ", records.TakeLast(20).Select(static r => $"{r.Key}={r.Value}")));
+            $"Topic '{topic}' did not reach the expected output within {s_timeout}. Read {records.Count} records. " +
+            $"Latest per key: {string.Join(", ", latest.OrderBy(static entry => entry.Key, StringComparer.Ordinal).Select(static entry => $"{entry.Key}={entry.Value}"))}. " +
+            $"Last 20: {string.Join(", ", records.TakeLast(20).Select(static r => $"{r.Key}={r.Value}"))}");
     }
 
     private sealed class HeaderWritingSerializer : ISerializer<string>, IRecordHeaderSerializer
