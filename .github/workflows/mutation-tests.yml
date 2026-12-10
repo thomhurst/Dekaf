@@ -72,6 +72,13 @@ jobs:
       - name: Restore local tools
         run: dotnet tool restore
 
+      # On net11.0 the unit tests reference Dekaf.Benchmarks, which copies the
+      # netstandard2.0 Dekaf.dll from src/Dekaf/bin/<Configuration>/. Mutato builds
+      # into bin/mutato-<Configuration>/ instead, so on a fresh checkout that file is
+      # missing and the instrumented build fails (MSB3030). Build it, unmutated, first.
+      - name: Build netstandard2.0 compatibility fixture
+        run: dotnet build src/Dekaf/Dekaf.csproj --configuration Release --framework netstandard2.0
+
       - name: Find previous retained campaign result
         id: previous-run
         env:

@@ -149,6 +149,17 @@ class MutationReportTests(unittest.TestCase):
         self.assertIn('if [ -n "$previous_report" ] && [ "$COMPLETE" = "true" ]; then', gate_step)
         self.assertEqual(1, gate_step.count("--previous"))
 
+    def test_workflow_builds_compatibility_fixture_before_mutato(self):
+        workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        before_run = workflow.split("- name: Run mutation tests", 1)[0]
+
+        # Mutato's own build can't produce the bin/Release copy Dekaf.Benchmarks needs.
+        self.assertIn(
+            "dotnet build src/Dekaf/Dekaf.csproj --configuration Release --framework netstandard2.0",
+            before_run,
+        )
+
     def test_workflow_caps_mutation_host_heaps(self):
         workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
         workflow = workflow_path.read_text(encoding="utf-8")
