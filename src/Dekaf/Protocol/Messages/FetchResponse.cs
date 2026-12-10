@@ -551,16 +551,6 @@ public sealed class FetchResponsePartition
     }
 
     /// <summary>
-    /// The partition's record batches were left unread because decompressed batches earlier in the
-    /// response filled the fetch budget. It has data at the fetch position: the consumer fetches it
-    /// again rather than treating it as empty (no end of partition, snapshot end or stuck position).
-    /// </summary>
-    internal bool RecordsDeferred
-    {
-        get; set;
-    }
-
-    /// <summary>
     /// Record batches.
     /// </summary>
     public IReadOnlyList<RecordBatch>? Records
@@ -653,7 +643,6 @@ public sealed class FetchResponsePartition
         bool abortedListReturned = false;
         List<RecordBatch>? records = null;
         Exception? recordParseError = null;
-        bool recordsDeferred = false;
         AbortedTransactionTracker abortedTracker = default;
 
         try
@@ -691,28 +680,10 @@ public sealed class FetchResponsePartition
             {
                 long recordsEndPosition = reader.Consumed + recordsLength;
                 abortedTracker = AbortedTransactionTracker.Create(abortedTransactions);
-
-                // A batch of this response filled the fetch budget with decompressed data: leave this
-                // partition's batches for a later fetch, from the position the consumer reaches. No batch
-                // list, unlike a response whose bytes held no complete batch, so this is not a stuck
-                // partition. The skip below moves past the bytes.
-                if (!ResponseParsingContext.DecompressedBudgetExhausted)
-                {
-                    records = RentRecordBatchList();
-                }
-                else
-                {
-                    recordsDeferred = true;
-                }
+                records = RentRecordBatchList();
 
                 while (records is not null && reader.Consumed < recordsEndPosition && !reader.End)
                 {
-                    if (ResponseParsingContext.DecompressedBudgetExhausted)
-                    {
-                        // The batches parsed so far stay; the consumer refetches from after them.
-                        break;
-                    }
-
                     try
                     {
                         int availableBytes = (int)(recordsEndPosition - reader.Consumed);
@@ -776,7 +747,6 @@ public sealed class FetchResponsePartition
             result.PreferredReadReplica = preferredReadReplica;
             result.Records = records;
             result.RecordParseError = recordParseError;
-            result.RecordsDeferred = recordsDeferred;
             return result;
         }
         catch
@@ -861,7 +831,6 @@ public sealed class FetchResponsePartition
             item.PreferredReadReplica = -1;
             item._records = null;
             item.RecordParseError = null;
-            item.RecordsDeferred = false;
         }
     }
 

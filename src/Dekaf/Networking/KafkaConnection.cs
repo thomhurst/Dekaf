@@ -2488,8 +2488,7 @@ public sealed partial class KafkaConnection :
             memoryOwner,
             checkCrcs,
             maxDecompressedBatchBytes,
-            fetchReservation?.DecompressedBudget,
-            fetchReservation?.ReservedBytes ?? 0);
+            fetchReservation?.DecompressedBudget);
 
         try
         {

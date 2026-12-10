@@ -258,7 +258,7 @@ public sealed class DecompressedBatchLimitTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task FetchResponse_DecompressedBatches_AreChargedToTheFetchBudget(bool budgetFull)
+    public async Task FetchResponse_CompressedBatches_AreDecompressedAndChargedOnlyWhenTheirRecordsAreRead(bool budgetFull)
     {
         // Three batches in partition 0 and one in partition 1, each 64 KiB once decompressed.
         CompressionCodecRegistry codecs = CreateRegistry();
@@ -285,36 +285,37 @@ public sealed class DecompressedBatchLimitTests
         FetchResponsePartition second = parsed.Responses[0].Partitions[1];
         int firstBatches = first.Records?.Count ?? -1;
         int secondBatches = second.Records?.Count ?? -1;
-        Exception? firstError = first.RecordParseError;
-        Exception? secondError = second.RecordParseError;
-        bool firstDeferred = first.RecordsDeferred;
-        bool secondDeferred = second.RecordsDeferred;
-        long usedWhileHeld = pool.UsedBytes;
+        bool compressedAfterParse = first.Records!.All(static b => b.HasDeferredRecordData && b.DecompressedRecordDataBytes == 0)
+            && second.Records!.All(static b => b.HasDeferredRecordData);
+        long usedAfterParse = pool.UsedBytes;
+        first.Records![0].EnsureRecordDataDecompressed();
+        long usedAfterOneBatch = pool.UsedBytes;
+        foreach (RecordBatch batch in first.Records)
+        {
+            batch.EnsureRecordDataDecompressed();
+        }
+
+        long usedAfterPartition = pool.UsedBytes;
+        bool secondStillCompressed = second.Records![0].HasDeferredRecordData;
+        Exception? firstParseError = first.RecordParseError;
         DisposeRecords(parsed);
         long usedAfterRecords = pool.UsedBytes;
         parsed.ReturnToPool();
 
-        await Assert.That(firstError).IsNull();
-        await Assert.That(secondError).IsNull();
-        // The raw response went back once parsed, as no batch borrows it; the decompressed batches stay
-        // charged until their records are disposed.
-        await Assert.That(usedWhileHeld).IsGreaterThanOrEqualTo((budgetFull ? 1 : 4) * 64L * 1024);
+        // Whatever the budget, every batch is kept: none is left for a later fetch.
+        await Assert.That(firstParseError).IsNull();
+        await Assert.That(firstBatches).IsEqualTo(3);
+        await Assert.That(secondBatches).IsEqualTo(1);
+
+        // Parsing decompresses nothing: the batches borrow the response, which stays charged. Each batch is
+        // charged as it is decompressed, past a full budget too, and released when its records are disposed.
+        await Assert.That(compressedAfterParse).IsTrue();
+        await Assert.That(usedAfterParse).IsEqualTo((long)response.Length);
+        // One batch: its 64 KiB, in the pooled array it was decompressed into.
+        await Assert.That(usedAfterOneBatch).IsBetween(response.Length + 64L * 1024, response.Length + 128L * 1024);
+        await Assert.That(usedAfterPartition).IsGreaterThanOrEqualTo(response.Length + 3 * 64L * 1024);
+        await Assert.That(secondStillCompressed).IsTrue();
         await Assert.That(usedAfterRecords).IsEqualTo(0L);
-        if (budgetFull)
-        {
-            // The first batch is always kept, so the consumer progresses; the rest is fetched again later.
-            // No batch list for partition 1: it is not reported as a partition with unreadable bytes.
-            await Assert.That(firstBatches).IsEqualTo(1);
-            await Assert.That(secondBatches).IsEqualTo(-1);
-            await Assert.That(firstDeferred).IsFalse();
-            await Assert.That(secondDeferred).IsTrue();
-        }
-        else
-        {
-            await Assert.That(firstBatches).IsEqualTo(3);
-            await Assert.That(secondBatches).IsEqualTo(1);
-            await Assert.That(secondDeferred).IsFalse();
-        }
     }
 
     [Test]
@@ -334,39 +335,26 @@ public sealed class DecompressedBatchLimitTests
             16,
             reservation: FetchBufferMemoryReservation.Create(pool, response.Length),
             maxDecompressedBatchBytes: Limit);
+        parsed.Responses[0].Partitions[0].Records![0].EnsureRecordDataDecompressed();
         long usedWhileHeld = pool.UsedBytes;
 
         // Returning the response disposes the batches nobody took, and with them their charges.
         parsed.PooledMemoryOwner?.Dispose();
         parsed.ReturnToPool();
 
-        await Assert.That(usedWhileHeld).IsGreaterThanOrEqualTo(2 * 64L * 1024);
+        await Assert.That(usedWhileHeld).IsGreaterThanOrEqualTo(response.Length + 64L * 1024);
         await Assert.That(pool.UsedBytes).IsEqualTo(0L);
     }
 
     [Test]
-    public async Task FetchResponse_OversizedBatch_FailsOnlyItsPartitionWithoutCountingAParseError()
+    public async Task FetchResponse_OversizedBatch_FailsWhenItsRecordsAreReadWithoutCountingAParseError()
     {
         CompressionCodecRegistry codecs = CreateRegistry();
         byte[] oversized = CreateBatch(Compress(codecs, CompressionType.Gzip, new byte[8 * Limit]), CompressionType.Gzip);
-        byte[] small = CreateBatch(Compress(codecs, CompressionType.Gzip, new byte[16]), CompressionType.Gzip);
+        byte[] small = CreateBatch(Compress(codecs, CompressionType.Gzip, ValidRecord), CompressionType.Gzip);
         byte[] response = CreateFetchResponse(oversized, small);
 
-        long parseErrors = 0;
-        using var listener = new MeterListener
-        {
-            InstrumentPublished = (instrument, meterListener) =>
-            {
-                if (instrument.Meter.Name == DekafDiagnostics.MeterName &&
-                    instrument.Name == "dekaf.consumer.batch.parse.errors")
-                {
-                    meterListener.EnableMeasurementEvents(instrument);
-                }
-            }
-        };
-        listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref parseErrors, value));
-        listener.Start();
-
+        using var parseErrors = new ParseErrorCounter();
         var buffer = new PooledResponseBuffer(response, response.Length, isPooled: false);
         FetchResponse parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
             buffer,
@@ -376,26 +364,38 @@ public sealed class DecompressedBatchLimitTests
         FetchResponsePartition failed = parsed.Responses[0].Partitions[0];
         FetchResponsePartition healthy = parsed.Responses[0].Partitions[1];
         Exception? parseError = failed.RecordParseError;
-        bool failedHasRecords = failed.Records is not null;
-        int healthyBatches = healthy.Records?.Count ?? 0;
+        int failedBatches = failed.Records?.Count ?? 0;
+        Exception? readError = null;
+        try
+        {
+            _ = failed.Records![0].Records[0];
+        }
+        catch (Exception ex)
+        {
+            readError = ex;
+        }
+
+        long healthyOffsetDelta = healthy.Records![0].Records[0].OffsetDelta;
         DisposeRecords(parsed);
         parsed.ReturnToPool();
 
-        await Assert.That(parseError).IsTypeOf<DecompressedBatchTooLargeException>();
-        await Assert.That(failedHasRecords).IsFalse();
-        await Assert.That(healthyBatches).IsEqualTo(1);
-        await Assert.That(Interlocked.Read(ref parseErrors)).IsEqualTo(0);
+        // Parsing no longer decompresses, so the response itself parses whole.
+        await Assert.That(parseError).IsNull();
+        await Assert.That(failedBatches).IsEqualTo(1);
+        await Assert.That(healthyOffsetDelta).IsEqualTo(0);
+        await Assert.That(readError).IsTypeOf<DecompressedBatchTooLargeException>();
+        await Assert.That(parseErrors.Count).IsEqualTo(0);
 
-        var exception = ConsumeException.ForRecordBatchReadFailure("orders", 0, parseError!);
+        var exception = ConsumeException.ForRecordBatchReadFailure("orders", 0, readError!);
         await Assert.That(exception.Message).IsEqualTo(
             $"The record batch at offsets {BaseOffset} to {BaseOffset} in orders-0 needs more than {Limit} bytes to "
             + "decompress, the consumer's MaxDecompressedBatchBytes. Raise the limit if its producer writes batches "
             + $"that large, or seek to offset {BaseOffset + 1} (SkipOffset) to skip the batch.");
         await Assert.That(exception.SkipOffset).IsEqualTo(new TopicPartitionOffset("orders", 0, BaseOffset + 1));
-        await Assert.That(exception.InnerException).IsSameReferenceAs(parseError);
+        await Assert.That(exception.InnerException).IsSameReferenceAs(readError);
         await Assert.That(exception.IsRetriable).IsFalse();
 
-        var shareException = ConsumeException.ForRecordBatchReadFailure("orders", 0, parseError!, canSeek: false);
+        var shareException = ConsumeException.ForRecordBatchReadFailure("orders", 0, readError!, canSeek: false);
         await Assert.That(shareException.SkipOffset).IsNull();
         await Assert.That(shareException.Message).EndsWith(
             "The records after it are delivered; the batch goes back to the broker, "
@@ -403,33 +403,62 @@ public sealed class DecompressedBatchLimitTests
     }
 
     [Test]
-    public async Task FetchResponse_BatchesBeforeAnOversizedOne_StayReadable()
+    public async Task PendingFetch_BatchesBeforeAnOversizedOne_AreDeliveredAndTheRestDropped()
     {
         CompressionCodecRegistry codecs = CreateRegistry();
-        byte[] before = CreateBatch(Compress(codecs, CompressionType.Gzip, new byte[16]), CompressionType.Gzip, baseOffset: 30, lastOffsetDelta: 11);
+        byte[] before = CreateBatch(Compress(codecs, CompressionType.Gzip, ValidRecord), CompressionType.Gzip, baseOffset: 30, lastOffsetDelta: 11);
         byte[] oversized = CreateBatch(Compress(codecs, CompressionType.Gzip, new byte[8 * Limit]), CompressionType.Gzip, lastOffsetDelta: 9);
-        byte[] small = CreateBatch(Compress(codecs, CompressionType.Gzip, new byte[16]), CompressionType.Gzip);
-        byte[] response = CreateFetchResponse([.. before, .. oversized], small);
+        byte[] after = CreateBatch(Compress(codecs, CompressionType.Gzip, ValidRecord), CompressionType.Gzip, baseOffset: 52);
+        byte[] small = CreateBatch(Compress(codecs, CompressionType.Gzip, ValidRecord), CompressionType.Gzip);
+        byte[] response = CreateFetchResponse([.. before, .. oversized, .. after], small);
 
-        var buffer = new PooledResponseBuffer(response, response.Length, isPooled: false);
-        FetchResponse parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
-            buffer,
-            16,
-            maxDecompressedBatchBytes: Limit);
+        using var pool = new FetchBufferMemoryPool(64L * 1024 * 1024);
+        await Assert.That(pool.TryReserve(response.Length)).IsTrue();
+        using PendingFetchData pending = CreatePendingFetch(pool, response, skipRecordsBelowOffset: -1);
+        pending.EagerParseAll();
 
-        FetchResponsePartition failed = parsed.Responses[0].Partitions[0];
-        Exception? parseError = failed.RecordParseError;
-        int readableBatches = failed.Records?.Count ?? 0;
-        long readableBaseOffset = failed.Records?[0].BaseOffset ?? -1;
-        DisposeRecords(parsed);
-        parsed.ReturnToPool();
+        Exception? error = pending.UndecodableBatchError;
+        var offsets = new List<long>();
+        while (pending.MoveNext())
+        {
+            offsets.Add(pending.CurrentBaseOffset + pending.CurrentRecord.OffsetDelta);
+        }
 
-        await Assert.That(parseError).IsTypeOf<DecompressedBatchTooLargeException>();
-        await Assert.That(readableBatches).IsEqualTo(1);
-        await Assert.That(readableBaseOffset).IsEqualTo(30);
+        await Assert.That(error).IsTypeOf<DecompressedBatchTooLargeException>();
+        await Assert.That(pending.GetBatches().Count).IsEqualTo(1);
+        await Assert.That(string.Join(",", offsets)).IsEqualTo("30");
+        await Assert.That(pending.FetchEndOffsetExclusive).IsEqualTo(42L);
+        await Assert.That(pending.UndecodableBatchOffset).IsEqualTo(BaseOffset);
 
-        var exception = ConsumeException.ForRecordBatchReadFailure("orders", 0, parseError!);
+        var exception = ConsumeException.ForRecordBatchReadFailure("orders", 0, error!);
         await Assert.That(exception.SkipOffset).IsEqualTo(new TopicPartitionOffset("orders", 0, BaseOffset + 10));
+    }
+
+    [Test]
+    [Arguments(-1L, BaseOffset)]
+    [Arguments(BaseOffset + 3, BaseOffset + 3)]
+    public async Task PendingFetch_FirstBatchUndecodable_EndsTheFetchAtItsFetchPosition(long fetchPosition, long rewindOffset)
+    {
+        // Not gzip data: a corrupt batch counts as a parse error, unlike one over the limit.
+        byte[] corrupt = CreateBatch(new byte[64], CompressionType.Gzip, lastOffsetDelta: 9);
+        byte[] response = CreateFetchResponse(corrupt, CreateBatch(ValidRecord, CompressionType.None));
+
+        using var parseErrors = new ParseErrorCounter();
+        using var pool = new FetchBufferMemoryPool(64L * 1024 * 1024);
+        await Assert.That(pool.TryReserve(response.Length)).IsTrue();
+        using PendingFetchData pending = CreatePendingFetch(pool, response, fetchPosition);
+        pending.EagerParseAll();
+        bool delivered = pending.MoveNext();
+
+        await Assert.That(pending.UndecodableBatchError).IsTypeOf<MalformedProtocolDataException>();
+        await Assert.That(parseErrors.Count).IsEqualTo(1);
+        await Assert.That(delivered).IsFalse();
+        await Assert.That(pending.GetBatches().Count).IsEqualTo(0);
+        await Assert.That(pending.FetchEndOffsetExclusive).IsEqualTo(-1L);
+        // Within the batch, the rewind stays at the fetch position, so delivered records are not repeated.
+        await Assert.That(pending.UndecodableBatchOffset).IsEqualTo(rewindOffset);
+        await Assert.That(ConsumeException.ForRecordBatchReadFailure("orders", 0, pending.UndecodableBatchError!).Message)
+            .IsEqualTo("Failed to parse record batch for orders-0");
     }
 
     [Test]
@@ -453,19 +482,33 @@ public sealed class DecompressedBatchLimitTests
 
         FetchResponsePartition partition = parsed.Responses[0].Partitions[0];
         Exception? parseError = partition.RecordParseError;
-        int batches = partition.Records?.Count ?? 0;
-        long skippedBaseOffset = partition.Records?[0].BaseOffset ?? -1;
-        int skippedRecords = partition.Records?[0].UnparsedLazyRecordCount ?? -1;
-        int skippedLength = partition.Records?[0].GetUnparsedRecordData().Length ?? -1;
+        IReadOnlyList<RecordBatch> batches = partition.Records!;
+        int batchCount = batches.Count;
+        long skippedBaseOffset = batches[0].BaseOffset;
+        bool skippedDeferred = batches[0].HasDeferredRecordData;
+        int skippedRecords = batches[0].UnparsedLazyRecordCount;
+        int skippedLength = batches[0].GetUnparsedRecordData().Length;
+        Exception? committedError = null;
+        try
+        {
+            batches[2].EnsureRecordDataDecompressed();
+        }
+        catch (Exception ex)
+        {
+            committedError = ex;
+        }
+
         DisposeRecords(parsed);
         parsed.ReturnToPool();
 
-        await Assert.That(batches).IsEqualTo(2);
+        await Assert.That(parseError).IsNull();
+        await Assert.That(batchCount).IsEqualTo(3);
         await Assert.That(skippedBaseOffset).IsEqualTo(40);
+        await Assert.That(skippedDeferred).IsFalse();
         await Assert.That(skippedRecords).IsEqualTo(0);
         await Assert.That(skippedLength).IsEqualTo(0);
-        await Assert.That(parseError).IsTypeOf<DecompressedBatchTooLargeException>();
-        await Assert.That(((DecompressedBatchTooLargeException)parseError!).BaseOffset).IsEqualTo(43);
+        await Assert.That(committedError).IsTypeOf<DecompressedBatchTooLargeException>();
+        await Assert.That(((DecompressedBatchTooLargeException)committedError!).BaseOffset).IsEqualTo(43);
     }
 
     [Test]
@@ -501,6 +544,14 @@ public sealed class DecompressedBatchLimitTests
 
         FetchResponsePartition partition = parsed.Responses[0].Partitions[0];
         Exception? parseError = partition.RecordParseError;
+        foreach (FetchResponsePartition p in parsed.Responses[0].Partitions)
+        {
+            foreach (RecordBatch batch in p.Records!)
+            {
+                batch.EnsureRecordDataDecompressed();
+            }
+        }
+
         (long BaseOffset, int Records, int Bytes)[] batches = partition.Records is { } records
             ? [.. records.Select(b => (b.BaseOffset, b.UnparsedLazyRecordCount, b.DecompressedRecordDataBytes))]
             : [];
@@ -514,9 +565,9 @@ public sealed class DecompressedBatchLimitTests
         await Assert.That(batches[1].Bytes).IsEqualTo(0);
         await Assert.That(batches[3].Bytes).IsEqualTo(0);
 
-        // The committed batches (41, 44 and the second partition's) hold decompressed data against the budget;
-        // the aborted ones hold none.
-        await Assert.That(used).IsGreaterThanOrEqualTo(3 * 64L * 1024);
+        // The committed batches (41, 44 and the second partition's) hold decompressed data against the budget,
+        // with the response they were read from; the aborted ones hold none.
+        await Assert.That(used).IsGreaterThanOrEqualTo(response.Length + 3 * 64L * 1024);
     }
 
     [Test]
@@ -614,14 +665,45 @@ public sealed class DecompressedBatchLimitTests
         return read.GetUnparsedRecordData().Length;
     }
 
-    private static CompressionCodecRegistry CreateRegistry()
+    // One record with a null key and an empty value: length 6, attributes, timestamp delta, offset delta,
+    // key length -1, value length 0, no headers.
+    internal static readonly byte[] ValidRecord = [12, 0, 0, 0, 1, 0, 0];
+
+    /// <summary>Parses <paramref name="response"/> as the consumer does and wraps partition 0 for delivery.</summary>
+    internal static PendingFetchData CreatePendingFetch(
+        FetchBufferMemoryPool pool,
+        byte[] response,
+        long skipRecordsBelowOffset,
+        string topic = "orders")
+    {
+        var buffer = new PooledResponseBuffer(response, response.Length, isPooled: false);
+        FetchResponse parsed = KafkaConnection.ParseFetchResponse<FetchRequest, FetchResponse>(
+            buffer,
+            16,
+            reservation: FetchBufferMemoryReservation.Create(pool, response.Length),
+            maxDecompressedBatchBytes: Limit);
+        FetchResponsePartition partition = parsed.Responses[0].Partitions[0];
+        var pending = PendingFetchData.Create(
+            topic,
+            0,
+            partition.Records!,
+            memoryOwner: parsed.PooledMemoryOwner,
+            skipRecordsBelowOffset: skipRecordsBelowOffset);
+        partition.Records = null;
+        parsed.PooledMemoryOwner = null;
+        DisposeRecords(parsed);
+        parsed.ReturnToPool();
+        return pending;
+    }
+
+    internal static CompressionCodecRegistry CreateRegistry()
     {
         var codecs = new CompressionCodecRegistry();
         codecs.AddSnappy().AddLz4().AddZstd().AddBrotli();
         return codecs;
     }
 
-    private static byte[] Compress(CompressionCodecRegistry codecs, CompressionType type, byte[] data)
+    internal static byte[] Compress(CompressionCodecRegistry codecs, CompressionType type, byte[] data)
     {
         if (type == CompressionType.Gzip)
         {
@@ -641,7 +723,7 @@ public sealed class DecompressedBatchLimitTests
 
     // A v2 batch header that claims one record, followed by the compressed payload. Records are parsed
     // lazily, so the payload never has to hold valid records for the decompression limit to apply.
-    private static byte[] CreateBatch(
+    internal static byte[] CreateBatch(
         byte[] payload,
         CompressionType type,
         long baseOffset = BaseOffset,
@@ -666,7 +748,7 @@ public sealed class DecompressedBatchLimitTests
         return batch;
     }
 
-    private static byte[] CreateFetchResponse(
+    internal static byte[] CreateFetchResponse(
         byte[] firstPartitionBatch,
         byte[] secondPartitionBatch,
         (long ProducerId, long FirstOffset)[]? firstPartitionAborted = null)
@@ -732,6 +814,33 @@ public sealed class DecompressedBatchLimitTests
         }
 
         response.PooledMemoryOwner?.Dispose();
+    }
+
+    private sealed class ParseErrorCounter : IDisposable
+    {
+        private readonly MeterListener _listener = new();
+        private long _count;
+
+        public ParseErrorCounter()
+        {
+            _listener.InstrumentPublished = (instrument, meterListener) =>
+            {
+                if (instrument.Meter.Name == DekafDiagnostics.MeterName &&
+                    instrument.Name == "dekaf.consumer.batch.parse.errors")
+                {
+                    meterListener.EnableMeasurementEvents(instrument);
+                }
+            };
+            _listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref _count, value));
+            _listener.Start();
+        }
+
+        public long Count => Interlocked.Read(ref _count);
+
+        public void Dispose()
+        {
+            _listener.Dispose();
+        }
     }
 
     private sealed class RecordingArrayPool : ArrayPool<byte>

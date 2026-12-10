@@ -219,13 +219,10 @@ public sealed class ConsumerOptions
     /// </para>
     /// <para>
     /// This limit counts response bytes as they arrive, which are compressed when the producer
-    /// compressed them, and also the decompressed batches parsed from them while their records are
-    /// held. A response's own bytes do not count against its batches, so one response can always
-    /// decompress up to this limit. When decompressed data fills it, the consumer keeps what it has
-    /// parsed and fetches the rest of the response again once the application has consumed, so some
-    /// data is fetched twice under a tight limit. One batch per response may go
-    /// past the limit, at most <see cref="MaxDecompressedBatchBytes"/>, so the consumer always makes
-    /// progress.
+    /// compressed them, and also each compressed batch the consumer decompresses when delivery reaches
+    /// its partition's records, until those records are released. Decompressed data may take the total
+    /// past the limit; the consumer then fetches no more until the application has consumed enough.
+    /// No data is fetched again because of its decompressed size.
     /// </para>
     /// </remarks>
     public long FetchBufferMemoryBytes

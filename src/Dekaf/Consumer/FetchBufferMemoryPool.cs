@@ -137,16 +137,15 @@ internal sealed class FetchBufferMemoryPool : IResponseMemoryPool, IDecompressed
     }
 
     /// <summary>
-    /// Counts a decompressed batch parsed from an admitted response. It never waits: the response is
-    /// already in memory, and one batch must always be kept so the consumer makes progress. A full
-    /// budget makes the parser leave the response's remaining batches for a later fetch, and holds
-    /// back the next responses until the application consumes. One atomic add per compressed batch.
+    /// Counts a batch the consumer decompresses when delivery reaches its fetch, before the fetch's records
+    /// are delivered. It never waits: the batch must be kept for the consumer to make progress. A full
+    /// budget holds back the next responses until the application consumes. One atomic add per compressed
+    /// batch.
     /// </summary>
-    public bool Charge(long bytes, long allowance)
+    public void Charge(long bytes)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(bytes, 1);
-        // At the limit still fits, as in TryReserve.
-        return Interlocked.Add(ref _usedBytes, bytes) - allowance <= _limitBytes;
+        Interlocked.Add(ref _usedBytes, bytes);
     }
 
     void IDecompressedMemoryBudget.Release(long bytes)
@@ -323,11 +322,8 @@ internal sealed class FetchBufferMemoryReservation : IResponseMemoryReservation
         return owner;
     }
 
-    /// <summary>The pool that the response's decompressed batches are counted against while parsed.</summary>
+    /// <summary>The pool that the response's batches are counted against once the consumer decompresses them.</summary>
     internal IDecompressedMemoryBudget? DecompressedBudget => _pool;
-
-    /// <summary>The bytes this reservation holds for the raw response.</summary>
-    internal long ReservedBytes => _reservedBytes;
 
     public void Dispose()
     {

@@ -310,13 +310,12 @@ it is the sole reservation. Coordinator responses do not consume this budget. Ob
 `depleted_percent`, and `depleted_duration`.
 
 The fetch buffer counts bytes as they arrive from the broker, which are compressed when the producer
-compressed them. The consumer decompresses each compressed batch whole before reading its records, and
-counts the decompressed batches against the same budget while it holds them. A response's own bytes
-do not count against its batches: one response can always decompress up to the budget. When
-decompressed batches fill it, the consumer keeps the batches it has parsed and fetches the rest of the
-response again after the application consumes, so a consumer of highly compressed data under a tight
-budget fetches some data twice. One batch per response may go past the budget so the consumer always
-makes progress. `WithMaxDecompressedBatchBytes` bounds each batch:
+compressed them. Compressed batches stay compressed in the response until delivery reaches their
+partition's records. The consumer then decompresses each batch whole and counts it against the same
+budget until its records are released. A response is never fetched again because of its decompressed
+size: decompressed data may take the buffer past its limit, and the consumer then fetches no more until
+the application has consumed enough to bring it back under. `WithMaxDecompressedBatchBytes` bounds each
+batch:
 
 ```csharp
 .WithMaxDecompressedBatchBytes(100 * 1024 * 1024) // Default: 100 MiB, as librdkafka
