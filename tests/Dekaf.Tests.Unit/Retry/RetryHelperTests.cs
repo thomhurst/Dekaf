@@ -575,7 +575,10 @@ public sealed class RetryHelperTests
     {
         // After the first failure, each round only retries the owed recovery, so the budget
         // check after a failed recovery is all that ends the loop. The token is a backstop:
-        // without that check this call would retry until it fires.
+        // without that check this call would retry until it fires. The second recovery outlasts
+        // the budget, so the loop ends after exactly two recoveries; the budget is long enough
+        // that a stalled runner cannot spend it before the first owed recovery runs.
+        TimeSpan budget = TimeSpan.FromSeconds(1);
         await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
         using var backstop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var recoveryFailure = new SocketException((int)SocketError.ConnectionRefused);
@@ -593,16 +596,20 @@ public sealed class RetryHelperTests
                 backstop.Token,
                 retryBackoffMs: 5,
                 retryBackoffMaxMs: 5,
-                onRetry: _ =>
+                onRetry: async cancellationToken =>
                 {
-                    Interlocked.Increment(ref recoveries);
-                    return ValueTask.FromException(recoveryFailure);
+                    if (Interlocked.Increment(ref recoveries) == 2)
+                    {
+                        await Task.Delay(budget, cancellationToken);
+                    }
+
+                    throw recoveryFailure;
                 },
-                deadline: new RetryDeadline("TestOperation", TimeSpan.FromMilliseconds(200))));
+                deadline: new RetryDeadline("TestOperation", budget)));
 
         await Assert.That(exception!.InnerException).IsSameReferenceAs(recoveryFailure);
         await Assert.That(attempts).IsEqualTo(1);
-        await Assert.That(recoveries).IsGreaterThan(1);
+        await Assert.That(recoveries).IsEqualTo(2);
     }
 
     [Test]
