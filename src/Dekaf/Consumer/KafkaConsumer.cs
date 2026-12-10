@@ -2921,7 +2921,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // request issued with the old mapping before publishing the new width, otherwise
         // old and new connections can fetch overlapping offsets for the same partition.
         Exception? drainError = await _brokerPrefetchScheduler
-            .DrainAllSafelyAsync(LogPrefetchLoopError, IsFatalPrefetchError)
+            .DrainAllSafelyAsync(LogPrefetchLoopFailure, IsFatalPrefetchError)
             .ConfigureAwait(false);
         if (drainError is not null)
         {
@@ -6204,7 +6204,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     if (_assignmentSnapshot.Count == 0)
                     {
                         Exception? drainError = await _brokerPrefetchScheduler
-                            .DrainAllSafelyAsync(LogPrefetchLoopError, IsFatalPrefetchError)
+                            .DrainAllSafelyAsync(LogPrefetchLoopFailure, IsFatalPrefetchError)
                             .ConfigureAwait(false);
                         if (drainError is not null)
                         {
@@ -6264,14 +6264,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
                 catch (Exception ex) when (IsFatalPrefetchError(ex))
                 {
-                    LogPrefetchLoopError(ex);
+                    LogPrefetchLoopFailure(ex);
                     completionError = ex;
                     break;
                 }
                 catch (Exception ex)
                 {
                     consecutiveErrors = PrefetchLoopControl.RecordConsecutiveError(consecutiveErrors, ex);
-                    LogPrefetchLoopError(ex);
+                    LogPrefetchLoopFailure(ex);
 
                     if (PrefetchLoopControl.ShouldBreakOnConsecutiveError(
                         consecutiveErrors,
@@ -6296,7 +6296,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             Exception? drainError = await _brokerPrefetchScheduler
-                .DrainAllSafelyAsync(LogPrefetchLoopError, IsFatalPrefetchError)
+                .DrainAllSafelyAsync(LogPrefetchLoopFailure, IsFatalPrefetchError)
                 .ConfigureAwait(false);
             if (completionError is null && drainError is not null && IsFatalPrefetchError(drainError))
             {
@@ -6670,6 +6670,23 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             options.FetchMaxBytes,
             options.PrefetchPipelineDepth,
             options.ConnectionsPerBroker);
+    }
+
+    /// <summary>
+    /// Logs a failure the prefetch loop observed. A fatal failure completes the prefetch buffer, so the
+    /// consume caller receives it (a failed broker fetch also logged it at Error before rethrowing), so
+    /// the loop logs it at Debug instead of reporting the same failure again. Recoverable failures,
+    /// which the loop absorbs and retries, stay at Warning.
+    /// </summary>
+    private void LogPrefetchLoopFailure(Exception exception)
+    {
+        LogLevel level = GetPrefetchLoopFailureLevel(exception);
+        LogPrefetchLoopError(exception, level);
+    }
+
+    internal static LogLevel GetPrefetchLoopFailureLevel(Exception exception)
+    {
+        return IsFatalPrefetchError(exception) ? LogLevel.Debug : LogLevel.Warning;
     }
 
     internal static bool IsFatalPrefetchError(Exception ex)
@@ -19219,8 +19236,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [LoggerMessage(Level = LogLevel.Information, Message = "Committed offsets for {Count} assigned partitions are not available yet because {Reason}; those partitions are not fetched until a retry in {RetryMs} ms reads them")]
     private partial void LogPositionInitializationDeferred(Exception? exception, int count, string reason, int retryMs);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Error in prefetch loop")]
-    private partial void LogPrefetchLoopError(Exception exception);
+    [LoggerMessage(Message = "Error in prefetch loop")]
+    private partial void LogPrefetchLoopError(Exception exception, LogLevel level);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Fatal error prefetching from broker {BrokerId}")]
     private partial void LogFatalPrefetchError(Exception exception, int brokerId);

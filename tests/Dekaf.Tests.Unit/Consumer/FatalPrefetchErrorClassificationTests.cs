@@ -11,6 +11,22 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// </summary>
 public class FatalPrefetchErrorClassificationTests
 {
+    [Test]
+    public async Task PrefetchLoopFailureLevel_FatalErrorPropagatedToConsumer_IsDebug()
+    {
+        var ex = new AuthorizationException(ErrorCode.TopicAuthorizationFailed, "Topic authorization failed");
+        await Assert.That(KafkaConsumer<string, string>.GetPrefetchLoopFailureLevel(ex))
+            .IsEqualTo(Microsoft.Extensions.Logging.LogLevel.Debug);
+    }
+
+    [Test]
+    public async Task PrefetchLoopFailureLevel_RecoverableError_IsWarning()
+    {
+        var ex = new IOException("Connection reset");
+        await Assert.That(KafkaConsumer<string, string>.GetPrefetchLoopFailureLevel(ex))
+            .IsEqualTo(Microsoft.Extensions.Logging.LogLevel.Warning);
+    }
+
     #region Fatal errors — should return true
 
     [Test]

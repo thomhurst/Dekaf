@@ -7,6 +7,7 @@ using Dekaf.Extensions.Hosting;
 using Dekaf.Producer;
 using Dekaf.Retry;
 using Dekaf.Serialization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -827,6 +828,29 @@ public sealed partial class KafkaConsumerServiceTests
     }
 
     [Test]
+    public async Task StopAsync_SkipsDrainForInDoubtRecord_LogsAtInformation()
+    {
+        IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
+        consumer.ConsumeAsync(Arg.Any<CancellationToken>())
+            .Returns(callInfo => YieldOneThenWait(
+                CreateResult("orders", partition: 1, offset: 42),
+                callInfo.ArgAt<CancellationToken>(0)));
+        var logger = new CapturingLogger();
+
+        var service = new BlockingProcessConsumerService(consumer, ["orders"], logger);
+
+        await service.StartAsync(CancellationToken.None);
+        await service.ProcessingStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await service.StopAsync(CancellationToken.None);
+
+        // Skipping the drain is the designed safe path: the record is redelivered on restart.
+        await Assert.That(logger.Messages.Count(m =>
+            m.Level == LogLevel.Information && m.Message.StartsWith("Skipping shutdown drain", StringComparison.Ordinal))).IsEqualTo(1);
+        await Assert.That(logger.Messages.Count(m =>
+            m.Level == LogLevel.Warning && m.Message.StartsWith("Skipping shutdown drain", StringComparison.Ordinal))).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task StopAsync_StopWaitExpiresWhileHandlerRuns_SkipsDrainAndFinalCommit()
     {
         IKafkaConsumer<string, string> consumer = CreateConsumerSubstitute();
@@ -981,8 +1005,9 @@ public sealed partial class KafkaConsumerServiceTests
         } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public BlockingProcessConsumerService(IKafkaConsumer<string, string> consumer, string[] topics)
-            : base(consumer, topics)
+        public BlockingProcessConsumerService(
+            IKafkaConsumer<string, string> consumer, string[] topics, ILogger? logger = null)
+            : base(consumer, topics, logger: logger)
         {
         }
 
@@ -1595,8 +1620,9 @@ public sealed partial class KafkaConsumerServiceTests
             IKafkaConsumer<string, string> consumer,
             string[] topics,
             KafkaConsumerServiceOptions? options = null,
-            DeadLetterOptions? deadLetterOptions = null)
-            : base(consumer, topics, options, deadLetterOptions)
+            DeadLetterOptions? deadLetterOptions = null,
+            ILogger? logger = null)
+            : base(consumer, topics, options, deadLetterOptions, logger: logger)
         {
         }
 
@@ -1689,8 +1715,9 @@ public sealed partial class KafkaConsumerServiceTests
             KafkaConsumerServiceOptions? options = null,
             DeadLetterOptions? deadLetterOptions = null,
             IRetryPolicy? retryPolicy = null,
-            IDeadLetterPolicy<string, string>? deadLetterPolicy = null)
-            : base(consumer, NullLogger.Instance, deadLetterOptions, retryPolicy, options, deadLetterPolicy)
+            IDeadLetterPolicy<string, string>? deadLetterPolicy = null,
+            ILogger? logger = null)
+            : base(consumer, logger ?? NullLogger.Instance, deadLetterOptions, retryPolicy, options, deadLetterPolicy)
         {
             _topics = topics;
         }

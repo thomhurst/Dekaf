@@ -46,6 +46,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     private int _disposeStarted;
     private volatile bool _hasInDoubtFailedRecord;
     private volatile bool _consumerInitialized;
+    private readonly RestartFailureTracker _restartFailures = new(TimeProvider.System);
     private static readonly TimeSpan s_maxPostponementDelayChunk = TimeSpan.FromMilliseconds(int.MaxValue - 1);
 
     /// <summary>
@@ -241,6 +242,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                 _consumerInitialized = true;
                 // Subscribe once. Restarting the consume loop keeps the existing subscription.
                 _consumer.Subscribe(subscriptionTopics);
+                ReportRecovery();
                 break;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -276,7 +278,13 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                 {
                     await foreach (ConsumeResult<TKey, TValue> result in _consumer.ConsumeAsync(stoppingToken).ConfigureAwait(false))
                     {
-                        restartAttempt = 0;
+                        // One int compare per record; recovery is reported once per failure episode.
+                        if (restartAttempt != 0)
+                        {
+                            restartAttempt = 0;
+                            ReportRecovery();
+                        }
+
                         // Keep this catch in the long-lived loop state machine. An async helper would
                         // allocate its own state-machine box whenever ProcessAsync suspends.
                         try
@@ -297,6 +305,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
                 {
                     await DeadLetterUndeserializableRecordAsync(ex, stoppingToken).ConfigureAwait(false);
                     restartAttempt = 0;
+                    ReportRecovery();
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -353,7 +362,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
             _serviceOptions.PollRetryBackoff,
             _serviceOptions.MaxPollRetryBackoff,
             restartAttempt);
-        LogConsumerServiceRestarting(exception, restartAttempt, delay);
+        ReportRestartFailure(exception, restartAttempt, delay);
         try
         {
             await Task.Delay(delay, stoppingToken).ConfigureAwait(false);
@@ -363,6 +372,45 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         {
             LogConsumerServiceStopping();
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Logs a restartable failure: the first failure of each cause with its stack trace (at Error for
+    /// an authorization failure, which needs an ACL change), repeats at Debug, and a summary without
+    /// the stack trace once per <see cref="RestartFailureTracker.SummaryInterval"/>.
+    /// </summary>
+    private void ReportRestartFailure(Exception exception, int restartAttempt, TimeSpan delay)
+    {
+        RestartFailureReport report = _restartFailures.Observe(exception);
+        if (report.Kind == RestartFailureReportKind.NewCause)
+        {
+            LogConsumerServiceRestarting(exception, report.Level, restartAttempt, delay, RestartFailureTracker.SummaryInterval);
+            return;
+        }
+
+        if (!_logger.IsEnabled(report.Level))
+        {
+            return;
+        }
+
+        string exceptionType = exception.GetType().Name;
+        if (report.Kind == RestartFailureReportKind.Summary)
+        {
+            LogConsumerServiceStillFailing(
+                report.Level, exceptionType, exception.Message, report.FailureCount, report.Elapsed, restartAttempt, delay);
+        }
+        else
+        {
+            LogConsumerServiceRestartRepeated(exceptionType, exception.Message, report.FailureCount, restartAttempt, delay);
+        }
+    }
+
+    private void ReportRecovery()
+    {
+        if (_restartFailures.TryRecover(out int failureCount, out TimeSpan elapsed))
+        {
+            LogConsumerServiceRecovered(failureCount, elapsed);
         }
     }
 
@@ -539,6 +587,15 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         catch (OperationCanceledException) when (drainCts.Token.IsCancellationRequested)
         {
             LogDrainTimedOut(_serviceOptions.ShutdownTimeout, drainedCount);
+        }
+        // The consume loop already reported this failure (see ReportRestartFailure).
+        catch (Exception ex) when (_restartFailures.IsCurrentCause(ex))
+        {
+            if (_logger.IsEnabled(LogLevel.Debug))
+            {
+                string exceptionType = ex.GetType().Name;
+                LogDrainStoppedByReportedFailure(exceptionType, ex.Message);
+            }
         }
         catch (Exception ex)
         {
@@ -1805,7 +1862,7 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
         int failureCount,
         MessageFailureStage failureStage);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Skipping shutdown drain: the consume loop stopped with an in-doubt failed record; draining would mark it processed and commit it away. It will be redelivered on restart.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Skipping shutdown drain: the consume loop stopped with an in-doubt failed record; draining would mark it processed and commit it away. It will be redelivered on restart.")]
     private partial void LogDrainSkippedForInDoubtRecord();
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Skipping the final explicit commit: it would vouch for the in-doubt failed record. The consumer's close commit covers proven offsets only; the record will be redelivered on restart.")]
@@ -1826,8 +1883,19 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
     [LoggerMessage(Level = LogLevel.Error, Message = "Consumer service failed")]
     private partial void LogConsumerServiceFailed(Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Consumer initialization, subscription, or polling failed; restart attempt {RestartAttempt} in {Delay}")]
-    private partial void LogConsumerServiceRestarting(Exception ex, int restartAttempt, TimeSpan delay);
+    [LoggerMessage(Message = "Consumer initialization, subscription, or polling failed; restart attempt {RestartAttempt} in {Delay}. Further failures with the same cause are summarised every {SummaryInterval}")]
+    private partial void LogConsumerServiceRestarting(Exception ex, LogLevel level, int restartAttempt, TimeSpan delay, TimeSpan summaryInterval);
+
+    [LoggerMessage(Message = "Consumer service is still failing with {ExceptionType}: {ExceptionMessage} after {FailureCount} consecutive attempts over {Elapsed}; restart attempt {RestartAttempt} in {Delay}")]
+    private partial void LogConsumerServiceStillFailing(
+        LogLevel level, string exceptionType, string exceptionMessage, int failureCount, TimeSpan elapsed, int restartAttempt, TimeSpan delay);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Consumer service failed again with {ExceptionType}: {ExceptionMessage} ({FailureCount} consecutive attempts); restart attempt {RestartAttempt} in {Delay}")]
+    private partial void LogConsumerServiceRestartRepeated(
+        string exceptionType, string exceptionMessage, int failureCount, int restartAttempt, TimeSpan delay);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Consumer service recovered after {FailureCount} failed attempts over {Elapsed}")]
+    private partial void LogConsumerServiceRecovered(int failureCount, TimeSpan elapsed);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stopping consumer service")]
     private partial void LogStoppingConsumerService();
@@ -1852,6 +1920,9 @@ public abstract partial class KafkaConsumerService<TKey, TValue> : BackgroundSer
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Error during drain of buffered messages")]
     private partial void LogDrainFailed(Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Drain of buffered messages stopped on the failure the consumer service already reported: {ExceptionType}: {ExceptionMessage}")]
+    private partial void LogDrainStoppedByReportedFailure(string exceptionType, string exceptionMessage);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Consumer disposal timed out after {Timeout}")]
     private partial void LogConsumerDisposalTimedOut(TimeSpan timeout);
