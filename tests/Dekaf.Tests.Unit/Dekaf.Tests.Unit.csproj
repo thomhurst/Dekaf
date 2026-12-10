@@ -58,12 +58,15 @@
     <ProjectReference Include="..\..\src\Dekaf.Outbox.EntityFrameworkCore\Dekaf.Outbox.EntityFrameworkCore.csproj" />
     <ProjectReference Include="..\..\src\Dekaf.Outbox.DynamoDB\Dekaf.Outbox.DynamoDB.csproj" />
     <ProjectReference Include="..\..\tools\Dekaf.StressTests\Dekaf.StressTests.csproj" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <!-- Copies the benchmarks and their dependencies for BenchmarkFixtures tests, which load them into their own context. The alias keeps the benchmarks' linked sources and generated protobuf types from clashing with this project's copies. -->
+    <ProjectReference Include="..\..\tools\Dekaf.Benchmarks\Dekaf.Benchmarks.csproj" Condition="'$(TargetFramework)' == 'net11.0'" Aliases="DekafBenchmarks" />
     <ProjectReference Include="..\..\tools\Dekaf.Fuzzing\Dekaf.Fuzzing.csproj" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
     <Compile Remove="Stress\**\*.cs" />
     <Compile Remove="StressTests\**\*.cs" />
+    <Compile Remove="BenchmarkFixtures\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>
