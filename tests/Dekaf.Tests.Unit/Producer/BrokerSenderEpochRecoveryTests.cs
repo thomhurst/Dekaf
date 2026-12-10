@@ -723,6 +723,122 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
     }
 
     [Test]
+    public async Task LeaderMove_EarlierOldEpochBatchReroutedBehindHeldRetry_IsSentAndUnblocksThePartition(CancellationToken cancellationToken)
+    {
+        // Regression for #4873 and #4877. Broker 1 has two requests of partition 1 on the wire under epoch 5:
+        // A (sequence 0) and B (sequence 1). The broker goes down and the partition's leader moves
+        // to broker 2. B's request fails first and is rerouted; broker 2 never saw A, so it answers
+        // B with OutOfOrderSequenceNumber, and the epoch is bumped to 6. A's request then fails and
+        // A is rerouted to broker 2, where it queued behind B. B was held because A, earlier in
+        // the partition and unanswered, had to be resolved before the partition could restart
+        // under epoch 6, and A was held behind B's retry mute: the partition never moved again and
+        // every batch of it expired. A keeps its stamp and must be sent past B's mute.
+        TaskCompletionSource<ProduceResponse> batchALost = NewResponseSource();
+        TaskCompletionSource<ProduceResponse> batchBLost = NewResponseSource();
+        (IConnectionPool poolA, TestKafkaConnection connectionA) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>(
+            [batchALost, batchBLost]));
+        connectionA.CaptureProduceRequests = true;
+        TaskCompletionSource<ProduceResponse> batchBRejected = NewResponseSource();
+        TaskCompletionSource<ProduceResponse> batchAResent = NewResponseSource();
+        TaskCompletionSource<ProduceResponse> batchBRestamped = NewResponseSource();
+        (IConnectionPool poolB, TestKafkaConnection connectionB) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>(
+            [batchBRejected, batchAResent, batchBRestamped]));
+        connectionB.CaptureProduceRequests = true;
+        cancellationToken = GuardUnscriptedSends(cancellationToken);
+        ProducerOptions options = CreateOptions(maxInFlightRequestsPerConnection: 3, deliveryTimeoutMs: 120_000);
+        var accumulator = new RecordAccumulator(options);
+        var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        var state = new ProducerStateHolder(new ProducerIdAndEpoch(1234, 5));
+        accumulator.PublishProducerState(state.Value);
+        var bumpRequests = new List<short>();
+        // Shared by both loops, as KafkaProducer shares its metadata and inflight tracker.
+        await using var metadataManager = new MetadataManager(poolA, options.BootstrapServers);
+        using var inflightTracker = new PartitionInflightTracker();
+        var heldOnB = new TaskCompletionSource<TopicPartition>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int holdPassesOnB = 0;
+        BrokerSender senderB = CreateSender(
+            poolB, options, accumulator, (_, _, _, _, _) =>
+            {
+            },
+            metadataManager,
+            bumpEpoch: LocalBump(accumulator, bumpRequests, state),
+            getProducerState: () => state.Read(),
+            onSequenceRestartHeld: topicPartition =>
+            {
+                Interlocked.Increment(ref holdPassesOnB);
+                heldOnB.TrySetResult(topicPartition);
+            },
+            brokerId: 2,
+            inflightTracker: inflightTracker);
+        BrokerSender senderA = CreateSender(
+            poolA, options, accumulator, (_, _, _, _, _) =>
+            {
+            },
+            metadataManager,
+            rerouteBatch: senderB.Enqueue,
+            bumpEpoch: LocalBump(accumulator, bumpRequests, state),
+            getProducerState: () => state.Read(),
+            brokerId: 1,
+            inflightTracker: inflightTracker);
+
+        try
+        {
+            metadataManager.Metadata.Update(CreateLeaderMetadata(partition1Leader: 1));
+            (ReadyBatch batchA, Task<RecordMetadata> deliveryA) = CreateTrackedBatch(valueTaskSourcePool, s_partition1, producerId: 1234, producerEpoch: 5);
+            senderA.Enqueue(batchA);
+            await WaitForSendsAsync(connectionA, 1, cancellationToken);
+            (ReadyBatch batchB, Task<RecordMetadata> deliveryB) = CreateTrackedBatch(valueTaskSourcePool, s_partition1, producerId: 1234, producerEpoch: 5, recordCount: 2);
+            senderA.Enqueue(batchB);
+            await WaitForSendsAsync(connectionA, 2, cancellationToken);
+            await Assert.That(StampsOf(connectionA, request: 0)).IsEquivalentTo([(1, 1, 1234L, (short)5, 0)]);
+            await Assert.That(StampsOf(connectionA, request: 1)).IsEquivalentTo([(1, 2, 1234L, (short)5, 1)]);
+
+            // Broker 1 goes down and partition 1 moves to broker 2. B's request fails first.
+            metadataManager.Metadata.Update(CreateLeaderMetadata(partition1Leader: 2));
+            batchBLost.SetException(new IOException("connection reset"));
+            await WaitForSendsAsync(connectionB, 1, cancellationToken);
+            await Assert.That(StampsOf(connectionB, request: 0)).IsEquivalentTo([(1, 2, 1234L, (short)5, 1)]);
+
+            // Broker 2 never saw A: B is out of order, and the epoch is bumped to 6. B must wait
+            // for A, which is unanswered on broker 1.
+            batchBRejected.SetResult(CreateErrorResponse(Topic, 1, ErrorCode.OutOfOrderSequenceNumber));
+            await Assert.That(await heldOnB.Task.WaitAsync(cancellationToken)).IsEqualTo(s_partition1);
+
+            // While B is held, broker 2's loop has nothing awaiting a response. It must wait for
+            // A's answer (or a deadline) instead of going round in a tight loop (#4877): the
+            // carry-over wait is capped at 100 ms, so a few passes at most in this window.
+            int holdPassesBefore = Volatile.Read(ref holdPassesOnB);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+            int holdPassesWhileWaiting = Volatile.Read(ref holdPassesOnB) - holdPassesBefore;
+            await Assert.That(holdPassesWhileWaiting).IsLessThanOrEqualTo(25);
+
+            // A's request fails and A is rerouted behind B. It goes out under its original stamp.
+            batchALost.SetException(new IOException("connection reset"));
+            await WaitForSendsAsync(connectionB, 2, cancellationToken);
+            await Assert.That(StampsOf(connectionB, request: 1)).IsEquivalentTo([(1, 1, 1234L, (short)5, 0)]);
+            batchAResent.SetResult(CreateSuccessResponse(Topic, 1, baseOffset: 0));
+            await deliveryA.WaitAsync(cancellationToken);
+
+            // With A answered, B restarts the partition under epoch 6.
+            await WaitForSendsAsync(connectionB, 3, cancellationToken);
+            await Assert.That(StampsOf(connectionB, request: 2)).IsEquivalentTo([(1, 2, 1234L, (short)6, 0)]);
+            batchBRestamped.SetResult(CreateSuccessResponse(Topic, 1, baseOffset: 1));
+            await deliveryB.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            Assert.Fail($"A wait was cancelled before the send loops got there. Broker 1:{Environment.NewLine}{DescribeRequests(connectionA)}{Environment.NewLine}Broker 2:{Environment.NewLine}{DescribeRequests(connectionB)}");
+        }
+        finally
+        {
+            await senderA.DisposeAsync();
+            await senderB.DisposeAsync();
+            await accumulator.DisposeAsync();
+            await valueTaskSourcePool.DisposeAsync();
+        }
+    }
+
+    [Test]
     public async Task BatchStampedUnderOutdatedSnapshot_AfterAnotherLoopRestartedItsPartition_FollowsTheRestartUnderTheNewEpoch(CancellationToken cancellationToken)
     {
         // A send loop reads its producer state snapshot once per iteration. When the epoch is
