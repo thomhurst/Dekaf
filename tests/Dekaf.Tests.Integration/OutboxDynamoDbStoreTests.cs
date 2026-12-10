@@ -1,3 +1,8 @@
+using System.Globalization;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
 using Dekaf.Outbox;
@@ -430,6 +435,66 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
 
         await new DynamoDbOutboxWriter(client, options).EnqueueAsync(Message(1));
         await Assert.That((await new DynamoDbOutboxStore(client, options).GetNextBatchAsync(1, 10)).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task DynamoDbLocal_KeepsIdleConnectionsOpenLongerThanTheClientPoolsThem(
+        CancellationToken cancellationToken)
+    {
+        // The clients drop pooled connections before the server closes them, so no write is
+        // sent on a connection the server is closing (#4893). Pin the server side of that: a
+        // connection idle for twice the client's limit must still serve the next request.
+        var serviceUrl = new Uri(dynamoDb.ServiceUrl);
+        using var connection = new TcpClient();
+        await connection.ConnectAsync(serviceUrl.Host, serviceUrl.Port, cancellationToken);
+        NetworkStream stream = connection.GetStream();
+
+        await Assert.That(await SendUnsignedGetAsync(stream, cancellationToken)).StartsWith("HTTP/1.1 400");
+        await Task.Delay(DynamoDbLocalContainer.PooledConnectionIdleTimeout * 2, cancellationToken);
+
+        await Assert.That(await SendUnsignedGetAsync(stream, cancellationToken)).StartsWith("HTTP/1.1 400");
+    }
+
+    // Sends the request the container's readiness check uses and reads one whole response, so
+    // the connection is idle afterwards. Returns the status line, or "" if the server closed it.
+    private static async Task<string> SendUnsignedGetAsync(NetworkStream stream, CancellationToken cancellationToken)
+    {
+        await stream.WriteAsync("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"u8.ToArray(), cancellationToken);
+        var received = new List<byte>();
+        byte[] buffer = new byte[4096];
+        int headerEnd;
+        while ((headerEnd = IndexOfHeaderEnd(received)) < 0)
+        {
+            int read = await stream.ReadAsync(buffer, cancellationToken);
+            if (read == 0)
+            {
+                return string.Empty;
+            }
+
+            received.AddRange(buffer.AsSpan(0, read));
+        }
+
+        string headers = Encoding.ASCII.GetString(received.ToArray(), 0, headerEnd);
+        Match contentLength = Regex.Match(headers, @"(?im)^Content-Length:\s*(\d+)");
+        int remaining = int.Parse(contentLength.Groups[1].Value, CultureInfo.InvariantCulture) -
+            (received.Count - headerEnd - 4);
+        while (remaining > 0)
+        {
+            int read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, remaining)), cancellationToken);
+            if (read == 0)
+            {
+                return string.Empty;
+            }
+
+            remaining -= read;
+        }
+
+        return headers[..headers.IndexOf('\r')];
+    }
+
+    private static int IndexOfHeaderEnd(List<byte> received)
+    {
+        return CollectionsMarshal.AsSpan(received).IndexOf("\r\n\r\n"u8);
     }
 
     private static OutboxMessage Message(
