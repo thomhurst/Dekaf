@@ -511,6 +511,16 @@ internal interface IAssociatedNameCacheInvalidationTarget
     void InvalidateAssociatedNameCache();
 }
 
+/// Implemented by an asynchronous subject-name strategy that forwards to another strategy, so a
+/// serializer can still subscribe to the cache updates of a wrapped <see cref="AssociatedNameStrategy" />.
+internal interface IDelegatingAsyncSubjectNameStrategy
+{
+    IAsyncSubjectNameStrategy InnerStrategy
+    {
+        get;
+    }
+}
+
 internal sealed class DelegatingAssociatedNameCacheInvalidationTarget(Action invalidate) :
     IAssociatedNameCacheInvalidationTarget
 {

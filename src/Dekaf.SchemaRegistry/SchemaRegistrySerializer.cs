@@ -1056,9 +1056,15 @@ public sealed class SchemaRegistrySerializer<T> :
 
     private void RegisterAssociatedNameInvalidation()
     {
-        if (_asyncSubjectNameStrategy is AssociatedNameStrategy strategy)
+        IAsyncSubjectNameStrategy? strategy = _asyncSubjectNameStrategy;
+        while (strategy is IDelegatingAsyncSubjectNameStrategy delegating)
         {
-            strategy.RegisterCacheInvalidationTarget(this);
+            strategy = delegating.InnerStrategy;
+        }
+
+        if (strategy is AssociatedNameStrategy associatedNameStrategy)
+        {
+            associatedNameStrategy.RegisterCacheInvalidationTarget(this);
         }
     }
 

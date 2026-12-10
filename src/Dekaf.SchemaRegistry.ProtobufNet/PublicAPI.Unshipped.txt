@@ -1,0 +1,31 @@
+#nullable enable
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetDeserializerConfig
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetDeserializerConfig.ProtobufNetDeserializerConfig() -> void
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetDeserializerConfig.TypeModel.get -> ProtoBuf.Meta.TypeModel?
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetDeserializerConfig.TypeModel.init -> void
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSchemaRegistry
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSchemaRegistryExtensions
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.AsyncSubjectNameStrategy.get -> Dekaf.SchemaRegistry.IAsyncSubjectNameStrategy?
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.AsyncSubjectNameStrategy.init -> void
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.AutoRegisterSchemas.get -> bool
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.AutoRegisterSchemas.init -> void
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.CustomSubjectNameStrategy.get -> Dekaf.SchemaRegistry.ISubjectNameStrategy?
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.CustomSubjectNameStrategy.init -> void
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.NormalizeSchemas.get -> bool
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.NormalizeSchemas.init -> void
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.ProtobufNetSerializerConfig() -> void
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.SubjectNameStrategy.get -> Dekaf.SchemaRegistry.SubjectNameStrategy
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.SubjectNameStrategy.init -> void
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.Syntax.get -> ProtoBuf.Meta.ProtoSyntax
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.Syntax.init -> void
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.TypeModel.get -> ProtoBuf.Meta.RuntimeTypeModel?
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.TypeModel.init -> void
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.UseLegacySubjectNames.get -> bool
+Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig.UseLegacySubjectNames.init -> void
+static Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSchemaRegistry.CreateDeserializer<T>(Dekaf.SchemaRegistry.ISchemaRegistryClient! schemaRegistry, Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetDeserializerConfig? config = null) -> Dekaf.SchemaRegistry.SchemaRegistryDeserializer<T>!
+static Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSchemaRegistry.CreateSerializer<T>(Dekaf.SchemaRegistry.ISchemaRegistryClient! schemaRegistry, Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig? config = null) -> Dekaf.SchemaRegistry.SchemaRegistrySerializer<T>!
+static Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSchemaRegistryExtensions.UseProtobufNetSchemaRegistry<TKey, TValue>(this Dekaf.ConsumerBuilder<TKey, TValue>! builder, Dekaf.SchemaRegistry.ISchemaRegistryClient! schemaRegistry, Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetDeserializerConfig? config = null) -> Dekaf.ConsumerBuilder<TKey, TValue>!
+static Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSchemaRegistryExtensions.UseProtobufNetSchemaRegistry<TKey, TValue>(this Dekaf.ProducerBuilder<TKey, TValue>! builder, Dekaf.SchemaRegistry.ISchemaRegistryClient! schemaRegistry, Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig? config = null) -> Dekaf.ProducerBuilder<TKey, TValue>!
+static Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSchemaRegistryExtensions.UseProtobufNetSchemaRegistryForKeyAndValue<TKey, TValue>(this Dekaf.ConsumerBuilder<TKey, TValue>! builder, Dekaf.SchemaRegistry.ISchemaRegistryClient! schemaRegistry, Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetDeserializerConfig? keyConfig = null, Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetDeserializerConfig? valueConfig = null) -> Dekaf.ConsumerBuilder<TKey, TValue>!
+static Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSchemaRegistryExtensions.UseProtobufNetSchemaRegistryForKeyAndValue<TKey, TValue>(this Dekaf.ProducerBuilder<TKey, TValue>! builder, Dekaf.SchemaRegistry.ISchemaRegistryClient! schemaRegistry, Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig? keyConfig = null, Dekaf.SchemaRegistry.ProtobufNet.ProtobufNetSerializerConfig? valueConfig = null) -> Dekaf.ProducerBuilder<TKey, TValue>!
