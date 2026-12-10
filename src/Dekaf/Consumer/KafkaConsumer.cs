@@ -6673,7 +6673,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 deterministic);
 
             ClearPreferredReadReplicasForBroker(brokerId, partitions, partitionStartIndex, partitionCount);
-            LogLevel logLevel = GetPrefetchFromBrokerFailureLevel(ex, deterministic, decision);
+            // A lost connection (a reset, or the broker closing it) is routine during broker churn
+            // and the next attempt reconnects, so only a repeat before any successful fetch warns.
+            LogLevel logLevel = deterministic || decision.IsTerminal || !TransportFailureClassifier.IsConnectionFailure(ex)
+                ? LogLevel.Error
+                : decision.ConsecutiveFailures == 1
+                    ? LogLevel.Information
+                    : LogLevel.Warning;
             LogPrefetchFromBrokerError(ex, brokerId, logLevel);
 
             if (decision.IsTerminal)
@@ -6751,27 +6757,6 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         LogLevel level = GetPrefetchLoopFailureLevel(exception);
         LogPrefetchLoopError(exception, level);
-    }
-
-    /// <summary>
-    /// The level for one failed broker fetch the prefetch loop retries. A lost connection (a reset,
-    /// or the broker closing it) is routine during broker churn and the next attempt reconnects, so
-    /// only a repeat before any successful fetch warns. A terminal failure is logged once at Error
-    /// by the fatal error that wraps it, so the failure itself goes to Debug.
-    /// </summary>
-    internal static LogLevel GetPrefetchFromBrokerFailureLevel(Exception exception, bool deterministic, PrefetchFailureDecision decision)
-    {
-        if (decision.IsTerminal)
-        {
-            return LogLevel.Debug;
-        }
-
-        if (deterministic || !TransportFailureClassifier.IsConnectionFailure(exception))
-        {
-            return LogLevel.Error;
-        }
-
-        return decision.ConsecutiveFailures == 1 ? LogLevel.Information : LogLevel.Warning;
     }
 
     internal static LogLevel GetPrefetchLoopFailureLevel(Exception exception)

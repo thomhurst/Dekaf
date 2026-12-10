@@ -9,7 +9,6 @@ using Dekaf.Producer;
 using Dekaf.Protocol;
 using Dekaf.Retry;
 using Dekaf.ShareConsumer;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using PartitionSet = System.Collections.Generic.IReadOnlySet<Dekaf.TopicPartition>;
@@ -128,56 +127,6 @@ public sealed partial class KafkaShareConsumerServiceTests
         await Assert.That(consumer.Events.Count(e => e == "subscribe")).IsEqualTo(1);
         await Assert.That(service.Errors).IsEquivalentTo(new Exception[] { first, second });
         await Assert.That(consumer.Delivered).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task RepeatedRestartFailures_LogStackTraceOncePerCauseThenRecovery()
-    {
-        // Every backoff used to log the failure at Error with its stack trace, for as long as it lasted.
-        var first = new KafkaTimeoutException("broker unreachable");
-        var second = new KafkaTimeoutException("broker unreachable");
-        var third = new KafkaTimeoutException("broker unreachable");
-        var consumer = new TestConsumer(Record(0)) { InitializeFailures = new([first, second, third]) };
-        var logger = new CapturingLogger();
-        await using var service = new TestService(consumer,
-            options: new KafkaShareConsumerServiceOptions { PollRetryBackoff = TimeSpan.FromMilliseconds(1) },
-            logger: logger)
-        {
-            CallBaseOnError = true
-        };
-
-        await RunAsync(service);
-
-        (LogLevel Level, string Message)[] messages = [.. logger.Messages];
-        await Assert.That(messages.Count(m => m.Level >= LogLevel.Error)).IsEqualTo(0);
-        await Assert.That(messages.Count(m => m.Level == LogLevel.Warning && m.Message.Contains("restart attempt 1", StringComparison.Ordinal)))
-            .IsEqualTo(1);
-        await Assert.That(messages.Count(m => m.Level == LogLevel.Debug && m.Message.Contains("failed again", StringComparison.Ordinal)))
-            .IsEqualTo(2);
-        await Assert.That(messages.Count(m => m.Level == LogLevel.Information && m.Message.Contains("recovered after 3 failed attempts", StringComparison.Ordinal)))
-            .IsEqualTo(1);
-        await Assert.That(service.Errors).IsEquivalentTo(new Exception[] { first, second, third });
-    }
-
-    [Test]
-    public async Task DefaultOnError_StillLogsProcessingFailureAtError()
-    {
-        var failure = new InvalidOperationException("processing failed");
-        var consumer = new TestConsumer(Record(0));
-        var logger = new CapturingLogger();
-        await using var service = new TestService(consumer,
-            process: (_, _) => throw failure,
-            logger: logger)
-        {
-            CallBaseOnError = true,
-            Disposition = MessageFailureDisposition.Discard
-        };
-
-        await RunAsync(service);
-
-        await Assert.That(service.Errors).Contains(failure);
-        await Assert.That(logger.Messages.Count(m => m.Level == LogLevel.Error && m.Message.Contains("operation failed for orders", StringComparison.Ordinal)))
-            .IsGreaterThanOrEqualTo(1);
     }
 
     [Test]
@@ -1561,14 +1510,9 @@ public sealed partial class KafkaShareConsumerServiceTests
         IKafkaShareConsumer<string, string> consumer,
         Func<ShareConsumeResult<string, string>, CancellationToken, ValueTask>? process = null,
         KafkaShareConsumerServiceOptions? options = null, IRetryPolicy? retryPolicy = null,
-        DeadLetterOptions? deadLetterOptions = null, ILogger? logger = null) : KafkaShareConsumerService<string, string>(consumer,
-            logger ?? NullLogger.Instance, deadLetterOptions, retryPolicy, options)
+        DeadLetterOptions? deadLetterOptions = null) : KafkaShareConsumerService<string, string>(consumer,
+            NullLogger.Instance, deadLetterOptions, retryPolicy, options)
     {
-        /// <summary>Also runs the default <see cref="OnErrorAsync"/>, which logs.</summary>
-        public bool CallBaseOnError
-        {
-            get; init;
-        }
         public MessageFailureDisposition? Disposition
         {
             get; init;
@@ -1602,7 +1546,7 @@ public sealed partial class KafkaShareConsumerServiceTests
             Errors.Add(exception);
             ErrorResults.Add(result);
             ErrorObserved.TrySetResult();
-            return CallBaseOnError ? base.OnErrorAsync(exception, result, token) : ValueTask.CompletedTask;
+            return ValueTask.CompletedTask;
         }
         public IKafkaProducer<byte[]?, byte[]?>? Producer
         {

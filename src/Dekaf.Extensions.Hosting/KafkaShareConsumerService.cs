@@ -50,10 +50,6 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     private ShareConsumeResult<TKey, TValue>? _renewingRecord;
     private bool _renewalConfirmed;
     private Exception? _acknowledgementFailure;
-    // Owned by the execute loop. Restart failures are logged here, deduplicated by cause, so the
-    // default OnErrorAsync skips the failure it is handed while _reportedRestartFailure names it.
-    private readonly RestartFailureTracker _restartFailures = new(TimeProvider.System);
-    private Exception? _reportedRestartFailure;
     private int _shutdownStarted;
     private int _disposeStarted;
 
@@ -105,19 +101,10 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
     /// <summary>
     /// Observes processing, polling, initialization, and acknowledgement errors. For a record that cannot be
     /// deserialized, <paramref name="exception"/> is a <see cref="RecordDeserializationException"/> with the record's
-    /// coordinates and original bytes, and <paramref name="result"/> is null. The default logs the error at Error,
-    /// except a failure the service restarts polling or initialization after: the service logs that itself, with its
-    /// stack trace once per cause and a summary while it keeps failing.
+    /// coordinates and original bytes, and <paramref name="result"/> is null.
     /// </summary>
     protected virtual ValueTask OnErrorAsync(Exception exception, ShareConsumeResult<TKey, TValue>? result, CancellationToken cancellationToken)
     {
-        // The service already logged this restart failure at a level that does not repeat a
-        // stack trace at Error on every backoff (see ReportRestartFailure).
-        if (ReferenceEquals(exception, _reportedRestartFailure))
-        {
-            return ValueTask.CompletedTask;
-        }
-
         LogFailure(exception, result?.Topic);
         return ValueTask.CompletedTask;
     }
@@ -219,7 +206,6 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
                     await _consumer.InitializeAsync(_pollCancellation.Token).ConfigureAwait(false);
                     initialized = true;
                     _consumer.Subscribe(topics);
-                    ReportRecovery();
                     break;
                 }
                 catch (Exception exception) when (!_pollCancellation.IsCancellationRequested && !_processingCancellation.IsCancellationRequested &&
@@ -258,7 +244,6 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
 
                         current = record;
                         restartAttempt = 0;
-                        ReportRecovery();
                         if (_acknowledgementFailure is { } pollFailure)
                         {
                             ExceptionDispatchInfo.Capture(pollFailure).Throw();
@@ -547,58 +532,11 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
 
     private async Task DelayBeforeRestartAsync(Exception exception, int restartAttempt)
     {
-        TimeSpan delay = ServiceRestartPolicy.GetDelay(_options.PollRetryBackoff, _options.MaxPollRetryBackoff, restartAttempt);
-        ReportRestartFailure(exception, restartAttempt, delay);
-        _reportedRestartFailure = exception;
-        try
-        {
-            await OnErrorAsync(exception, null, _pollCancellation.Token).ConfigureAwait(false);
-        }
-        finally
-        {
-            _reportedRestartFailure = null;
-        }
-
-        await Task.Delay(delay, _pollCancellation.Token).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Logs a restartable failure: the first failure of each cause with its stack trace (at Error for
-    /// an authorization failure, which needs an ACL change), repeats at Debug, and a summary without
-    /// the stack trace once per <see cref="RestartFailureTracker.SummaryInterval"/>.
-    /// </summary>
-    private void ReportRestartFailure(Exception exception, int restartAttempt, TimeSpan delay)
-    {
-        RestartFailureReport report = _restartFailures.Observe(exception);
-        if (report.Kind == RestartFailureReportKind.NewCause)
-        {
-            LogServiceRestarting(exception, report.Level, restartAttempt, delay, RestartFailureTracker.SummaryInterval);
-            return;
-        }
-
-        if (!_logger.IsEnabled(report.Level))
-        {
-            return;
-        }
-
-        string exceptionType = exception.GetType().Name;
-        if (report.Kind == RestartFailureReportKind.Summary)
-        {
-            LogServiceStillFailing(
-                report.Level, exceptionType, exception.Message, report.FailureCount, report.Elapsed, restartAttempt, delay);
-        }
-        else
-        {
-            LogServiceRestartRepeated(exceptionType, exception.Message, report.FailureCount, restartAttempt, delay);
-        }
-    }
-
-    private void ReportRecovery()
-    {
-        if (_restartFailures.TryRecover(out int failureCount, out TimeSpan elapsed))
-        {
-            LogServiceRecovered(failureCount, elapsed);
-        }
+        await OnErrorAsync(exception, null, _pollCancellation.Token).ConfigureAwait(false);
+        await Task.Delay(
+                ServiceRestartPolicy.GetDelay(_options.PollRetryBackoff, _options.MaxPollRetryBackoff, restartAttempt),
+                _pollCancellation.Token)
+            .ConfigureAwait(false);
     }
 
     private void ObserveAcknowledgements(ReadOnlySpan<ShareAcknowledgementCommitResult> results)
@@ -1079,20 +1017,6 @@ public abstract partial class KafkaShareConsumerService<TKey, TValue> : Backgrou
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Share consumer service operation failed for {Topic}")]
     private partial void LogFailure(Exception exception, string? topic);
-
-    [LoggerMessage(Message = "Share consumer initialization, subscription, or polling failed; restart attempt {RestartAttempt} in {Delay}. Further failures with the same cause are summarised every {SummaryInterval}")]
-    private partial void LogServiceRestarting(Exception exception, LogLevel level, int restartAttempt, TimeSpan delay, TimeSpan summaryInterval);
-
-    [LoggerMessage(Message = "Share consumer service is still failing with {ExceptionType}: {ExceptionMessage} after {FailureCount} consecutive attempts over {Elapsed}; restart attempt {RestartAttempt} in {Delay}")]
-    private partial void LogServiceStillFailing(
-        LogLevel level, string exceptionType, string exceptionMessage, int failureCount, TimeSpan elapsed, int restartAttempt, TimeSpan delay);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Share consumer service failed again with {ExceptionType}: {ExceptionMessage} ({FailureCount} consecutive attempts); restart attempt {RestartAttempt} in {Delay}")]
-    private partial void LogServiceRestartRepeated(
-        string exceptionType, string exceptionMessage, int failureCount, int restartAttempt, TimeSpan delay);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Share consumer service recovered after {FailureCount} failed attempts over {Elapsed}")]
-    private partial void LogServiceRecovered(int failureCount, TimeSpan elapsed);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Acquisition lock for {Topic}[{Partition}]@{Offset} expired; the record was not acknowledged and will be redelivered")]
     private partial void LogAcquisitionLockExpired(string topic, int partition, long offset);
