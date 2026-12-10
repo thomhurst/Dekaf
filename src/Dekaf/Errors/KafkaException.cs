@@ -561,12 +561,14 @@ public sealed class ConsumeException : KafkaException
         Exception error,
         bool canSeek = true)
     {
+        const string ShareGroupSkip = " The records after it are delivered; the batch goes back to the broker, "
+            + "which delivers it again and archives it at the share group's delivery count limit.";
         if (error is CompressionCodecNotRegisteredException missingCodec)
         {
-            return new ConsumeException(
+            string missingCodecMessage =
                 $"Records in {topic}-{partition} are compressed with {missingCodec.Type}, but no {missingCodec.Type} codec is registered. "
-                + CompressionCodecNotRegisteredException.GetRegistrationHint(missingCodec.Type),
-                error);
+                + CompressionCodecNotRegisteredException.GetRegistrationHint(missingCodec.Type);
+            return new ConsumeException(canSeek ? missingCodecMessage : missingCodecMessage + ShareGroupSkip, error);
         }
 
         if (error is DecompressedBatchTooLargeException tooLarge)
@@ -577,10 +579,7 @@ public sealed class ConsumeException : KafkaException
                 + "MaxDecompressedBatchBytes. Raise the limit if its producer writes batches that large";
             if (!canSeek)
             {
-                return new ConsumeException(
-                    message + ". The records after it are delivered; the batch goes back to the broker, "
-                    + "which delivers it again and archives it at the share group's delivery count limit.",
-                    error);
+                return new ConsumeException(message + "." + ShareGroupSkip, error);
             }
 
             return new ConsumeException(

@@ -451,6 +451,20 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     /// </summary>
     internal const int TotalBatchHeaderSize = BatchBodyOffset + BatchHeaderSize;
 
+    private const int LastOffsetDeltaOffset = CrcContentOffset + sizeof(short);
+
+    /// <summary>
+    /// Reads the offsets a batch covers from its header: <paramref name="baseOffset"/> and the offset after its
+    /// last record. A negative delta from a corrupt header counts as zero, so the range never ends before it starts.
+    /// The caller has read the whole header. Error path only.
+    /// </summary>
+    internal static long ReadNextOffset(ReadOnlySpan<byte> batch, out long baseOffset)
+    {
+        baseOffset = BinaryPrimitives.ReadInt64BigEndian(batch);
+        int lastOffsetDelta = BinaryPrimitives.ReadInt32BigEndian(batch[LastOffsetDeltaOffset..]);
+        return baseOffset + Math.Max(lastOffsetDelta, 0) + 1;
+    }
+
     /// <summary>
     /// Default limit on the decompressed size of one fetched record batch: 100 MiB, as librdkafka.
     /// </summary>

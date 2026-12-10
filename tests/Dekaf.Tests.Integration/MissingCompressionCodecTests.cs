@@ -49,22 +49,43 @@ public sealed class MissingCompressionCodecTests(KafkaTestContainer kafka) : Kaf
         await Assert.That(exception.IsRetriable).IsFalse();
     }
 
+    // "before" and "after" are uncompressed batches around a Zstd one. The consumer delivers the record
+    // before it, throws, delivers the record after it, and releases the Zstd batch: the broker delivers it
+    // again, so the error comes back long before the record lock (raised to 60 seconds here) expires.
     [Test]
     [Arguments(false)]
     [Arguments(true)]
     [SupportsKafka(420)]
     [Category("ShareConsumer")]
-    public async Task ShareConsumer_RecordsWithUnregisteredCodec_ThrowsMessageNamingTheMissingPackage(bool pollBatches)
+    public async Task ShareConsumer_BatchWithUnregisteredCodec_DeliversRecordsAroundItAndReleasesIt(bool pollBatches)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
         string group = $"missing-codec-share-{Guid.NewGuid():N}";
-        await ProduceZstdRecordAsync(topic);
-        await using (IAdminClient admin = KafkaContainer.CreateAdminClient())
+        await using (IKafkaProducer<string, string> plain = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync())
         {
-            await ShareConsumerPartitionErrorHelper.ConsumeFromEarliestAsync(admin, group, CancellationToken.None);
+            await ProduceAsync(plain, topic, "before");
+            await ProduceZstdRecordAsync(topic);
+            await ProduceAsync(plain, topic, "after");
         }
 
-        ConsumeException? exception;
+        await using (IAdminClient admin = KafkaContainer.CreateAdminClient())
+        {
+            await admin.IncrementalAlterConfigsAsync(new Dictionary<ConfigResource, IReadOnlyList<ConfigAlter>>
+            {
+                [new ConfigResource { Type = ConfigResourceType.Group, Name = group }] =
+                [
+                    ConfigAlter.Set("share.auto.offset.reset", "earliest"),
+                    ConfigAlter.Set("share.record.lock.duration.ms", "60000")
+                ]
+            });
+        }
+
+        var received = new List<string>();
+        var errors = new List<ConsumeException>();
+        int receivedBeforeFirstError = -1;
         using (DefaultRegistryWithoutZstd())
         {
             await using IKafkaShareConsumer<string, string> consumer = await Kafka.CreateShareConsumer<string, string>()
@@ -73,27 +94,65 @@ public sealed class MissingCompressionCodecTests(KafkaTestContainer kafka) : Kaf
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
                 .BuildAsync();
             consumer.Subscribe(topic);
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            exception = await Assert.That(async () =>
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+            while (!received.Contains("after") || errors.Count < 2)
             {
-                if (pollBatches)
+                // Both polling APIs can end without throwing when the token is cancelled, so fail at the deadline
+                // here instead of polling again with a cancelled token.
+                timeout.Token.ThrowIfCancellationRequested();
+                try
                 {
-                    await foreach (ShareConsumeBatch<string, string> batch in consumer.PollBatchesAsync(timeout.Token))
+                    if (pollBatches)
                     {
-                        batch.Dispose();
+                        await foreach (ShareConsumeBatch<string, string> batch in consumer.PollBatchesAsync(timeout.Token))
+                        {
+                            using (batch)
+                            {
+                                foreach (ShareBatchRecord<string, string> record in batch)
+                                {
+                                    received.Add(record.Value!);
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        await foreach (ShareConsumeResult<string, string> record in consumer.PollAsync(timeout.Token))
+                        {
+                            received.Add(record.Value!);
+                        }
                     }
                 }
-                else
+                catch (ConsumeException ex)
                 {
-                    await foreach (ShareConsumeResult<string, string> _ in consumer.PollAsync(timeout.Token))
+                    if (errors.Count == 0)
                     {
+                        receivedBeforeFirstError = received.Count;
                     }
+
+                    errors.Add(ex);
                 }
-            }).Throws<ConsumeException>();
+            }
         }
 
-        await Assert.That(exception!.Message).IsEqualTo(
-            $"Records in {topic}-0 are compressed with Zstd, but no Zstd codec is registered. {ExpectedHint}");
+        await Assert.That(received).IsEquivalentTo(["before", "after"]);
+        await Assert.That(receivedBeforeFirstError).IsEqualTo(1);
+        await Assert.That(errors[0].Message).IsEqualTo(
+            $"Records in {topic}-0 are compressed with Zstd, but no Zstd codec is registered. {ExpectedHint} "
+            + "The records after it are delivered; the batch goes back to the broker, which delivers it again "
+            + "and archives it at the share group's delivery count limit.");
+        await Assert.That(errors[1].Message).IsEqualTo(errors[0].Message);
+    }
+
+    private static async Task ProduceAsync(IKafkaProducer<string, string> producer, string topic, string value)
+    {
+        await producer.ProduceAsync(new ProducerMessage<string, string>
+        {
+            Topic = topic,
+            Partition = 0,
+            Key = value,
+            Value = value
+        }, CancellationToken.None);
     }
 
     private async Task ProduceZstdRecordAsync(string topic)
