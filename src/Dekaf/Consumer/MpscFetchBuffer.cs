@@ -422,6 +422,19 @@ internal sealed class MpscFetchBuffer
     public bool IsCompleted => _completed;
 
     /// <summary>
+    /// Throws the error the producer completed the buffer with, if any. A reader that does not read
+    /// the buffer (for example while it has no assigned partitions) still observes a fatal failure.
+    /// </summary>
+    internal void ThrowIfCompletedWithError()
+    {
+        Exception? error = _completionError;
+        if (error is not null)
+        {
+            throw error;
+        }
+    }
+
+    /// <summary>
     /// Wakes the single reader for a control-plane change that may make externally
     /// retained data readable without publishing a new buffer item.
     /// </summary>

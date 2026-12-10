@@ -172,6 +172,65 @@ public sealed class ConsumerPatternSubscriptionRefreshTests
             .Throws<OperationCanceledException>();
     }
 
+    [Test]
+    public async Task ConsumeOneAsync_PrefetchStoppedByFatalFailure_NoAssignment_Throws()
+    {
+        (KafkaConsumer<string, string> consumer, MetadataManager metadataManager) =
+            await CreateConsumerWithFailedPrefetchAndNoAssignment();
+        await using MetadataManager metadata = metadataManager;
+        await using KafkaConsumer<string, string> disposeConsumer = consumer;
+
+        // The filter matches no topic, so nothing is assigned and the prefetch buffer is never read.
+        // The failure that stopped prefetching still reaches the caller instead of a timeout.
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), CancellationToken.None))
+            .Throws<AuthorizationException>();
+    }
+
+    [Test]
+    public async Task ConsumeAsync_PrefetchStoppedByFatalFailure_NoAssignment_Throws()
+    {
+        (KafkaConsumer<string, string> consumer, MetadataManager metadataManager) =
+            await CreateConsumerWithFailedPrefetchAndNoAssignment();
+        await using MetadataManager metadata = metadataManager;
+        await using KafkaConsumer<string, string> disposeConsumer = consumer;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        await Assert.That(async () =>
+            {
+                await foreach (ConsumeResult<string, string> _ in consumer.ConsumeAsync(timeout.Token))
+                {
+                }
+            })
+            .Throws<AuthorizationException>();
+    }
+
+    private static async Task<(KafkaConsumer<string, string> Consumer, MetadataManager MetadataManager)> CreateConsumerWithFailedPrefetchAndNoAssignment()
+    {
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateMetadataConnection("orders-eu");
+        pool.GetConnectionAsync("localhost", 9092, Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IKafkaConnection>(connection));
+
+        MetadataManager metadataManager = CreateMetadataManager(pool);
+        KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
+        Func<string, bool> filter = static _ => false;
+        consumer.Subscribe(filter);
+        await Assert.That(await InvokeRefreshFilteredTopicsAsync(consumer, filter)).IsFalse();
+
+        typeof(KafkaConsumer<string, string>)
+            .GetField("_initialized", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(consumer, true);
+
+        // As the prefetch loop does when a fatal failure (here a topic filter that threw once) stops it.
+        MpscFetchBuffer buffer = (MpscFetchBuffer)(typeof(KafkaConsumer<string, string>)
+            .GetField("_prefetchBuffer", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("_prefetchBuffer field not found")).GetValue(consumer)!;
+        KafkaConsumer<string, string>.CompletePrefetchBuffer(
+            buffer,
+            new AuthorizationException("Topic authorization failed"));
+        return (consumer, metadataManager);
+    }
+
     private static IKafkaConnection CreateMetadataConnection(params string[] topics)
     {
         IKafkaConnection connection = Substitute.For<IKafkaConnection>();

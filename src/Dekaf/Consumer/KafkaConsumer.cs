@@ -4585,6 +4585,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 // Close clears the assignment, so a stream read after it ends here.
                 ThrowIfClosed();
+                // A fatal failure that stopped the prefetch loop (for example from a topic filter)
+                // reaches the caller even while nothing is assigned.
+                _prefetchBuffer.ThrowIfCompletedWithError();
                 await DelayForForegroundPollAsync(100, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -5287,6 +5290,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 // Close clears the assignment, so a stream read after it ends here.
                 ThrowIfClosed();
+                // A fatal failure that stopped the prefetch loop (for example from a topic filter)
+                // reaches the caller even while nothing is assigned.
+                _prefetchBuffer.ThrowIfCompletedWithError();
                 await DelayForForegroundPollAsync(100, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -5503,6 +5509,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 // Close clears the assignment, so a stream read after it ends here.
                 ThrowIfClosed();
+                // A fatal failure that stopped the prefetch loop (for example from a topic filter)
+                // reaches the caller even while nothing is assigned.
+                _prefetchBuffer.ThrowIfCompletedWithError();
                 await DelayForForegroundPollAsync(100, cancellationToken).ConfigureAwait(false);
                 continue;
             }
@@ -8594,6 +8603,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             if (_assignmentSnapshot.Count == 0)
             {
                 ThrowIfClosed();
+                _prefetchBuffer.ThrowIfCompletedWithError();
                 if (IsFetchingStopped)
                 {
                     return null;
