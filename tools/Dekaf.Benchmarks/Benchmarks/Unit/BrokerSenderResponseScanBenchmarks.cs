@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Threading.Channels;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Engines;
 using Dekaf.Compression;
@@ -10,12 +11,16 @@ using Dekaf.Protocol.Messages;
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
-/// The pending-response scan in <c>BrokerSender.ProcessCompletedResponses</c>: the send loop runs it
-/// every time it wakes, and with a pipelined connection most entries are still on the wire. Every
-/// entry here is unanswered, so each call measures the per-entry scan cost alone, without the
-/// response handling that follows a claim. The send loop is stopped in setup, so the measured
-/// thread owns the pending lists. The private method and fields are bound once through
-/// reflection, so the fixture compiles against revisions that do not expose them.
+/// The send loop's per-response work outside response handling. <see cref="ScanUnansweredResponses"/>
+/// measures the pending-response scan in <c>BrokerSender.ProcessCompletedResponses</c>: the send loop
+/// runs it every time it wakes, and with a pipelined connection most entries are still on the wire.
+/// Every entry here is unanswered, so each call measures the per-entry scan cost alone, without the
+/// response handling that follows a claim. <see cref="WakeOnResponseCompletion"/> measures the
+/// wake-up each completed response raises for the loop, and drains the event it publishes as the
+/// loop would. The send loop is stopped in setup, so the measured thread owns the pending lists, and
+/// the sender gets a fresh open event channel, because the stopped loop completed its own. The
+/// private members are bound once through reflection, so the fixture compiles against revisions
+/// that do not expose them.
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 5)]
@@ -33,6 +38,8 @@ public class BrokerSenderResponseScanBenchmarks
     private MetadataManager _metadata = null!;
     private List<BrokerSender.PendingResponse> _pending = null!;
     private Action<BrokerSender.PartitionCarryOver, CancellationToken, Dictionary<BrokerSender.ProduceResponseKey, ProduceResponsePartitionData>?> _scan = null!;
+    private Action _responseCompletionCallback = null!;
+    private ChannelReader<BrokerSender.SendLoopEvent> _events = null!;
 
     [Params(1, 8)]
     public int PendingCount
@@ -106,6 +113,24 @@ public class BrokerSenderResponseScanBenchmarks
         _scan = senderType
             .GetMethod("ProcessCompletedResponses", Instance)!
             .CreateDelegate<Action<BrokerSender.PartitionCarryOver, CancellationToken, Dictionary<BrokerSender.ProduceResponseKey, ProduceResponsePartitionData>?>>(_sender);
+        _responseCompletionCallback = (Action)senderType
+            .GetField("_responseCompletionCallback", Instance)!
+            .GetValue(_sender)!;
+
+        // The stopped loop completed its event channel on exit, so the callback's write would be
+        // rejected. Give the sender an open channel, as a running loop has, and check that one
+        // callback publishes one readable event.
+        var events = Channel.CreateUnbounded<BrokerSender.SendLoopEvent>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = false,
+        });
+        senderType.GetField("_eventChannel", Instance)!.SetValue(_sender, events);
+        _events = events.Reader;
+        if (!WakeOnResponseCompletion() || _events.TryRead(out _))
+        {
+            throw new InvalidOperationException("A response completion must publish exactly one event.");
+        }
     }
 
     [Benchmark]
@@ -118,6 +143,18 @@ public class BrokerSenderResponseScanBenchmarks
         }
 
         return _pending.Count;
+    }
+
+    [Benchmark]
+    public bool WakeOnResponseCompletion()
+    {
+        _responseCompletionCallback();
+        if (!_events.TryRead(out _))
+        {
+            throw new InvalidOperationException("A response completion must publish an event.");
+        }
+
+        return true;
     }
 
     [GlobalCleanup]
