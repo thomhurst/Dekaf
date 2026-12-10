@@ -39,6 +39,14 @@ the bootstrap servers and retries group discovery with the existing backoff and
 rebalance timeout. Caller cancellation and fatal authentication or authorization
 errors still stop the operation.
 
+When the subscription names a topic the consumer's principal may not describe, the
+broker answers the group heartbeat with `TopicAuthorizationFailed`. The consumer keeps
+its group membership and retries with the retry backoff. Consume calls report each
+refusal once, as an `AuthorizationException` whose `IsRetriable` is `true` and
+`IsFatal` is `false`; the message names the subscribed topics. Once the topic ACL is
+granted, the next heartbeat succeeds and consumption continues without a re-subscribe.
+`GroupAuthorizationFailed` and `ClusterAuthorizationFailed` are not retried.
+
 Each consumer instance needs the same group ID:
 
 ```csharp

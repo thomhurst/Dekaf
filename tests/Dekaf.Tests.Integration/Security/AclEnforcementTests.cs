@@ -280,6 +280,93 @@ public class AclEnforcementTests(AclKafkaContainer kafka)
         await Assert.That(exception!.ErrorCode).IsEqualTo(Dekaf.Protocol.ErrorCode.TopicAuthorizationFailed);
     }
 
+    [Test]
+    public async Task Consumer_SubscribedToUndescribableTopic_ReportsRetriableErrorAndRecoversOnceGranted()
+    {
+        // The group heartbeat names a topic the principal may not describe. The broker answers
+        // TOPIC_AUTHORIZATION_FAILED; the consumer reports it and keeps retrying, and the same
+        // consumer joins once the ACL is granted, without a re-subscribe (#4881).
+        string allowedTopic = await kafka.CreateTestTopicAsync();
+        string deniedTopic = await kafka.CreateTestTopicAsync();
+        string groupId = $"acl-test-group-topic-recovery-{Guid.NewGuid():N}";
+
+        await using IAdminClient admin = kafka.CreateAdminClient();
+        await admin.CreateAclsAsync([
+            AclBinding.Allow(ResourcePattern.Group(groupId), AclKafkaContainer.TestPrincipal, AclOperation.Read),
+            AclBinding.Allow(ResourcePattern.Topic(allowedTopic), AclKafkaContainer.TestPrincipal, AclOperation.Read),
+            AclBinding.Allow(ResourcePattern.Topic(allowedTopic), AclKafkaContainer.TestPrincipal, AclOperation.Describe)
+        ]);
+        await WaitForAclPropagationAsync(admin, AclBindingFilter.ForResource(ResourceType.Topic, allowedTopic), expectedCount: 2);
+        await WaitForAclPropagationAsync(admin, AclBindingFilter.ForResource(ResourceType.Group, groupId), expectedCount: 1);
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(kafka.BootstrapServers)
+            .WithSaslPlain(AclKafkaContainer.TestUsername, AclKafkaContainer.TestPassword)
+            .WithClientId("acl-test-consumer-topic-recovery")
+            .WithGroupId(groupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory()).BuildAsync();
+
+        consumer.Subscribe(allowedTopic, deniedTopic);
+
+        using var deniedTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        AuthorizationException? denied = null;
+        while (denied is null)
+        {
+            try
+            {
+                await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), deniedTimeout.Token);
+            }
+            catch (AuthorizationException ex)
+            {
+                denied = ex;
+            }
+        }
+
+        await Assert.That(denied.ErrorCode).IsEqualTo(Dekaf.Protocol.ErrorCode.TopicAuthorizationFailed);
+        await Assert.That(denied.IsRetriable).IsTrue();
+        await Assert.That(denied.IsFatal).IsFalse();
+        await Assert.That(denied.Message).Contains(deniedTopic);
+
+        await admin.CreateAclsAsync([
+            AclBinding.Allow(ResourcePattern.Topic(deniedTopic), AclKafkaContainer.TestPrincipal, AclOperation.Read),
+            AclBinding.Allow(ResourcePattern.Topic(deniedTopic), AclKafkaContainer.TestPrincipal, AclOperation.Describe)
+        ]);
+        await WaitForAclPropagationAsync(admin, AclBindingFilter.ForResource(ResourceType.Topic, deniedTopic), expectedCount: 2);
+
+        await using (IKafkaProducer<string, string> adminProducer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(kafka.BootstrapServers)
+            .WithSaslPlain(AclKafkaContainer.AdminUsername, AclKafkaContainer.AdminPassword)
+            .WithClientId("acl-test-admin-producer-topic-recovery")
+            .BuildAsync())
+        {
+            await adminProducer.ProduceAsync(new ProducerMessage<string, string>
+            {
+                Topic = deniedTopic,
+                Key = "recovered-key",
+                Value = "recovered-value"
+            }, CancellationToken.None);
+        }
+
+        // Denials still in flight when the ACL lands are reported once each; the consumer then
+        // joins and delivers the record from the topic it was denied.
+        using var recoveryTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        ConsumeResult<string, string>? consumed = null;
+        while (consumed is null)
+        {
+            try
+            {
+                consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(5), recoveryTimeout.Token);
+            }
+            catch (AuthorizationException ex) when (ex.IsRetriable)
+            {
+            }
+        }
+
+        await Assert.That(consumed.Value.Topic).IsEqualTo(deniedTopic);
+        await Assert.That(consumed.Value.Value).IsEqualTo("recovered-value");
+    }
+
     #endregion
 
     #region Consumer ACL Enforcement - Group

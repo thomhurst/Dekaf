@@ -37,6 +37,14 @@ public class FatalPrefetchErrorClassificationTests
     }
 
     [Test]
+    public async Task RetriableAuthorizationException_IsNotFatal()
+    {
+        // A group join refused for a subscribed topic: the consumer keeps retrying it (#4881).
+        var ex = new AuthorizationException(ErrorCode.TopicAuthorizationFailed, "Topic authorization failed", isRetriable: true);
+        await Assert.That(KafkaConsumer<string, string>.IsFatalPrefetchError(ex)).IsFalse();
+    }
+
+    [Test]
     public async Task AuthorizationException_IsFatal()
     {
         var ex = new AuthorizationException("Topic authorization failed");

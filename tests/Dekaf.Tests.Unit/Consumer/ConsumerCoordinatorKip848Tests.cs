@@ -5078,7 +5078,6 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
     [Test]
     [Arguments(ErrorCode.GroupAuthorizationFailed)]
-    [Arguments(ErrorCode.TopicAuthorizationFailed)]
     [Arguments(ErrorCode.ClusterAuthorizationFailed)]
     [Arguments(ErrorCode.InvalidGroupId)]
     public async Task ConsumerProtocol_FatalGroupErrorDuringHeartbeat_PropagatesOnNextEnsureActiveGroup(

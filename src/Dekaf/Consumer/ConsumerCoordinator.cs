@@ -152,6 +152,12 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
     private volatile CoordinatorState _state = CoordinatorState.Unjoined;
     private KafkaException? _fatalHeartbeatException;
+    // A heartbeat failure the member survives (TopicAuthorizationFailed): the next foreground poll
+    // (TryRecordPollFast) throws it once, and the heartbeat that next succeeds clears it.
+    private KafkaException? _heartbeatErrorToReport;
+    // Consecutive joins refused with TopicAuthorizationFailed; sets the backoff before the next
+    // report. Guarded by _lock.
+    private int _joinTopicAuthorizationFailures;
     private long _lastSuccessfulHeartbeatTimestamp;
     private string? _lastHeartbeatFailure;
     private int _disposed;
@@ -777,6 +783,20 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// </summary>
     internal bool TryRecordPollFast(out long timestamp)
     {
+        bool recorded = TryRecordPollFastCore(out timestamp);
+
+        // Thrown after the poll is recorded, so an application that keeps polling through a
+        // reported failure is not evicted for max.poll.interval. One field read otherwise.
+        if (recorded && Volatile.Read(ref _heartbeatErrorToReport) is not null)
+        {
+            ThrowIfHeartbeatErrorToReport();
+        }
+
+        return recorded;
+    }
+
+    private bool TryRecordPollFastCore(out long timestamp)
+    {
         // The fatal can be published after the assignment-currency gate. Surface it here,
         // before either a buffered dequeue or the timeout-bound coordinator lock path.
         ThrowIfFatalHeartbeatException();
@@ -974,6 +994,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
         // Before reading _membershipRequested: a join either sees this flag or is seen below.
         Interlocked.Exchange(ref _leaveRequested, 1);
+
+        // A heartbeat failure not yet reported belongs to the subscription being left.
+        ClearHeartbeatErrorToReport();
 
         // Before the owner drops its staged rebalance seeks: a callback whose notification
         // predates this (queued, or running now) can no longer stage one (WasRevokedSince).
@@ -1394,6 +1417,52 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private void ThrowIfFatalHeartbeatException()
     {
         Errors.KafkaException? exception = Interlocked.Exchange(ref _fatalHeartbeatException, null);
+        if (exception is not null)
+        {
+            throw exception;
+        }
+    }
+
+    /// <summary>
+    /// Whether the member survives a heartbeat failure that it still reports to the application.
+    /// The broker answers TopicAuthorizationFailed when the member may not describe a subscribed
+    /// topic. As in the Java client, the member keeps its epoch and assignment and keeps
+    /// heartbeating, so it recovers once the missing ACL is granted. The exception is
+    /// <see cref="KafkaException.IsRetriable"/>, so the prefetch loop does not end on it. Group and
+    /// cluster authorization failures stay fatal.
+    /// </summary>
+    private static bool IsReportedHeartbeatError(Exception exception)
+    {
+        return exception is AuthorizationException { ErrorCode: ErrorCode.TopicAuthorizationFailed, IsRetriable: true };
+    }
+
+    /// <summary>
+    /// Queues <paramref name="exception"/> for the next foreground poll. One still unreported is
+    /// kept, so the application sees at most one per failed heartbeat.
+    /// </summary>
+    private void ReportHeartbeatError(KafkaException exception)
+    {
+        // A membership that is leaving reports nothing: the application has unsubscribed.
+        if (Volatile.Read(ref _leaveRequested) != 0)
+        {
+            return;
+        }
+
+        Interlocked.CompareExchange(ref _heartbeatErrorToReport, exception, null);
+    }
+
+    /// <summary>A heartbeat succeeded: a failure not yet reported no longer holds.</summary>
+    private void ClearHeartbeatErrorToReport()
+    {
+        if (Volatile.Read(ref _heartbeatErrorToReport) is not null)
+        {
+            Volatile.Write(ref _heartbeatErrorToReport, null);
+        }
+    }
+
+    private void ThrowIfHeartbeatErrorToReport()
+    {
+        KafkaException? exception = Interlocked.Exchange(ref _heartbeatErrorToReport, null);
         if (exception is not null)
         {
             throw exception;
@@ -2991,6 +3060,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         _generationId = -1;
         _state = CoordinatorState.Unjoined;
         Volatile.Write(ref _membershipFenced, 0);
+
+        // The heartbeat loop has stopped, so nothing queues a report for the ended membership.
+        ClearHeartbeatErrorToReport();
         if (Volatile.Read(ref _maxPollExpiredAtPollVersion) >= 0)
         {
             // The expired membership has ended, and the version change above rejects its commits
@@ -3699,9 +3771,15 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     {
         throw response.ErrorCode switch
         {
-            ErrorCode.GroupAuthorizationFailed or ErrorCode.TopicAuthorizationFailed or ErrorCode.ClusterAuthorizationFailed
-                => KafkaException.FromErrorCode(response.ErrorCode,
-                    $"ConsumerGroupHeartbeat failed: {response.ErrorCode} - {response.ErrorMessage}"),
+            ErrorCode.TopicAuthorizationFailed => new AuthorizationException(
+                response.ErrorCode,
+                CreateTopicAuthorizationFailedMessage(response.ErrorMessage, subscribedTopicRegex),
+                isRetriable: true),
+
+            ErrorCode.GroupAuthorizationFailed or ErrorCode.ClusterAuthorizationFailed
+                => KafkaException.FromErrorCode(response.ErrorCode, string.IsNullOrEmpty(response.ErrorMessage)
+                    ? $"ConsumerGroupHeartbeat failed: {response.ErrorCode}"
+                    : $"ConsumerGroupHeartbeat failed: {response.ErrorCode} - {response.ErrorMessage}"),
 
             ErrorCode.UnknownMemberId => new GroupException(response.ErrorCode,
                 $"ConsumerGroupHeartbeat: unknown member ID (fenced): {response.ErrorMessage}")
@@ -3739,6 +3817,25 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 GroupId = _options.GroupId
             }
         };
+    }
+
+    /// <summary>
+    /// The broker names no topic in a TopicAuthorizationFailed heartbeat error, so the message
+    /// names the subscription the member sent.
+    /// </summary>
+    private string CreateTopicAuthorizationFailedMessage(string? errorMessage, string? subscribedTopicRegex)
+    {
+        const int MaxNamedTopics = 10;
+        // Heartbeat v1+ sends an empty regex for a named-topic subscription.
+        string subscription = !string.IsNullOrEmpty(subscribedTopicRegex)
+            ? $"topics matching '{subscribedTopicRegex}'"
+            : _subscriptionState.Topics is { Count: > 0 } topics
+                ? topics.Count <= MaxNamedTopics
+                    ? $"topics [{string.Join(", ", topics)}]"
+                    : $"topics [{string.Join(", ", topics.Take(MaxNamedTopics))}, and {topics.Count - MaxNamedTopics} more]"
+                : "topics";
+        string detail = string.IsNullOrEmpty(errorMessage) ? string.Empty : $" ({errorMessage})";
+        return $"ConsumerGroupHeartbeat failed: TopicAuthorizationFailed - not authorized to describe one or more of the subscribed {subscription}{detail}. The consumer keeps its group membership and retries; it recovers once the topic ACLs are granted.";
     }
 
     /// <summary>
@@ -4487,6 +4584,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     // The join state version (and, for a new membership, the membership version)
                     // was advanced before the response was processed.
                     _state = CoordinatorState.Stable;
+                    _joinTopicAuthorizationFailures = 0;
+                    ClearHeartbeatErrorToReport();
                     // With a consumer that synchronizes its assignment, _membershipFenced stays
                     // set until AcknowledgeAssignmentSync: the consumer has not yet dropped the
                     // offsets it stored for the lost partitions. A direct user of the coordinator
@@ -4533,6 +4632,27 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
                     await DelayForJoinRetryAsync(
                         ++retryFailureCount, startedAt, rebalanceTimeout, joinToken).ConfigureAwait(false);
+                }
+                catch (AuthorizationException ex) when (IsReportedHeartbeatError(ex))
+                {
+                    // The member may not describe a subscribed topic. Report it to this caller
+                    // after the retry backoff, keeping the member's identity: the next join
+                    // retries, and succeeds once the ACL is granted. The prefetch loop absorbs
+                    // the retriable exception; a foreground poll throws it.
+                    int failures = ++_joinTopicAuthorizationFailures;
+                    if (failures == 1)
+                    {
+                        LogJoinTopicAuthorizationFailed(_options.GroupId!, ex.Message);
+                    }
+                    else
+                    {
+                        LogRetriableCoordinatorError(ex.ErrorCode);
+                    }
+
+                    lastJoinFailure = ex;
+                    await DelayForJoinRetryAsync(failures, startedAt, rebalanceTimeout, joinToken)
+                        .ConfigureAwait(false);
+                    throw;
                 }
                 catch (Errors.GroupException ex) when (ex.ErrorCode == ErrorCode.UnknownMemberId)
                 {
@@ -4756,6 +4876,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     joinStateVersion,
                     cancellationToken).ConfigureAwait(false);
                 transientFailureCount = 0;
+                ClearHeartbeatErrorToReport();
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -4771,6 +4892,17 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 LogHeartbeatFailure(ex, transientFailureCount, ref failingSince, ref failureWarned);
 
                 Volatile.Write(ref _lastHeartbeatFailure, ex.Message);
+
+                if (IsReportedHeartbeatError(ex))
+                {
+                    // The member keeps its epoch and assignment and retries on the heartbeat
+                    // backoff; the next poll reports the failure. The retry re-sends the full
+                    // request, subscription included.
+                    ReportHeartbeatError((KafkaException)ex);
+                    Interlocked.Increment(ref _heartbeatFullRequestPending);
+                    transientFailureCount++;
+                    continue;
+                }
 
                 if (ex is BrokerVersionException or AuthorizationException or AuthenticationException { IsRetriable: false })
                 {
@@ -5756,6 +5888,9 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 break;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Joining group {GroupId} failed: {Reason}")]
+    private partial void LogJoinTopicAuthorizationFailed(string groupId, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Heartbeat failed")]
     private partial void LogHeartbeatFailed(Exception exception);
