@@ -925,7 +925,7 @@ public sealed class ConsumerFetchPartitionErrorTests
         Exception parseError,
         out bool recordsDetached)
     {
-        FetchResponsePartition response = FetchResponsePartition.Rent();
+        var response = FetchResponsePartition.Rent();
         response.PartitionIndex = 0;
         response.Records = readable;
         var pending = new List<PendingFetchData>();
