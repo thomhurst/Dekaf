@@ -18,6 +18,15 @@ public sealed class DynamoDbLocalContainer : IAsyncInitializer, IAsyncDisposable
     internal const string Image =
         "amazon/dynamodb-local:3.3.1@sha256:ff89bd48ff32cd8d9be5fee8873b65b8854dc408f1afe881be6eb00247bc0dab";
 
+    /// <summary>
+    /// How long a pooled connection to DynamoDB Local may sit idle before the client drops it.
+    /// The server (Jetty) closes a connection after 30 seconds idle, and the default pool keeps
+    /// one for a minute. A request sent on a pooled connection just as the server closes it ends
+    /// before any response, and a write in that state cannot be retried. Dropping connections
+    /// well before the server does removes that race.
+    /// </summary>
+    internal static readonly TimeSpan PooledConnectionIdleTimeout = TimeSpan.FromSeconds(5);
+
     private const ushort Port = 8000;
 
     private IContainer? _container;
@@ -68,7 +77,8 @@ public sealed class DynamoDbLocalContainer : IAsyncInitializer, IAsyncDisposable
         {
             ServiceURL = serviceUrl,
             AuthenticationRegion = "us-east-1",
-            MaxErrorRetry = 0
+            MaxErrorRetry = 0,
+            HttpClientFactory = LocalHttpClientFactory.Instance
         };
     }
 
@@ -99,6 +109,35 @@ public sealed class DynamoDbLocalContainer : IAsyncInitializer, IAsyncDisposable
             .Build();
         await _container.StartAsync().ConfigureAwait(false);
         ServiceUrl = $"http://{_container.Hostname}:{_container.GetMappedPublicPort(Port)}";
+    }
+
+    /// <summary>One connection pool for every DynamoDB Local client, as the SDK's own cache
+    /// would share it, but with <see cref="PooledConnectionIdleTimeout"/>.</summary>
+    private sealed class LocalHttpClientFactory : HttpClientFactory
+    {
+        public static readonly LocalHttpClientFactory Instance = new();
+
+        private static readonly HttpClient s_client = new(new SocketsHttpHandler
+        {
+            PooledConnectionIdleTimeout = PooledConnectionIdleTimeout,
+            AllowAutoRedirect = false,
+            UseCookies = false
+        });
+
+        public override HttpClient CreateHttpClient(IClientConfig clientConfig)
+        {
+            return s_client;
+        }
+
+        public override bool UseSDKHttpClientCaching(IClientConfig clientConfig)
+        {
+            return false;
+        }
+
+        public override bool DisposeHttpClientsAfterUse(IClientConfig clientConfig)
+        {
+            return false;
+        }
     }
 
     private async ValueTask DisposeAttemptAsync()
