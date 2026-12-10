@@ -689,7 +689,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
         Schema schema = CreateSchema(result);
@@ -728,7 +728,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
         Schema schema = CreateSchema(result);
@@ -791,7 +791,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.GetSchemaResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
         Schema schema = CreateSchema(result);
@@ -860,7 +860,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.GetSubjectVersionResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
         Schema schema = CreateSchema(result);
@@ -921,7 +921,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.GetSubjectVersionResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
         Schema registeredSchema = CreateSchema(result);
@@ -992,7 +992,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.GetSubjectVersionResponse, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty schema response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty schema response");
         }
 
         Schema registeredSchema = CreateSchema(result);
@@ -1321,9 +1321,8 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException(
-                (int)response.StatusCode,
-                "Schema Registry returned an empty association response");
+            throw SchemaRegistryException.ForResponse(
+                response.StatusCode, "Schema Registry returned an empty association response");
         }
 
         return ToAssociationResponse(result);
@@ -1436,7 +1435,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.KekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty KEK response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty KEK response");
         }
 
         return ToKek(result);
@@ -1459,7 +1458,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.KekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty KEK response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty KEK response");
         }
 
         return ToKek(result);
@@ -1519,7 +1518,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty DEK response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty DEK response");
         }
 
         return ToDek(result);
@@ -1545,7 +1544,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty DEK response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty DEK response");
         }
 
         return ToDek(result);
@@ -1570,7 +1569,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty DEK response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty DEK response");
         }
 
         return ToDek(result);
@@ -1597,7 +1596,7 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             response, SchemaRegistryJsonContext.Default.DekDto, cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            throw new SchemaRegistryException((int)response.StatusCode, "Schema Registry returned an empty DEK response");
+            throw SchemaRegistryException.ForResponse(response.StatusCode, "Schema Registry returned an empty DEK response");
         }
 
         return ToDek(result);
@@ -2083,10 +2082,15 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
         }
         catch (JsonException exception)
         {
-            throw new SchemaRegistryException(
-                (int)response.StatusCode, "Schema Registry returned a response that could not be read", exception);
+            throw SchemaRegistryException.ForResponse(
+                response.StatusCode, "Schema Registry returned a response that could not be read", exception);
         }
     }
+
+    // The longest error body prefix a message quotes, and the most bytes read to find it or the registry's
+    // JSON error. A proxy's error page can be large, and a registry error is a short JSON object.
+    internal const int MaxErrorBodyPrefixChars = 512;
+    private const int MaxErrorBodyBytes = 16 * 1024;
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
@@ -2095,25 +2099,96 @@ public sealed partial class SchemaRegistryClient : IFormattedSchemaRegistryClien
             return;
         }
 
+        string body = await ReadErrorBodyAsync(response, cancellationToken).ConfigureAwait(false);
         string? errorMessage = null;
         int? errorCode = null;
 
         try
         {
-            ErrorResponse? errorResponse = await response.Content.ReadFromJsonAsync<ErrorResponse>(
-                SchemaRegistryJsonContext.Default.ErrorResponse, cancellationToken).ConfigureAwait(false);
+            ErrorResponse? errorResponse = JsonSerializer.Deserialize(body, SchemaRegistryJsonContext.Default.ErrorResponse);
             errorMessage = errorResponse?.Message;
             // A proxy's JSON error has no registry error code, which reads as 0: the HTTP status says more.
             errorCode = errorResponse is { ErrorCode: not 0 } ? errorResponse.ErrorCode : null;
         }
-        catch
+        catch (JsonException)
         {
-            // Ignore JSON parse errors
+            // Not registry JSON, for example a proxy's HTML page or plain text: the body prefix below says more.
         }
 
         throw new SchemaRegistryException(
             errorCode ?? (int)response.StatusCode,
-            errorMessage ?? $"Schema Registry request failed with status {response.StatusCode}");
+            errorMessage ?? DescribeFailedResponse(response.StatusCode, body))
+        {
+            StatusCode = response.StatusCode,
+        };
+    }
+
+    internal static string DescribeFailedResponse(HttpStatusCode statusCode, string body)
+    {
+        string message = $"Schema Registry request failed with status {(int)statusCode} ({statusCode})";
+        ReadOnlySpan<char> trimmed = body.AsSpan().Trim();
+        if (trimmed.IsEmpty)
+        {
+            return message;
+        }
+
+        if (trimmed.Length <= MaxErrorBodyPrefixChars)
+        {
+            return $"{message}. Response body: {trimmed}";
+        }
+
+        int length = MaxErrorBodyPrefixChars;
+        if (char.IsHighSurrogate(trimmed[length - 1]))
+        {
+            length--;
+        }
+
+        return $"{message}. Response body (first {length} characters): {trimmed[..length]}...";
+    }
+
+    private static async Task<string> ReadErrorBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            await using (stream.ConfigureAwait(false))
+            {
+                byte[] buffer = new byte[MaxErrorBodyBytes];
+                int length = 0;
+                int read;
+                while (length < buffer.Length &&
+                       (read = await stream.ReadAsync(buffer.AsMemory(length), cancellationToken).ConfigureAwait(false)) > 0)
+                {
+                    length += read;
+                }
+
+                Encoding encoding = GetContentEncoding(response.Content) ?? Encoding.UTF8;
+                return encoding.GetString(buffer, 0, length);
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException)
+        {
+            // The status still describes the failure when its body breaks off.
+            return string.Empty;
+        }
+    }
+
+    private static Encoding? GetContentEncoding(HttpContent content)
+    {
+        string? charset = content.Headers.ContentType?.CharSet;
+        if (string.IsNullOrEmpty(charset))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Encoding.GetEncoding(charset.Trim('"'));
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     public void Dispose()
@@ -2319,11 +2394,21 @@ public sealed class SchemaRegistryException : Exception, IRecordIndependentFailu
         ErrorCode is 408 or 429 or (>= 500 and <= 599) or (>= 50000 and <= 50099) ? true : null;
 
     /// <summary>
-    /// The Schema Registry error code.
+    /// The Schema Registry error code, for example 40401 for a subject that does not exist. When the response
+    /// carries no registry error code, this is the HTTP status code, or 0 when no response was received.
     /// </summary>
     public int ErrorCode
     {
         get;
+    }
+
+    /// <summary>
+    /// The HTTP status code of the Schema Registry response, or <see langword="null"/> when the failure did not
+    /// come from a response, for example when no registry could be reached.
+    /// </summary>
+    public HttpStatusCode? StatusCode
+    {
+        get; init;
     }
 
     public SchemaRegistryException(int errorCode, string message)
@@ -2336,5 +2421,23 @@ public sealed class SchemaRegistryException : Exception, IRecordIndependentFailu
         : base(message, innerException)
     {
         ErrorCode = errorCode;
+    }
+
+    // A failure the response itself describes, without a registry error code: the HTTP status is both codes.
+    internal static SchemaRegistryException ForResponse(
+        HttpStatusCode statusCode, string message, Exception? innerException = null)
+    {
+        if (innerException is null)
+        {
+            return new SchemaRegistryException((int)statusCode, message)
+            {
+                StatusCode = statusCode,
+            };
+        }
+
+        return new SchemaRegistryException((int)statusCode, message, innerException)
+        {
+            StatusCode = statusCode,
+        };
     }
 }
