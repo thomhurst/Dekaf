@@ -149,6 +149,20 @@ public sealed class OAuthBearerAuthenticator : ISaslAuthenticator
         waiters?.TrySetResult(true);
     }
 
+    /// <summary>
+    /// Drops the token the broker rejected from the cache of the built-in
+    /// <see cref="OAuthBearerTokenProvider"/> that supplied it, so the next attempt fetches a new one.
+    /// Tokens from any other source are left alone.
+    /// </summary>
+    internal void InvalidateRejectedToken()
+    {
+        if (_tokenProvider.Target is OAuthBearerTokenProvider provider
+            && Volatile.Read(ref _currentToken) is { } token)
+        {
+            provider.InvalidateToken(token);
+        }
+    }
+
     /// <inheritdoc />
     public byte[] GetInitialResponse()
     {

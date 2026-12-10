@@ -4588,6 +4588,7 @@ public sealed partial class KafkaConnection :
 
                 if (authResponse.ErrorCode != ErrorCode.None)
                 {
+                    InvalidateRejectedOAuthBearerToken(authenticator, authResponse.ErrorCode);
                     throw new AuthenticationException(
                         authResponse.ErrorCode,
                         $"SASL authentication failed: {authResponse.ErrorCode}" +
@@ -4603,7 +4604,16 @@ public sealed partial class KafkaConnection :
                 }
 
                 byte[] challenge = authResponse.AuthBytes;
-                byte[]? response = authenticator.EvaluateChallenge(challenge);
+                byte[]? response;
+                try
+                {
+                    response = authenticator.EvaluateChallenge(challenge);
+                }
+                catch (AuthenticationException)
+                {
+                    InvalidateRejectedOAuthBearerToken(authenticator, ErrorCode.SaslAuthenticationFailed);
+                    throw;
+                }
 
                 if (response is null)
                 {
@@ -4933,6 +4943,7 @@ public sealed partial class KafkaConnection :
 
                 if (authResponse.ErrorCode != ErrorCode.None)
                 {
+                    InvalidateRejectedOAuthBearerToken(authenticator, authResponse.ErrorCode);
                     throw new AuthenticationException(
                         authResponse.ErrorCode,
                         $"SASL re-authentication failed: {authResponse.ErrorCode}" +
@@ -4947,7 +4958,16 @@ public sealed partial class KafkaConnection :
                 }
 
                 byte[] challenge = authResponse.AuthBytes;
-                byte[]? response = authenticator.EvaluateChallenge(challenge);
+                byte[]? response;
+                try
+                {
+                    response = authenticator.EvaluateChallenge(challenge);
+                }
+                catch (AuthenticationException)
+                {
+                    InvalidateRejectedOAuthBearerToken(authenticator, ErrorCode.SaslAuthenticationFailed);
+                    throw;
+                }
 
                 if (response is null)
                 {
@@ -5024,6 +5044,16 @@ public sealed partial class KafkaConnection :
 
         throw new InvalidOperationException(
             "OAUTHBEARER authentication requires either OAuthBearerToken, OAuthBearerTokenProvider, or OAuthBearerConfig to be configured");
+    }
+
+    // A rejected OAUTHBEARER token must not stay cached until its client-side refresh time:
+    // it may be revoked, or the broker's clock may already consider it expired.
+    private static void InvalidateRejectedOAuthBearerToken(ISaslAuthenticator authenticator, ErrorCode errorCode)
+    {
+        if (errorCode == ErrorCode.SaslAuthenticationFailed && authenticator is OAuthBearerAuthenticator oauthAuthenticator)
+        {
+            oauthAuthenticator.InvalidateRejectedToken();
+        }
     }
 
     private static async ValueTask PrepareSaslAuthenticatorAsync(

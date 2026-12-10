@@ -151,6 +151,44 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         }
     }
 
+    /// <summary>
+    /// Marks a token that the broker rejected so that the next call fetches a new one.
+    /// </summary>
+    /// <remarks>
+    /// Only the cached token is affected, compared by reference: a token that another connection
+    /// already replaced stays replaced. A token fetched, or last refreshed without success, less
+    /// than <see cref="RefreshRetryInterval"/> ago is refreshed when that interval ends, so a broker
+    /// that rejects every token, or a token endpoint outage, does not make each reconnect request
+    /// a new token.
+    /// </remarks>
+    internal void InvalidateToken(OAuthBearerToken token)
+    {
+        CachedToken? cached = Volatile.Read(ref _cachedToken);
+        while (cached is not null && ReferenceEquals(cached.Token, token))
+        {
+            DateTimeOffset now = _utcNow();
+            DateTimeOffset refreshAt = cached.AttemptedAt + RefreshRetryInterval;
+            if (refreshAt < now)
+            {
+                refreshAt = now;
+            }
+
+            if (refreshAt >= cached.RefreshAt)
+            {
+                return;
+            }
+
+            var invalidated = new CachedToken(token, refreshAt, cached.AttemptedAt);
+            CachedToken? observed = Interlocked.CompareExchange(ref _cachedToken, invalidated, cached);
+            if (ReferenceEquals(observed, cached))
+            {
+                return;
+            }
+
+            cached = observed;
+        }
+    }
+
     private async Task<CachedToken> RefreshUnexpiredTokenAsync(
         OAuthBearerToken currentToken,
         CancellationToken cancellationToken)
@@ -171,7 +209,8 @@ public sealed class OAuthBearerTokenProvider : IDisposable
                 DateTimeOffset retryAt = now + RefreshRetryInterval;
                 return new CachedToken(
                     currentToken,
-                    retryAt < currentToken.Expiration ? retryAt : currentToken.Expiration);
+                    retryAt < currentToken.Expiration ? retryAt : currentToken.Expiration,
+                    now);
             }
 
             if (exception is not OperationCanceledException || !timeout.IsCancellationRequested)
@@ -188,7 +227,10 @@ public sealed class OAuthBearerTokenProvider : IDisposable
     private async Task<CachedToken> FetchAsync(CancellationToken cancellationToken)
     {
         OAuthBearerToken token = await FetchTokenAsync(cancellationToken).ConfigureAwait(false);
-        return new CachedToken(token, token.Expiration.AddSeconds(-(double)_config.TokenRefreshBufferSeconds));
+        return new CachedToken(
+            token,
+            token.Expiration.AddSeconds(-(double)_config.TokenRefreshBufferSeconds),
+            _utcNow());
     }
 
     // HttpClient reports its own timeout as a cancellation, like the refresh timeout. The caller's
@@ -546,7 +588,7 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         }
     }
 
-    private sealed class CachedToken(OAuthBearerToken token, DateTimeOffset refreshAt)
+    private sealed class CachedToken(OAuthBearerToken token, DateTimeOffset refreshAt, DateTimeOffset attemptedAt)
     {
         public OAuthBearerToken Token
         {
@@ -557,5 +599,11 @@ public sealed class OAuthBearerTokenProvider : IDisposable
         {
             get;
         } = refreshAt;
+
+        // When the token endpoint was last called for this token: its fetch, or the latest failed refresh.
+        public DateTimeOffset AttemptedAt
+        {
+            get;
+        } = attemptedAt;
     }
 }
