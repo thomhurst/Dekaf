@@ -297,7 +297,7 @@ internal sealed class SchemaResolutionCache<TValue>
         {
             var entry = new Entry();
             entry.Resolution = new Lazy<Task<TValue>>(
-                () => ObserveFault(owner.ResolveAndCacheAsync(key, entry, state, resolve)));
+                () => TaskFaultObserver.Observe(owner.ResolveAndCacheAsync(key, entry, state, resolve)));
             return entry;
         }
 
@@ -305,21 +305,6 @@ internal sealed class SchemaResolutionCache<TValue>
         {
             get; private set;
         } = null!;
-
-        private static Task<TValue> ObserveFault(Task<TValue> task)
-        {
-            if (task.IsCompletedSuccessfully)
-            {
-                return task;
-            }
-
-            _ = task.ContinueWith(
-                static completed => _ = completed.Exception,
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously | TaskContinuationOptions.OnlyOnFaulted,
-                TaskScheduler.Default);
-            return task;
-        }
     }
 
     private readonly record struct SchemaResolutionKey(

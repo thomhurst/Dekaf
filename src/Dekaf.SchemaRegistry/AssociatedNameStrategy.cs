@@ -260,7 +260,7 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
                 resolution = ResolveAndPublishAsync(key, pending, start.Task);
                 pending.Task = resolution;
                 _pending[key] = pending;
-                ObserveFault(resolution);
+                TaskFaultObserver.Observe(resolution);
             }
             else
             {
@@ -479,15 +479,6 @@ public sealed class AssociatedNameStrategy : IAsyncSubjectNameStrategy
         CancellationToken cancellationToken)
     {
         return await resolution.WaitAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private static void ObserveFault(Task task)
-    {
-        _ = task.ContinueWith(
-            static completed => _ = completed.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously | TaskContinuationOptions.OnlyOnFaulted,
-            TaskScheduler.Default);
     }
 
     private static bool IsNotFound(SchemaRegistryException exception)

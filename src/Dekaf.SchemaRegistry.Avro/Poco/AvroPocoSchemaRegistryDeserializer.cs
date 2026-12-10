@@ -1340,7 +1340,7 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         return _guidSchemaCache.GetOrAdd(
             key,
             static (cacheKey, deserializer) => new Lazy<Task<GuidResolvedSchema>>(
-                () => deserializer.FetchGuidSchemaAsync(cacheKey)),
+                () => TaskFaultObserver.Observe(deserializer.FetchGuidSchemaAsync(cacheKey))),
             this);
     }
 
@@ -1519,18 +1519,8 @@ public sealed class AvroPocoSchemaRegistryDeserializer<T, TCodec>
         {
             var entry = new PlanEntry();
             entry.Plan = new Lazy<Task<AvroPocoReaderPlan>>(
-                () => ObserveFault(owner.FetchPlanAsync(schemaId, entry)));
+                () => TaskFaultObserver.Observe(owner.FetchPlanAsync(schemaId, entry)));
             return entry;
-        }
-
-        private static Task<AvroPocoReaderPlan> ObserveFault(Task<AvroPocoReaderPlan> task)
-        {
-            _ = task.ContinueWith(
-                static completed => _ = completed.Exception,
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously | TaskContinuationOptions.OnlyOnFaulted,
-                TaskScheduler.Default);
-            return task;
         }
     }
 

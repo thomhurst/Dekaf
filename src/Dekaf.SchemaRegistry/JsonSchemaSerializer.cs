@@ -2118,7 +2118,7 @@ public sealed class JsonSchemaRegistryDeserializer<T> :
 
     private Lazy<Task<GuidResolvedSchema>> CreateGuidSchemaLazy(GuidTopicKey key)
     {
-        return new(() => FetchGuidSchemaAsync(key));
+        return new(() => TaskFaultObserver.Observe(FetchGuidSchemaAsync(key)));
     }
 
     private async Task<GuidResolvedSchema> FetchGuidSchemaAsync(GuidTopicKey key)
