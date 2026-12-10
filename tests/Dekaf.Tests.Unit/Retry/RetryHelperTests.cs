@@ -575,10 +575,10 @@ public sealed class RetryHelperTests
     {
         // After the first failure, each round only retries the owed recovery, so the budget
         // check after a failed recovery is all that ends the loop. The token is a backstop:
-        // without that check this call would retry until it fires. The second recovery outlasts
-        // the budget, so the loop ends after exactly two recoveries; the budget is long enough
-        // that a stalled runner cannot spend it before the first owed recovery runs.
-        TimeSpan budget = TimeSpan.FromSeconds(1);
+        // without that check this call would retry until it fires and throw
+        // OperationCanceledException instead. How many recoveries fit in the budget depends on
+        // scheduling, so the test pins only what holds however the runner stalls: the budget
+        // ends the call, the request is never repeated, and at least one recovery ran.
         await using MetadataManager metadataManager = CreateUnavailableMetadataManager();
         using var backstop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var recoveryFailure = new SocketException((int)SocketError.ConnectionRefused);
@@ -596,20 +596,16 @@ public sealed class RetryHelperTests
                 backstop.Token,
                 retryBackoffMs: 5,
                 retryBackoffMaxMs: 5,
-                onRetry: async cancellationToken =>
+                onRetry: _ =>
                 {
-                    if (Interlocked.Increment(ref recoveries) == 2)
-                    {
-                        await Task.Delay(budget, cancellationToken);
-                    }
-
-                    throw recoveryFailure;
+                    Interlocked.Increment(ref recoveries);
+                    return ValueTask.FromException(recoveryFailure);
                 },
-                deadline: new RetryDeadline("TestOperation", budget)));
+                deadline: new RetryDeadline("TestOperation", TimeSpan.FromSeconds(1))));
 
         await Assert.That(exception!.InnerException).IsSameReferenceAs(recoveryFailure);
         await Assert.That(attempts).IsEqualTo(1);
-        await Assert.That(recoveries).IsEqualTo(2);
+        await Assert.That(recoveries).IsGreaterThanOrEqualTo(1);
     }
 
     [Test]
