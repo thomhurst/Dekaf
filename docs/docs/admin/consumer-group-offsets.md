@@ -50,3 +50,29 @@ The original `ListConsumerGroupOffsetsAsync(string groupId, CancellationToken)` 
 Pending transactional offsets use the stability polling interval without refreshing metadata or using up retries. While another group in the call is retried, they are read again with it. Transport failures are retried up to three times.
 
 `Dekaf.Testing.InMemoryAdminClient`, including the `IAdminClient` registered by `AddDekafInMemory`, supports the rich overload. It preserves checkpoint metadata, leader epochs, absent commits, and partition errors. Both consumer and Streams offset queries honor `RequireStable`: selected partitions wait for all staged transactional offsets to commit or abort, within one timeout/cancellation budget. Fetch-all queries wait for pending offsets anywhere in the group; empty selections return immediately.
+
+## Consumer group lag
+
+`ListConsumerGroupLagAsync` joins each group's committed offsets with the partitions' end offsets, so monitoring, autoscaling, and health checks do not need to combine two admin calls themselves:
+
+```csharp
+using Dekaf.Protocol.Messages;
+
+ConsumerGroupLagResult lag = await admin.ListConsumerGroupLagAsync(
+    "orders",
+    new ListConsumerGroupLagOptions { IsolationLevel = IsolationLevel.ReadCommitted });
+
+foreach ((TopicPartition partition, ConsumerGroupPartitionLag info) in lag.Partitions)
+{
+    Console.WriteLine($"{partition}: committed {info.CommittedOffset}, end {info.EndOffset}, lag {info.Lag}");
+}
+```
+
+Other overloads take several group IDs, or a `ListConsumerGroupOffsetsSpec` per group to select partitions, and return results in request order. The committed offsets of all groups come from one batched OffsetFetch per coordinator, and the end offsets of all their partitions from one ListOffsets request per partition leader.
+
+- `IsolationLevel` picks the end offset: the high watermark for `ReadUncommitted` (the default), or the last stable offset for `ReadCommitted`. Use the level the group's consumers read with.
+- `Lag` is `EndOffset - CommittedOffset`, never negative. It is null when the group has not committed an offset for a selected partition; `EndOffset` is still filled in.
+- A group can keep an offset for a topic or partition that no longer exists. That partition reports `ErrorCode.UnknownTopicOrPartition` with null `EndOffset` and `Lag`, and the other partitions are unaffected. Group-level and partition lookup errors from the offset fetch are reported the same way, as with `ListConsumerGroupOffsetsAsync`. A non-retriable end-offset error for one partition, such as `ErrorCode.TopicAuthorizationFailed`, is also reported on that partition only.
+- `RequireStable` and `TimeoutMs` behave as above; `TimeoutMs` covers both lookups.
+
+The method is backed by the optional `IConsumerGroupLagAdminClient` capability, which `AdminClient` and `Dekaf.Testing.InMemoryAdminClient` implement. Other `IAdminClient` implementations throw `NotSupportedException`.

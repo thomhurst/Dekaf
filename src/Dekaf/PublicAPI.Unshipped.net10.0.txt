@@ -1085,3 +1085,38 @@ Dekaf.ProducerBuilder<TKey, TValue>.WithClientStateListener(Dekaf.Diagnostics.IC
 Dekaf.ShareConsumer.ShareConsumerOptions.ClientStateListener.get -> Dekaf.Diagnostics.IClientStateListener?
 Dekaf.ShareConsumer.ShareConsumerOptions.ClientStateListener.init -> void
 Dekaf.ShareConsumerBuilder<TKey, TValue>.WithClientStateListener(Dekaf.Diagnostics.IClientStateListener! listener) -> Dekaf.ShareConsumerBuilder<TKey, TValue>!
+Dekaf.Admin.AdminClient.ListConsumerGroupLagAsync(System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.ListConsumerGroupOffsetsSpec!>! groupSpecs, Dekaf.Admin.ListConsumerGroupLagOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.ConsumerGroupLagResult!>!>
+Dekaf.Admin.AdminClientConsumerGroupLagExtensions
+Dekaf.Admin.ConsumerGroupLagResult
+Dekaf.Admin.ConsumerGroupLagResult.ConsumerGroupLagResult() -> void
+Dekaf.Admin.ConsumerGroupLagResult.ErrorCode.get -> Dekaf.Protocol.ErrorCode
+Dekaf.Admin.ConsumerGroupLagResult.ErrorCode.init -> void
+Dekaf.Admin.ConsumerGroupLagResult.GroupId.get -> string!
+Dekaf.Admin.ConsumerGroupLagResult.GroupId.init -> void
+Dekaf.Admin.ConsumerGroupLagResult.Partitions.get -> System.Collections.Generic.IReadOnlyDictionary<Dekaf.TopicPartition, Dekaf.Admin.ConsumerGroupPartitionLag!>!
+Dekaf.Admin.ConsumerGroupLagResult.Partitions.init -> void
+Dekaf.Admin.ConsumerGroupPartitionLag
+Dekaf.Admin.ConsumerGroupPartitionLag.CommittedOffset.get -> long?
+Dekaf.Admin.ConsumerGroupPartitionLag.CommittedOffset.init -> void
+Dekaf.Admin.ConsumerGroupPartitionLag.ConsumerGroupPartitionLag() -> void
+Dekaf.Admin.ConsumerGroupPartitionLag.EndOffset.get -> long?
+Dekaf.Admin.ConsumerGroupPartitionLag.EndOffset.init -> void
+Dekaf.Admin.ConsumerGroupPartitionLag.ErrorCode.get -> Dekaf.Protocol.ErrorCode
+Dekaf.Admin.ConsumerGroupPartitionLag.ErrorCode.init -> void
+Dekaf.Admin.ConsumerGroupPartitionLag.Lag.get -> long?
+Dekaf.Admin.ConsumerGroupPartitionLag.Lag.init -> void
+Dekaf.Admin.ConsumerGroupPartitionLag.TopicPartition.get -> Dekaf.TopicPartition
+Dekaf.Admin.ConsumerGroupPartitionLag.TopicPartition.init -> void
+Dekaf.Admin.IConsumerGroupLagAdminClient
+Dekaf.Admin.IConsumerGroupLagAdminClient.ListConsumerGroupLagAsync(System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.ListConsumerGroupOffsetsSpec!>! groupSpecs, Dekaf.Admin.ListConsumerGroupLagOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.ConsumerGroupLagResult!>!>
+Dekaf.Admin.ListConsumerGroupLagOptions
+Dekaf.Admin.ListConsumerGroupLagOptions.IsolationLevel.get -> Dekaf.Protocol.Messages.IsolationLevel
+Dekaf.Admin.ListConsumerGroupLagOptions.IsolationLevel.init -> void
+Dekaf.Admin.ListConsumerGroupLagOptions.ListConsumerGroupLagOptions() -> void
+Dekaf.Admin.ListConsumerGroupLagOptions.RequireStable.get -> bool
+Dekaf.Admin.ListConsumerGroupLagOptions.RequireStable.init -> void
+Dekaf.Admin.ListConsumerGroupLagOptions.TimeoutMs.get -> int
+Dekaf.Admin.ListConsumerGroupLagOptions.TimeoutMs.init -> void
+static Dekaf.Admin.AdminClientConsumerGroupLagExtensions.ListConsumerGroupLagAsync(this Dekaf.Admin.IAdminClient! adminClient, System.Collections.Generic.IEnumerable<string!>! groupIds, Dekaf.Admin.ListConsumerGroupLagOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.ConsumerGroupLagResult!>!>
+static Dekaf.Admin.AdminClientConsumerGroupLagExtensions.ListConsumerGroupLagAsync(this Dekaf.Admin.IAdminClient! adminClient, System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.ListConsumerGroupOffsetsSpec!>! groupSpecs, Dekaf.Admin.ListConsumerGroupLagOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyDictionary<string!, Dekaf.Admin.ConsumerGroupLagResult!>!>
+static Dekaf.Admin.AdminClientConsumerGroupLagExtensions.ListConsumerGroupLagAsync(this Dekaf.Admin.IAdminClient! adminClient, string! groupId, Dekaf.Admin.ListConsumerGroupLagOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Dekaf.Admin.ConsumerGroupLagResult!>

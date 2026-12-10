@@ -4885,6 +4885,22 @@ public sealed partial class AdminClient :
         ArgumentOutOfRangeException.ThrowIfNegative(opts.TimeoutMs);
         var specList = specs.ToList();
 
+        (IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets, _) = await ListOffsetsCoreAsync(
+            specList, opts, reportPartitionErrors: false, cancellationToken).ConfigureAwait(false);
+        return offsets;
+    }
+
+    /// <summary>
+    /// Looks up offsets for <paramref name="specList"/>. With <paramref name="reportPartitionErrors"/>, a
+    /// non-retriable partition error, or a topic or partition that refreshed metadata no longer has, is
+    /// returned for that partition instead of failing the whole lookup.
+    /// </summary>
+    private async ValueTask<(IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> Offsets, Dictionary<TopicPartition, ErrorCode>? Errors)> ListOffsetsCoreAsync(
+        List<TopicPartitionOffsetSpec> specList,
+        ListOffsetsOptions opts,
+        bool reportPartitionErrors,
+        CancellationToken cancellationToken)
+    {
         return await WithRetryAsync(async attemptToken =>
         {
             await EnsureInitializedAsync(attemptToken, nameof(ListOffsetsAsync)).ConfigureAwait(false);
@@ -4892,12 +4908,25 @@ public sealed partial class AdminClient :
 
             // Get partition leaders from metadata and group specs by leader
             var requestsByLeader = new Dictionary<int, ListOffsetsLeaderRequest>();
+            Dictionary<TopicPartition, ErrorCode>? errors = null;
 
             foreach (TopicPartitionOffsetSpec spec in specList)
             {
                 BrokerNode? leaderNode = _metadataManager.Metadata.GetPartitionLeader(spec.TopicPartition.Topic, spec.TopicPartition.Partition);
                 if (leaderNode is null)
                 {
+                    // A topic or partition deleted after the caller's check answers UnknownTopicOrPartition,
+                    // which is retriable. Once the retry refreshes metadata, report it on that partition.
+                    ErrorCode missing = reportPartitionErrors
+                        ? GetLagPartitionError(_metadataManager.Metadata, spec.TopicPartition)
+                        : Protocol.ErrorCode.None;
+                    if (missing != Protocol.ErrorCode.None)
+                    {
+                        errors ??= [];
+                        errors[spec.TopicPartition] = missing;
+                        continue;
+                    }
+
                     throw new KafkaException(Protocol.ErrorCode.LeaderNotAvailable,
                         $"No leader available for {spec.TopicPartition.Topic}-{spec.TopicPartition.Partition}");
                 }
@@ -4979,6 +5008,13 @@ public sealed partial class AdminClient :
 
                         if (partition.ErrorCode != Protocol.ErrorCode.None)
                         {
+                            if (reportPartitionErrors && !partition.ErrorCode.IsRetriable())
+                            {
+                                errors ??= [];
+                                errors[tp] = partition.ErrorCode;
+                                continue;
+                            }
+
                             throw new KafkaException(partition.ErrorCode,
                                 $"ListOffsets failed for {tp.Topic}-{tp.Partition}: {partition.ErrorCode}");
                         }
@@ -4993,7 +5029,7 @@ public sealed partial class AdminClient :
                 }
             }
 
-            return (IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo>)result;
+            return ((IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo>)result, errors);
         }, cancellationToken, OperationTimeoutBudget(opts.TimeoutMs)).ConfigureAwait(false);
     }
 
