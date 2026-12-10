@@ -180,6 +180,33 @@ exit 0
             "Repository-generated path was not treated as disposable: $generatedPath"
     }
 
+    # Git reports worktree paths with symbolic links resolved. A caller that names the
+    # worktree through a link (macOS temp paths under /var, for example) must still match.
+    $realParent = Join-Path $testRoot 'real'
+    $linkParent = Join-Path $testRoot 'linked'
+    New-Item -ItemType Directory -Path $realParent | Out-Null
+    $linkCreated = $false
+    try {
+        New-Item -ItemType SymbolicLink -Path $linkParent -Target $realParent -ErrorAction Stop | Out-Null
+        $linkCreated = $true
+    }
+    catch {
+        Write-Host "Skipping symbolic link worktree test: $($_.Exception.Message)"
+    }
+    if ($linkCreated) {
+        try {
+            git -C $repo worktree add --quiet -b issue-127-linked (Join-Path $realParent 'issue-127-linked')
+            $linkedWorktree = Join-Path $linkParent 'issue-127-linked'
+            Assert-True ((Get-WorktreePhysicalPath -Path $linkedWorktree) -eq (Get-WorktreePhysicalPath -Path (git -C $linkedWorktree rev-parse --show-toplevel))) `
+                'Linked worktree path did not resolve to the path Git reports.'
+            Remove-MergedWorktree -Repo $repo -Worktree $linkedWorktree -Label 'linked fixture'
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $realParent 'issue-127-linked'))) 'Worktree named through a symbolic link was not removed.'
+        }
+        finally {
+            Remove-Item -LiteralPath $linkParent -Force
+        }
+    }
+
     Write-Host 'OK worktree cleanup safety tests passed.'
 }
 finally {
