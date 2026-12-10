@@ -118,10 +118,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private IReadOnlyDictionary<Guid, string>? _unresolvedResolvedNames;
     // Coalesces metadata recovery for unresolved assignments and deferred offset lookups.
     private readonly UnresolvedAssignmentMetadataRefresher _unresolvedRefresher;
-    // Completed when a refresh ends while an assignment is unresolved, so the heartbeat loop
-    // applies what it resolved instead of waiting a whole heartbeat interval. The loop replaces
-    // it once it wakes, which happens only while an assignment is unresolved.
-    private TaskCompletionSource _unresolvedAssignmentRefreshed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    // Completed when a refresh ends while an assignment is unresolved, or when a foreground
+    // listener drain releases the listener lock while a heartbeat assignment waits for it, so the
+    // heartbeat loop applies the assignment instead of waiting a whole heartbeat interval (#4846).
+    // The loop replaces it once it wakes, which happens only while an assignment is pending.
+    private TaskCompletionSource _pendingAssignmentWake = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile HashSet<TopicPartition> _newlyExpandedPartitions = [];
     private readonly SemaphoreSlim _lock = new(1, 1);
     // Serializes user rebalance callbacks without holding the coordinator state lock. This
@@ -3093,8 +3094,22 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             ReleaseReservedRebalanceCallbacks();
             if (rebalanceListenerLockHeld)
             {
-                _rebalanceListenerLock.Release();
+                ReleaseForegroundRebalanceListenerLock();
             }
+        }
+    }
+
+    /// <summary>
+    /// Releases the listener lock a foreground drain held, and wakes the heartbeat loop when a
+    /// heartbeat deferred an assignment behind it, so the assignment is published now rather than
+    /// a heartbeat interval later (#4846). One field read when nothing waits.
+    /// </summary>
+    private void ReleaseForegroundRebalanceListenerLock()
+    {
+        _rebalanceListenerLock.Release();
+        if (Volatile.Read(ref _deferredHeartbeatAssignment) is not null)
+        {
+            Volatile.Read(ref _pendingAssignmentWake).TrySetResult();
         }
     }
 
@@ -3520,6 +3535,16 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 }
             }
 
+            // A foreground drain that released the listener lock after the Wait(0) above failed,
+            // but before the deferral was stored, found nothing to wake. Both sides release a
+            // semaphore before reading the other's state, so one of them sees the other (#4846).
+            if (!rebalanceListenerLockHeld &&
+                Volatile.Read(ref _deferredHeartbeatAssignment) is not null &&
+                _rebalanceListenerLock.CurrentCount > 0)
+            {
+                Volatile.Read(ref _pendingAssignmentWake).TrySetResult();
+            }
+
             if (rebalanceListenerLockHeld && HasQueuedRebalanceCallbacks())
             {
                 // Task.Run is control-plane work, once per reconciliation. Even a listener that
@@ -3817,7 +3842,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     {
         if (_unresolvedAssignment is not null)
         {
-            Volatile.Read(ref _unresolvedAssignmentRefreshed).TrySetResult();
+            Volatile.Read(ref _pendingAssignmentWake).TrySetResult();
         }
     }
 
@@ -3893,6 +3918,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     internal bool HasQueuedUnresolvedRefresh => _unresolvedRefresher.HasPendingRequest;
 
     internal bool HasUnresolvedAssignment => _unresolvedAssignment is not null;
+
+    /// <summary>
+    /// Whether a heartbeat assignment waits for the rebalance listener lock. Lets tests observe it.
+    /// </summary>
+    internal bool HasDeferredHeartbeatAssignment => Volatile.Read(ref _deferredHeartbeatAssignment) is not null;
 
     /// <summary>
     /// Processes a ConsumerGroupHeartbeat assignment response, resolving topic UUIDs to names
@@ -4586,9 +4616,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 Task callbacks = Volatile.Read(ref _heartbeatRebalanceCallbacks);
                 bool callbacksPending = !ReferenceEquals(callbacks, completedCallbacks);
                 // While an assignment waits for metadata, a refresh that ends wakes the loop, and
-                // this heartbeat applies what it resolved (#4791). One field read otherwise.
-                Task? assignmentRefreshed = _unresolvedAssignment is not null
-                    ? Volatile.Read(ref _unresolvedAssignmentRefreshed).Task
+                // this heartbeat applies what it resolved (#4791). While one waits for a foreground
+                // listener drain, the drain's release wakes it (#4846). Two field reads otherwise.
+                Task? assignmentRefreshed = _unresolvedAssignment is not null ||
+                                            Volatile.Read(ref _deferredHeartbeatAssignment) is not null
+                    ? Volatile.Read(ref _pendingAssignmentWake).Task
                     : null;
                 if (!callbacksPending && assignmentRefreshed is null)
                 {
@@ -4626,7 +4658,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 // next wait, and one that ended before is seen by this heartbeat's response.
                 if (assignmentRefreshed is { IsCompleted: true })
                 {
-                    Volatile.Write(ref _unresolvedAssignmentRefreshed,
+                    Volatile.Write(ref _pendingAssignmentWake,
                         new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
                 }
 
@@ -4930,7 +4962,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         }
         finally
         {
-            _rebalanceListenerLock.Release();
+            ReleaseForegroundRebalanceListenerLock();
         }
     }
 

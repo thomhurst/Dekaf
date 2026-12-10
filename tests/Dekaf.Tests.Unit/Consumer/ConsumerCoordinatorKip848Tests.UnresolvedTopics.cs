@@ -91,6 +91,45 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         await Assert.That(metadataRequests()).IsEqualTo(2);
     }
 
+    // The join delivers its listener callbacks after the heartbeat loop starts. A heartbeat that
+    // retries the pending assignment meanwhile cannot take the listener lock and defers it; the
+    // drain's release must wake the loop rather than leave it for the next interval (#4846).
+    [Test]
+    public async Task ConsumerProtocol_AssignmentDeferredBehindJoinListener_IsAppliedWithoutWaitingForHeartbeatInterval()
+    {
+        var resolved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConsumerCoordinator? coordinator = null;
+        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
+        // Holds the join's listener lock until a heartbeat has deferred an assignment behind it.
+        listener.OnPartitionsAssignedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask(WaitUntilAsync(() => coordinator!.HasDeferredHeartbeatAssignment)));
+        SetupUnresolvedTopicCluster(
+            count => LateTopicBeat(count == 1 ? CreateLateAssignment() : null),
+            count => ValueTask.FromResult(CreateLateTopicMetadata(includeLateTopic: count >= 2)),
+            out Func<int> metadataRequests);
+        await using var created = new ConsumerCoordinator(
+            CreateConsumerProtocolOptions(heartbeatIntervalMs: 60_000, retryBackoffMs: 10, retryBackoffMaxMs: 10,
+                rebalanceListener: listener),
+            _connectionPool, _metadataManager);
+        coordinator = created;
+        coordinator.AfterAssignmentPublishedForTest = () =>
+        {
+            if (!created.HasUnresolvedAssignment)
+            {
+                resolved.TrySetResult();
+            }
+        };
+
+        await coordinator.EnsureActiveGroupAsync(
+            new HashSet<string> { "test-topic", "late-topic" }, CancellationToken.None);
+        await resolved.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await Assert.That(coordinator.Assignment).IsEquivalentTo(
+            [new TopicPartition("test-topic", 0), new TopicPartition("late-topic", 0)]);
+        await Assert.That(coordinator.HasDeferredHeartbeatAssignment).IsFalse();
+        await Assert.That(metadataRequests()).IsEqualTo(2);
+    }
+
     [Test]
     public async Task ConsumerProtocol_RegexRefreshBeforeNextHeartbeat_RetainsNewlyResolvedAssignedTopic()
     {
@@ -407,6 +446,18 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             await loopStopped;
             return response(count);
         };
+    }
+
+    /// <summary>
+    /// Waits until <paramref name="condition"/> holds; throws after 30 seconds.
+    /// </summary>
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!condition())
+        {
+            await Task.Delay(1, timeout.Token);
+        }
     }
 
     /// <summary>
