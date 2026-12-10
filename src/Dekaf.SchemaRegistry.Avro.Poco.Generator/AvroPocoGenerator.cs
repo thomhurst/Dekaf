@@ -1711,7 +1711,7 @@ internal sealed class AvroPocoGenerator : IIncrementalGenerator
                         trackDecodedReferences);
                     break;
                 case TypeKindModel.Date:
-                    Assign(code, target, "global::System.DateOnly.FromDateTime(global::System.DateTime.UnixEpoch).AddDays(reader.ReadInt32())", indent);
+                    Assign(code, target, "reader.ReadDate()", indent);
                     break;
                 case TypeKindModel.TimeMilliseconds:
                 case TypeKindModel.TimeMicroseconds:

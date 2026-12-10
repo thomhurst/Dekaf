@@ -13,6 +13,16 @@ public ref struct AvroValueReader
     private const int MinimumReferenceObjectSize = 24;
     private const int PrechargedReferencePayloadSize = 16;
     private const int MaxSkipDepth = 256;
+
+    // DateTime.UnixEpoch.Ticks; DateTime.UnixEpoch is not a constant.
+    private const long UnixEpochTicks = 621_355_968_000_000_000L;
+    private const long MinTimestampTicks = 0L - UnixEpochTicks;
+    private const long MaxTimestampTicks = 3_155_378_975_999_999_999L - UnixEpochTicks;
+
+    // DateOnly.FromDateTime(DateTime.UnixEpoch).DayNumber and DateOnly.MaxValue.DayNumber.
+    private const int UnixEpochDayNumber = 719_162;
+    private const int MaxDateDayNumber = 3_652_058;
+
     private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
     private readonly ReadOnlySpan<byte> _source;
     private int _position;
@@ -115,6 +125,7 @@ public ref struct AvroValueReader
     /// Reads an Avro timestamp or local-timestamp value, in the writer's unit, as ticks since the Unix epoch.
     /// Nanosecond values are floored to whole 100 ns ticks.
     /// </summary>
+    /// <exception cref="InvalidDataException">The value is outside the range of <see cref="DateTime"/>.</exception>
     public long ReadTimestampTicks(AvroPocoTypeKind writerKind)
     {
         long value = ReadInt64();
@@ -122,14 +133,51 @@ public ref struct AvroValueReader
         {
             case AvroPocoTypeKind.TimestampMilliseconds:
             case AvroPocoTypeKind.LocalTimestampMilliseconds:
-                return checked(value * TimeSpan.TicksPerMillisecond);
+                if (value < MinTimestampTicks / TimeSpan.TicksPerMillisecond ||
+                    value > MaxTimestampTicks / TimeSpan.TicksPerMillisecond)
+                {
+                    ThrowTimestampOutOfRange();
+                }
+
+                return value * TimeSpan.TicksPerMillisecond;
             case AvroPocoTypeKind.TimestampNanoseconds:
             case AvroPocoTypeKind.LocalTimestampNanoseconds:
+                // Every Int64 nanosecond count is within the DateTime range.
                 long ticks = Math.DivRem(value, 100L, out long remainder);
                 return remainder < 0 ? ticks - 1 : ticks;
             default:
-                return checked(value * 10L);
+                if (value < MinTimestampTicks / 10L || value > MaxTimestampTicks / 10L)
+                {
+                    ThrowTimestampOutOfRange();
+                }
+
+                return value * 10L;
         }
+    }
+
+    /// <summary>Reads an Avro <c>date</c> value (days since the Unix epoch).</summary>
+    /// <exception cref="InvalidDataException">The value is outside the range of <see cref="DateOnly"/>.</exception>
+    public DateOnly ReadDate()
+    {
+        long dayNumber = (long)UnixEpochDayNumber + ReadInt32();
+        if ((ulong)dayNumber > (ulong)MaxDateDayNumber)
+        {
+            ThrowDateOutOfRange();
+        }
+
+        return DateOnly.FromDayNumber((int)dayNumber);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowTimestampOutOfRange()
+    {
+        throw new InvalidDataException("Avro timestamp value is outside the range of DateTime (years 1 through 9999).");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowDateOutOfRange()
+    {
+        throw new InvalidDataException("Avro date value is outside the range of DateOnly (years 1 through 9999).");
     }
 
     /// <summary>Reads an Avro float.</summary>

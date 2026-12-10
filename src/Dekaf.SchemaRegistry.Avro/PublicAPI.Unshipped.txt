@@ -141,6 +141,7 @@ Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ReadStringWithAllocationBudget(in
 Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.TryReserveRemainingDecodedPayload(int maximumExpansionFactor) -> bool
 Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ReadBytes() -> byte[]!
 Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ReadBytesSpan() -> System.ReadOnlySpan<byte>
+Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ReadDate() -> System.DateOnly
 Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ReadDouble() -> double
 Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ReadIndex() -> int
 Dekaf.SchemaRegistry.Avro.Poco.AvroValueReader.ReadIndex(int exclusiveUpperBound) -> int
