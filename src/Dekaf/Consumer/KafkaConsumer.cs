@@ -6411,16 +6411,23 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         foreach (((int BrokerId, int ConnectionIndex) key, FetchSessionHandler? handler) in fetchSessionSnapshot)
         {
+            bool isScaledDownConnection = key.ConnectionIndex >= fetchConnectionCount;
+            bool isScheduled = !isScaledDownConnection
+                && scheduledFetchSessions is not null
+                && scheduledFetchSessions.Contains(key);
             if (!handler.HasActiveSession)
             {
-                _fetchSessions.TryRemove(key, out _);
+                // A scheduled handler that the broker just rejected keeps its rejection count,
+                // so a repeat before the next accepted fetch still escalates to Warning.
+                if (!isScheduled || handler.ConsecutiveSessionResets == 0)
+                {
+                    _fetchSessions.TryRemove(key, out _);
+                }
+
                 continue;
             }
 
-            bool isScaledDownConnection = key.ConnectionIndex >= fetchConnectionCount;
-            if (!isScaledDownConnection
-                && scheduledFetchSessions is not null
-                && scheduledFetchSessions.Contains(key))
+            if (isScheduled)
             {
                 continue;
             }
@@ -14943,19 +14950,27 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                 foreach (((int BrokerId, int ConnectionIndex) key, FetchSessionHandler? handler) in fetchSessionSnapshot)
                 {
-                    if (!handler.HasActiveSession)
-                    {
-                        _fetchSessions.TryRemove(key, out _);
-                        continue;
-                    }
-
                     if (key.ConnectionIndex != 0)
                     {
                         _fetchSessions.TryRemove(key, out _);
                         continue;
                     }
 
-                    if (scheduledFetchSessionBrokers is not null && scheduledFetchSessionBrokers.Contains(key.BrokerId))
+                    bool isScheduled = scheduledFetchSessionBrokers is not null
+                        && scheduledFetchSessionBrokers.Contains(key.BrokerId);
+                    if (!handler.HasActiveSession)
+                    {
+                        // A scheduled handler that the broker just rejected keeps its rejection
+                        // count, so a repeat before the next accepted fetch still escalates.
+                        if (!isScheduled || handler.ConsecutiveSessionResets == 0)
+                        {
+                            _fetchSessions.TryRemove(key, out _);
+                        }
+
+                        continue;
+                    }
+
+                    if (isScheduled)
                     {
                         continue;
                     }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Reflection;
 using Dekaf.Consumer;
@@ -56,6 +57,27 @@ public sealed class ConsumerFetchLogLevelTests
         await Assert.That(resets[0].Level).IsEqualTo(LogLevel.Debug);
         await Assert.That(resets[1].Level).IsEqualTo(LogLevel.Warning);
         await Assert.That(resets[1].Message).Contains("2 session resets in a row");
+    }
+
+    [Test]
+    public async Task FetchSessionReset_HandlerSurvivesDispatchPruning_RepeatStillWarns()
+    {
+        await using var fixture = new Fixture();
+        fixture.Respond(TopLevelError(ErrorCode.FetchSessionIdNotFound));
+        await fixture.PrefetchAsync();
+        FetchSessionHandler rejected = fixture.FetchSessions[(BrokerId, 0)];
+
+        // The dispatch loop prunes handlers without an active session. The rejected handler is
+        // still scheduled, so it must keep its count for the next fetch to escalate.
+        fixture.Respond(TopLevelError(ErrorCode.FetchSessionIdNotFound));
+        await fixture.DispatchPrefetchesAsync();
+        (LogLevel Level, string Message)[] resets = await fixture.WaitForLogsAsync("Fetch session on broker", 2);
+
+        await Assert.That(resets[0].Level).IsEqualTo(LogLevel.Debug);
+        await Assert.That(resets[1].Level).IsEqualTo(LogLevel.Warning);
+        await Assert.That(resets[1].Message).Contains("2 session resets in a row");
+        await Assert.That(fixture.FetchSessions.TryGetValue((BrokerId, 0), out FetchSessionHandler? retained)).IsTrue();
+        await Assert.That(retained).IsSameReferenceAs(rejected);
     }
 
     [Test]
@@ -353,6 +375,39 @@ public sealed class ConsumerFetchLogLevelTests
                     CancellationToken.None
                 ]);
             await (Task)result!;
+        }
+
+        public ConcurrentDictionary<(int BrokerId, int ConnectionIndex), FetchSessionHandler> FetchSessions =>
+            (ConcurrentDictionary<(int BrokerId, int ConnectionIndex), FetchSessionHandler>)(typeof(KafkaConsumer<string, string>)
+                .GetField("_fetchSessions", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new InvalidOperationException("_fetchSessions field not found."))
+            .GetValue(_consumer)!;
+
+        public async Task DispatchPrefetchesAsync()
+        {
+            MethodInfo method = typeof(KafkaConsumer<string, string>)
+                .GetMethod("DispatchReadyBrokerPrefetchesAsync", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new InvalidOperationException("DispatchReadyBrokerPrefetchesAsync method not found");
+
+            (int Started, int TargetCount) result = await (ValueTask<(int Started, int TargetCount)>)method.Invoke(
+                _consumer,
+                [CancellationToken.None])!;
+            await Assert.That(result.Started).IsEqualTo(1);
+        }
+
+        public async Task<(LogLevel Level, string Message)[]> WaitForLogsAsync(string fragment, int count)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (true)
+            {
+                (LogLevel Level, string Message)[] logs = Logs(fragment);
+                if (logs.Length >= count)
+                {
+                    return logs;
+                }
+
+                await Task.Delay(10, timeout.Token);
+            }
         }
 
         public async ValueTask DisposeAsync()
