@@ -757,7 +757,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 }
             }
             catch (Exception exception) when (RecordBatch.IsTruncatedRecordTail(
-                exception, data[state.ByteOffset..]))
+                exception, data.Length - state.ByteOffset))
             {
                 break;
             }

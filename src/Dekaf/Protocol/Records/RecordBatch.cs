@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 #if !NETSTANDARD2_0
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -688,6 +689,9 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     private int _parsedRecordCount;
     private int _nextRecordParseOffset;
     private bool _recordTailTruncated;
+
+    // Whether any parsed record rented a Header[]; disposal skips the per-record scan otherwise.
+    private bool _hasPooledHeaders;
     private RecordHeaderRoutingPlan? _headerRoutingPlan;
 
     int IReadOnlyCollection<Record>.Count =>
@@ -954,7 +958,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     /// <see cref="HasTruncatedRecordTail"/>, which the consumer treats as corruption because
     /// a complete batch frame cannot legitimately hold fewer records than it declares.
     /// </summary>
-    internal static bool IsTruncatedRecordTail(Exception exception, ReadOnlyMemory<byte> availableRecordData)
+    internal static bool IsTruncatedRecordTail(Exception exception, int availableRecordBytes)
     {
         if (exception is InsufficientDataException)
         {
@@ -967,7 +971,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         // Fewer bytes than the smallest record cannot encode another record. Any other
         // malformed record, including the final declared one (#4027), is corruption.
         return exception is MalformedProtocolDataException &&
-               availableRecordData.Length < Record.MinimumEncodedSize;
+               availableRecordBytes < Record.MinimumEncodedSize;
     }
 
     private void EnsureLazyRecordsParsedUpTo(int index)
@@ -985,42 +989,66 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             return;
         }
 
-        var reader = new KafkaProtocolReader(_rawRecordData.Slice(_nextRecordParseOffset));
+        // Parse with locals and commit the fields once on exit, rather than reloading and
+        // storing them per record. The finally commits progress on every exit, including a
+        // corruption exception, so disposal still returns the parsed records' header arrays.
+        int parsedCount = _parsedRecordCount;
+        int parseEnd = Math.Min(index + 1, _recordCount);
         int readerStartOffset = _nextRecordParseOffset;
-        while (_parsedRecordCount <= index && _parsedRecordCount < _recordCount)
+        ReadOnlyMemory<byte> unparsed = _rawRecordData.Slice(readerStartOffset);
+        int unparsedLength = unparsed.Length;
+        var reader = new KafkaProtocolReader(unparsed);
+        RecordHeaderRoutingPlan? headerRoutingPlan = _headerRoutingPlan;
+        Record[] parsedRecords = _parsedRecords;
+        int parsedRecordsOffset = _parsedRecordsOffset;
+        int consumed = 0;
+        bool hasPooledHeaders = false;
+        try
         {
-            if (_parsedRecordCount >= _parsedRecords.Length - _parsedRecordsOffset)
+            while (parsedCount < parseEnd)
             {
-                if (!_ownsParsedRecords)
+                if (parsedCount >= parsedRecords.Length - parsedRecordsOffset)
                 {
-                    throw new InvalidOperationException("The shared parsed-record slab is smaller than the declared record count.");
+                    parsedRecords = GrowParsedRecords(parsedCount);
+                    parsedRecordsOffset = 0;
                 }
 
-                Record[] newArray = ArrayPool<Record>.Shared.Rent(_parsedRecords.Length * 2);
-                _parsedRecords.AsSpan(_parsedRecordsOffset, _parsedRecordCount).CopyTo(newArray);
-                ArrayPool<Record>.Shared.Return(_parsedRecords, clearArray: true);
-                _parsedRecords = newArray;
-                _parsedRecordsOffset = 0;
-            }
-
-            ReadOnlyMemory<byte> availableRecordData = _rawRecordData.Slice(
-                readerStartOffset + (int)reader.Consumed);
-            try
-            {
-                _parsedRecords[_parsedRecordsOffset + _parsedRecordCount] = Record.Read(
-                    ref reader,
-                    _headerRoutingPlan);
-                _parsedRecordCount++;
-                _nextRecordParseOffset = readerStartOffset + (int)reader.Consumed;
-            }
-            catch (Exception ex) when (IsTruncatedRecordTail(ex, availableRecordData))
-            {
-                Trace.WriteLine($"Dekaf: Record parsing error ({ex.GetType().Name}) — {_parsedRecordCount} of {_recordCount} records parsed successfully.");
-                _recordCount = _parsedRecordCount;
-                _recordTailTruncated = true;
-                break;
+                ref Record slot = ref parsedRecords[parsedRecordsOffset + parsedCount];
+                Record.ReadInto(ref reader, headerRoutingPlan, out slot);
+                hasPooledHeaders |= slot.Headers is not null;
+                parsedCount++;
+                consumed = (int)reader.Consumed;
             }
         }
+        catch (Exception ex) when (IsTruncatedRecordTail(ex, unparsedLength - consumed))
+        {
+            Trace.WriteLine($"Dekaf: Record parsing error ({ex.GetType().Name}) — {parsedCount} of {_recordCount} records parsed successfully.");
+            _recordCount = parsedCount;
+            _recordTailTruncated = true;
+        }
+        finally
+        {
+            _parsedRecordCount = parsedCount;
+            _nextRecordParseOffset = readerStartOffset + consumed;
+            _hasPooledHeaders |= hasPooledHeaders;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Record[] GrowParsedRecords(int parsedCount)
+    {
+        if (!_ownsParsedRecords)
+        {
+            throw new InvalidOperationException("The shared parsed-record slab is smaller than the declared record count.");
+        }
+
+        Record[] oldArray = _parsedRecords!;
+        Record[] newArray = ArrayPool<Record>.Shared.Rent(oldArray.Length * 2);
+        oldArray.AsSpan(_parsedRecordsOffset, parsedCount).CopyTo(newArray);
+        ArrayPool<Record>.Shared.Return(oldArray, clearArray: true);
+        _parsedRecords = newArray;
+        _parsedRecordsOffset = 0;
+        return newArray;
     }
 
     private void DisposeLazyRecords()
@@ -1042,8 +1070,11 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         _parsedRecords = null;
         if (parsedRecords is not null)
         {
-            // Pooled header arrays go back regardless of who owns the Record array.
-            Span<Record> parsed = parsedRecords.AsSpan(_parsedRecordsOffset, _parsedRecordCount);
+            // Pooled header arrays go back regardless of who owns the Record array. A batch whose
+            // parsed records carry no headers has none to return, so skip the scan.
+            Span<Record> parsed = _hasPooledHeaders
+                ? parsedRecords.AsSpan(_parsedRecordsOffset, _parsedRecordCount)
+                : default;
             for (int i = 0; i < parsed.Length; i++)
             {
                 if (parsed[i].Headers is { } headers)
@@ -1066,6 +1097,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         _ownsParsedRecords = false;
         _nextRecordParseOffset = 0;
         _recordTailTruncated = false;
+        _hasPooledHeaders = false;
         _headerRoutingPlan = null;
     }
 
@@ -1499,6 +1531,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             item._parsedRecordCount = 0;
             item._nextRecordParseOffset = 0;
             item._recordTailTruncated = false;
+            item._hasPooledHeaders = false;
             item._headerRoutingPlan = null;
             item.PreCompressedRecords = null;
             item.PreCompressedLength = 0;
@@ -2077,6 +2110,37 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             borrowResponseMemory: false, maxDecompressedBatchBytes, ref none);
     }
 
+    private const int MagicOffset = BatchBodyOffset + sizeof(int);
+
+    // Header field readers for a span whose length was checked once for the whole header.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long ReadInt64BigEndian(ref byte header, int offset)
+    {
+        long value = Unsafe.ReadUnaligned<long>(ref Unsafe.Add(ref header, offset));
+        return BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(value) : value;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ReadInt32BigEndian(ref byte header, int offset)
+    {
+        int value = Unsafe.ReadUnaligned<int>(ref Unsafe.Add(ref header, offset));
+        return BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(value) : value;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static short ReadInt16BigEndian(ref byte header, int offset)
+    {
+        short value = Unsafe.ReadUnaligned<short>(ref Unsafe.Add(ref header, offset));
+        return BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(value) : value;
+    }
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowUnsupportedMagic(byte magic)
+    {
+        throw new NotSupportedException($"Unsupported record batch magic byte: {magic}. Only v2 (magic=2) is supported.");
+    }
+
     private static RecordBatch ReadCore(
         ref KafkaProtocolReader reader, CompressionCodecRegistry? codecs, int availableBytes,
         bool checkCrcs, ArrayPool<byte> recordDataPool, bool borrowResponseMemory, int maxDecompressedBatchBytes,
@@ -2092,25 +2156,62 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             throw new InsufficientDataException();
         }
 
-        long baseOffset = reader.ReadInt64();
-        int batchLength = reader.ReadInt32();
-        int partitionLeaderEpoch = reader.ReadInt32();
-        byte magic = reader.ReadUInt8();
-
-        if (magic != 2)
+        long baseOffset;
+        int batchLength;
+        int partitionLeaderEpoch;
+        uint crc;
+        RecordBatchAttributes attributes;
+        int lastOffsetDelta;
+        long baseTimestamp;
+        long maxTimestamp;
+        long producerId;
+        short producerEpoch;
+        int baseSequence;
+        int recordCount;
+        if (reader.TryReadContiguousSpan(TotalBatchHeaderSize, out ReadOnlySpan<byte> headerBytes))
         {
-            throw new NotSupportedException($"Unsupported record batch magic byte: {magic}. Only v2 (magic=2) is supported.");
-        }
+            // One bounds check for the whole fixed header instead of one per field.
+            ref byte header = ref MemoryMarshal.GetReference(headerBytes);
+            byte magic = Unsafe.Add(ref header, MagicOffset);
+            if (magic != 2)
+            {
+                ThrowUnsupportedMagic(magic);
+            }
 
-        uint crc = (uint)reader.ReadInt32();
-        var attributes = (RecordBatchAttributes)reader.ReadInt16();
-        int lastOffsetDelta = reader.ReadInt32();
-        long baseTimestamp = reader.ReadInt64();
-        long maxTimestamp = reader.ReadInt64();
-        long producerId = reader.ReadInt64();
-        short producerEpoch = reader.ReadInt16();
-        int baseSequence = reader.ReadInt32();
-        int recordCount = reader.ReadInt32();
+            baseOffset = ReadInt64BigEndian(ref header, 0);
+            batchLength = ReadInt32BigEndian(ref header, BatchLengthOffset);
+            partitionLeaderEpoch = ReadInt32BigEndian(ref header, BatchBodyOffset);
+            crc = (uint)ReadInt32BigEndian(ref header, CrcOffset);
+            attributes = (RecordBatchAttributes)ReadInt16BigEndian(ref header, CrcContentOffset);
+            lastOffsetDelta = ReadInt32BigEndian(ref header, LastOffsetDeltaOffset);
+            baseTimestamp = ReadInt64BigEndian(ref header, LastOffsetDeltaOffset + sizeof(int));
+            maxTimestamp = ReadInt64BigEndian(ref header, LastOffsetDeltaOffset + sizeof(int) + sizeof(long));
+            producerId = ReadInt64BigEndian(ref header, LastOffsetDeltaOffset + sizeof(int) + (2 * sizeof(long)));
+            producerEpoch = ReadInt16BigEndian(ref header, LastOffsetDeltaOffset + sizeof(int) + (3 * sizeof(long)));
+            baseSequence = ReadInt32BigEndian(ref header, TotalBatchHeaderSize - (2 * sizeof(int)));
+            recordCount = ReadInt32BigEndian(ref header, TotalBatchHeaderSize - sizeof(int));
+        }
+        else
+        {
+            baseOffset = reader.ReadInt64();
+            batchLength = reader.ReadInt32();
+            partitionLeaderEpoch = reader.ReadInt32();
+            byte magic = reader.ReadUInt8();
+            if (magic != 2)
+            {
+                ThrowUnsupportedMagic(magic);
+            }
+
+            crc = (uint)reader.ReadInt32();
+            attributes = (RecordBatchAttributes)reader.ReadInt16();
+            lastOffsetDelta = reader.ReadInt32();
+            baseTimestamp = reader.ReadInt64();
+            maxTimestamp = reader.ReadInt64();
+            producerId = reader.ReadInt64();
+            producerEpoch = reader.ReadInt16();
+            baseSequence = reader.ReadInt32();
+            recordCount = reader.ReadInt32();
+        }
 
         int recordsLength = batchLength - BatchHeaderSize;
 
@@ -2217,7 +2318,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         batch.BaseOffset = baseOffset;
         batch.BatchLength = batchLength;
         batch.PartitionLeaderEpoch = partitionLeaderEpoch;
-        batch.Magic = magic;
+        batch.Magic = 2; // ReadCore rejects every other magic byte above.
         batch.Crc = crc;
         batch.Attributes = attributes;
         batch.LastOffsetDelta = lastOffsetDelta;
@@ -2437,6 +2538,7 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
     private int _parsedCount;         // Number of records parsed into _parsedRecords
     private int _nextParseOffset;
     private bool _truncatedTail;
+    private bool _hasPooledHeaders; // Whether any parsed record rented a Header[]
     private int _disposed;
     private RecordHeaderRoutingPlan? _headerRoutingPlan;
 
@@ -2599,39 +2701,52 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
             return;
         }
 
-        // Create reader once for all records to parse in this call.
-        // Reusing the reader across iterations avoids redundant Slice() + ReadOnlyMemory construction per record.
-        var reader = new KafkaProtocolReader(_rawData.Slice(_nextParseOffset));
+        // Parse with locals and commit the fields once on exit; the finally commits progress
+        // on every exit so disposal still returns the parsed records' header arrays.
+        int parsedCount = _parsedCount;
+        int parseEnd = Math.Min(index + 1, _count);
         int readerStartOffset = _nextParseOffset;
-
-        while (_parsedCount <= index && _parsedCount < _count)
+        ReadOnlyMemory<byte> unparsed = _rawData.Slice(readerStartOffset);
+        int unparsedLength = unparsed.Length;
+        var reader = new KafkaProtocolReader(unparsed);
+        RecordHeaderRoutingPlan? headerRoutingPlan = _headerRoutingPlan;
+        Record[] parsedRecords = _parsedRecords;
+        int consumed = 0;
+        bool hasPooledHeaders = false;
+        try
         {
-            // Grow the array if needed (rare: only when _count was capped by MaxReasonableRecordCount)
-            if (_parsedCount >= _parsedRecords.Length)
+            while (parsedCount < parseEnd)
             {
-                Record[] newArray = ArrayPool<Record>.Shared.Rent(_parsedRecords.Length * 2);
-                _parsedRecords.AsSpan(0, _parsedCount).CopyTo(newArray);
-                ArrayPool<Record>.Shared.Return(_parsedRecords, clearArray: true);
-                _parsedRecords = newArray;
-            }
+                // Grow the array if needed (rare: only when _count was capped by MaxReasonableRecordCount)
+                if (parsedCount >= parsedRecords.Length)
+                {
+                    Record[] newArray = ArrayPool<Record>.Shared.Rent(parsedRecords.Length * 2);
+                    parsedRecords.AsSpan(0, parsedCount).CopyTo(newArray);
+                    ArrayPool<Record>.Shared.Return(parsedRecords, clearArray: true);
+                    parsedRecords = newArray;
+                    _parsedRecords = newArray;
+                }
 
-            ReadOnlyMemory<byte> availableRecordData = _rawData.Slice(
-                readerStartOffset + (int)reader.Consumed);
-            try
-            {
-                var record = Record.Read(ref reader, _headerRoutingPlan);
-                _parsedRecords[_parsedCount++] = record;
-                _nextParseOffset = readerStartOffset + (int)reader.Consumed;
+                ref Record slot = ref parsedRecords[parsedCount];
+                Record.ReadInto(ref reader, headerRoutingPlan, out slot);
+                hasPooledHeaders |= slot.Headers is not null;
+                parsedCount++;
+                consumed = (int)reader.Consumed;
             }
-            catch (Exception ex) when (RecordBatch.IsTruncatedRecordTail(ex, availableRecordData))
-            {
-                // The raw record data ended before the declared record count. Cap the count to
-                // the successfully parsed records. Unambiguous corruption propagates.
-                Trace.WriteLine($"Dekaf: Record parsing error ({ex.GetType().Name}) — {_parsedCount} of {_count} records parsed successfully.");
-                _count = _parsedCount;
-                _truncatedTail = true;
-                break;
-            }
+        }
+        catch (Exception ex) when (RecordBatch.IsTruncatedRecordTail(ex, unparsedLength - consumed))
+        {
+            // The raw record data ended before the declared record count. Cap the count to
+            // the successfully parsed records. Unambiguous corruption propagates.
+            Trace.WriteLine($"Dekaf: Record parsing error ({ex.GetType().Name}) — {parsedCount} of {_count} records parsed successfully.");
+            _count = parsedCount;
+            _truncatedTail = true;
+        }
+        finally
+        {
+            _parsedCount = parsedCount;
+            _nextParseOffset = readerStartOffset + consumed;
+            _hasPooledHeaders |= hasPooledHeaders;
         }
     }
 
@@ -2665,7 +2780,9 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
         _parsedRecords = null;
         if (parsedRecords is not null)
         {
-            for (int i = 0; i < _parsedCount; i++)
+            // Skip the per-record scan when no parsed record rented a Header[].
+            int pooledHeaderScanCount = _hasPooledHeaders ? _parsedCount : 0;
+            for (int i = 0; i < pooledHeaderScanCount; i++)
             {
                 Header[]? headers = parsedRecords[i].Headers;
                 if (headers is not null)
@@ -2685,6 +2802,7 @@ internal sealed class LazyRecordList : IReadOnlyList<Record>, IDisposable
         _count = 0;
         _parsedCount = 0;
         _nextParseOffset = 0;
+        _hasPooledHeaders = false;
         _headerRoutingPlan = null;
 
         // Return to pool. If full, let GC handle this instance.
