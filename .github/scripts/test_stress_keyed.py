@@ -112,7 +112,10 @@ class KeyedConsumerTests(unittest.TestCase):
                 outputs = dict(line.split("=", 1) for line in (root / "output.txt").read_text().splitlines())
                 selected = json.loads(outputs["matrix"])["include"]
                 if lane == "all":
-                    self.assertEqual(12, len(selected))
+                    # Full runs add one Dekaf 3conn/adaptive variants job per paired
+                    # fire-and-forget/idempotent producer lane.
+                    self.assertEqual(16 if full == "true" else 12, len(selected))
+                    self.assertEqual(12, len({item["lane"] for item in selected}))
                     self.assertNotIn("consumer-keyed-1b", [item["lane"] for item in selected])
                 else:
                     self.assertEqual(1, len(selected))

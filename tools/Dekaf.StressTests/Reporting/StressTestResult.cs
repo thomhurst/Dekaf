@@ -512,6 +512,14 @@ internal sealed class StressTestResults
     {
         get; init;
     }
+    /// <summary>
+    /// The CI job within a lane that produced these results when it is not the lane's
+    /// main job (for example "variants"); separate jobs run on separate VMs.
+    /// </summary>
+    public string? LaneJob
+    {
+        get; init;
+    }
     public required List<StressTestResult> Results
     {
         get; init;

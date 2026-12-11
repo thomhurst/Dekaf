@@ -4,7 +4,7 @@ For real broker-subscribed share telemetry, see [subscribed hosted-share coverag
 
 For the manual EF outbox workload, see [idle and active outbox coverage](Outbox.md). For public key-ordered processing, see [keyed consumer replay](KeyedConsumer.md).
 
-`hosted-share` is an explicit manual scenario. It runs an idempotent live producer and two instances of the same hosted share service under distinct DI keys in one Kafka share group. The `hosted-share-1b` workflow lane is excluded from both `lane=all` and `full_run=true`; the existing full matrix remains 12 jobs.
+`hosted-share` is an explicit manual scenario. It runs an idempotent live producer and two instances of the same hosted share service under distinct DI keys in one Kafka share group. The `hosted-share-1b` workflow lane is excluded from both `lane=all` and `full_run=true`; the existing full matrix remains 12 lanes (16 jobs, because the four paired fire-and-forget/idempotent producer lanes run their Dekaf 3conn/adaptive passes in a separate job).
 
 ```powershell
 dotnet run -c Release --project tools/Dekaf.StressTests -- --scenario hosted-share --client dekaf --duration 5 --producer-warmup-seconds 60

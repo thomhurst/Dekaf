@@ -92,7 +92,7 @@ on:
           - cheap-with-3conn
           - lane-default
       full_run:
-        description: 'Full paired matrix; overrides lane/shape and publishes docs/history (12 paid jobs; main only)'
+        description: 'Full paired matrix; overrides lane/shape and publishes docs/history (16 paid jobs; main only)'
         required: false
         type: boolean
         default: false
@@ -157,6 +157,7 @@ jobs:
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
       full_run: ${{ steps.select.outputs.full_run }}
+      prebuilt_harness: ${{ steps.select.outputs.prebuilt_harness }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Select lanes for this run
@@ -255,7 +256,7 @@ jobs:
           fi
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$full_run" = "true" ]; then
-            echo "::notice::Manual full_run selected: running all 12 paid lanes with the paired publishing shape, then publishing docs/history."
+            echo "::notice::Manual full_run selected: running all 12 paid lanes (16 jobs with the split Dekaf 3conn/adaptive passes) with the paired publishing shape, then publishing docs/history."
           elif [ "$lane" = "all" ] && [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             # Surface the cost/publish reality before 12 paid runners start:
             # normal manual runs are Dekaf-only and do not publish docs/history.
@@ -317,14 +318,14 @@ jobs:
           cat > lanes.json << 'EOF'
           [
             {"lane": "producer-1b", "scenario": "producer", "client": "all", "brokers": 1, "paired_samples": 2, "run_3conn": true, "run_adaptive": true, "artifact_suffix": "-with-3conn", "timeout_minutes": 180, "name": "Producer (Paired)"},
-            {"lane": "producer-3b", "scenario": "producer", "client": "all", "brokers": 3, "run_3conn": true, "run_adaptive": true, "artifact_suffix": "-with-3conn", "timeout_minutes": 150, "name": "Producer (Paired, 3 Brokers)"},
+            {"lane": "producer-3b", "scenario": "producer", "client": "all", "brokers": 3, "paired_samples": 2, "run_3conn": true, "run_adaptive": true, "artifact_suffix": "-with-3conn", "timeout_minutes": 180, "name": "Producer (Paired, 3 Brokers)"},
             {"lane": "producer-idempotent-1b", "scenario": "producer-idempotent", "client": "all", "brokers": 1, "paired_samples": 2, "run_3conn": true, "run_adaptive": true, "artifact_suffix": "-with-3conn", "timeout_minutes": 180, "name": "Producer Idempotent (Paired)"},
-            {"lane": "producer-idempotent-3b", "scenario": "producer-idempotent", "client": "all", "brokers": 3, "run_3conn": true, "run_adaptive": true, "artifact_suffix": "-with-3conn", "timeout_minutes": 150, "name": "Producer Idempotent (Paired, 3 Brokers)"},
+            {"lane": "producer-idempotent-3b", "scenario": "producer-idempotent", "client": "all", "brokers": 3, "paired_samples": 2, "run_3conn": true, "run_adaptive": true, "artifact_suffix": "-with-3conn", "timeout_minutes": 180, "name": "Producer Idempotent (Paired, 3 Brokers)"},
             {"lane": "producer-acks-all-1b", "scenario": "producer-acks-all", "client": "all", "brokers": 1, "paired_samples": 2, "timeout_minutes": 150, "name": "Producer Acks All (Paired)"},
-            {"lane": "producer-acks-all-3b", "scenario": "producer-acks-all", "client": "all", "brokers": 3, "timeout_minutes": 120, "name": "Producer Acks All (Paired, 3 Brokers)"},
+            {"lane": "producer-acks-all-3b", "scenario": "producer-acks-all", "client": "all", "brokers": 3, "paired_samples": 2, "timeout_minutes": 150, "name": "Producer Acks All (Paired, 3 Brokers)"},
             {"lane": "producer-transactional-3b", "scenario": "producer-transactional", "client": "all", "brokers": 3, "timeout_minutes": 150, "name": "Transactional EOS (Paired, 3 Brokers)"},
             {"lane": "producer-roundtrip-steady-1b", "scenario": "producer-roundtrip-steady", "client": "all", "brokers": 1, "message_size": 128, "roundtrip_steady_seconds": 60, "timeout_minutes": 90, "name": "Producer → Consumer Round-Trip Steady State (Paired)"},
-            {"lane": "consumer-1b", "scenario": "consumer", "client": "all", "brokers": 1, "timeout_minutes": 90, "name": "Consumer (Paired)"},
+            {"lane": "consumer-1b", "scenario": "consumer", "client": "all", "brokers": 1, "paired_samples": 2, "timeout_minutes": 120, "name": "Consumer (Paired)"},
             {"lane": "consumer-keyed-1b", "scenario": "consumer-keyed", "client": "dekaf", "brokers": 1, "manual_only": true, "timeout_minutes": 60, "name": "Dekaf Key-Ordered Consumer"},
             {"lane": "consumer-batch-1b", "scenario": "consumer-batch", "client": "dekaf", "brokers": 1, "timeout_minutes": 60, "name": "Dekaf Consumer Batch"},
             {"lane": "consumer-raw-1b", "scenario": "consumer-raw", "client": "dekaf", "brokers": 1, "timeout_minutes": 60, "name": "Dekaf Consumer Raw"},
@@ -347,14 +348,20 @@ jobs:
           # cannot hold a paid runner for the full-shape budget. A-B-A reserves
           # three segment budgets; profile runs keep the lane budget because
           # attach tooling adds overhead outside that per-duration model.
+          # Full runs move the Dekaf-only 3conn/adaptive passes into their own
+          # "variants" job (#5038): neither enters the paired Dekaf/Confluent
+          # comparison, so running them beside the paired job shortens the
+          # critical path without adding measured segments. Manual dispatches
+          # keep them on the paired job's VM as a same-VM control.
           aba_segments=3
           if [ -n "$baseline_sha" ] && [ "$ABA_SECOND_CANDIDATE" = "true" ]; then
             aba_segments=4
           fi
-          matrix=$(jq -c --arg keyed_shape "$keyed_shape" --arg lane "$lane" --arg client "$client" --arg shape "$shape" --arg profile_mode "$profile_mode" --arg baseline_sha "$baseline_sha" --argjson aba_segments "$aba_segments" '
+          matrix=$(jq -c --arg full_run "$full_run" --arg keyed_shape "$keyed_shape" --arg lane "$lane" --arg client "$client" --arg shape "$shape" --arg profile_mode "$profile_mode" --arg baseline_sha "$baseline_sha" --argjson aba_segments "$aba_segments" '
             def segments: ((.paired_samples // 1) * (if .client == "all" then 2 else 1 end)) + (if .run_3conn == true then 1 else 0 end) + (if .run_adaptive == true then 1 else 0 end);
             def drop_3conn: .run_3conn = false | .artifact_suffix = "";
             def drop_adaptive: .run_adaptive = false;
+            def variant_segments: (if .run_3conn == true then 1 else 0 end) + (if .run_adaptive == true then 1 else 0 end);
             {include: [ .[]
               | select(($lane == "all" and .manual_only != true) or .lane == $lane)
               | if .scenario == "consumer-keyed" then .keyed_shape = $keyed_shape else . end
@@ -387,6 +394,16 @@ jobs:
                 else
                   if segments < $full_segments then .timeout_minutes = $segment_budget * segments else . end
                 end
+              | if $full_run == "true" and variant_segments > 0 then
+                  (drop_3conn | drop_adaptive | .timeout_minutes = $segment_budget * segments),
+                  (.client = "dekaf"
+                    | .paired_samples = 1
+                    | .variants_only = true
+                    | .lane_job = "variants"
+                    | .artifact_suffix = "-variants"
+                    | .name = "\(.name): Dekaf 3conn + Adaptive"
+                    | .timeout_minutes = $segment_budget * variant_segments)
+                else . end
             ]}' lanes.json)
           matrix=$(python3 .github/scripts/stress_timeout.py --matrix "$matrix" \
             --duration-minutes "${DURATION_MINUTES:-5}" \
@@ -403,13 +420,56 @@ jobs:
           # Normal manual runs stay single-client/partial and would wipe rows or
           # ratio columns from the regenerated docs/history tables.
           echo "full_run=$full_run" >> "$GITHUB_OUTPUT"
+          # Exact-SHA A-B-A builds candidate and baseline side by side on its own
+          # free runner; every other run builds the candidate harness once below.
+          if [ -n "$baseline_sha" ]; then
+            echo "prebuilt_harness=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "prebuilt_harness=true" >> "$GITHUB_OUTPUT"
+          fi
           echo "Selected $count lane(s) for '$lane'${client:+ (client override: $client)}${shape:+ (shape: $shape)}${profile_mode:+ (profile: $profile_mode)}${baseline_sha:+ (baseline A-B-A: $baseline_sha)}"
+
+  # Builds the candidate harness once on a free runner instead of on every paid
+  # stress VM. The tarball keeps bin/ and obj/ so `dotnet run --no-build` resolves
+  # the same outputs (and the apphost keeps its execute bit) on every lane.
+  build-harness:
+    name: Build Stress Harness
+    needs: select-lanes
+    if: needs.select-lanes.outputs.prebuilt_harness == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build Stress Tests
+        run: dotnet build tools/Dekaf.StressTests --configuration Release
+
+      - name: Package build output
+        run: tar -czf stress-harness.tar.gz tools/Dekaf.StressTests/bin tools/Dekaf.StressTests/obj
+
+      - name: Upload build output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: stress-harness
+          path: stress-harness.tar.gz
+          retention-days: 1
 
   # Run each scenario in parallel. Comparable clients run sequentially inside the
   # same job/VM so published ratios share hardware and noisy-neighbor conditions;
-  # 1-broker producer acceptance lanes repeat in both client orders.
+  # paired producer and consumer-1b lanes repeat in both client orders. Full runs
+  # measure the Dekaf-only 3conn/adaptive passes in a separate "variants" job.
   stress-test:
-    needs: select-lanes
+    needs: [select-lanes, build-harness]
+    # build-harness is skipped for exact-SHA A-B-A, which builds both revisions in-job.
+    if: >-
+      !cancelled() &&
+      needs.select-lanes.result == 'success' &&
+      (needs.build-harness.result == 'success' || needs.build-harness.result == 'skipped')
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.select-lanes.outputs.matrix) }}
@@ -535,7 +595,20 @@ jobs:
             dotnet tool install --global dotnet-gcdump --version "$gcdump_version"
           fi
 
+      - name: Download prebuilt harness
+        if: matrix.baseline_sha == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: stress-harness
+
+      - name: Unpack prebuilt harness
+        if: matrix.baseline_sha == ''
+        run: |
+          tar -xzf stress-harness.tar.gz
+          rm stress-harness.tar.gz
+
       - name: Build Stress Tests (candidate)
+        if: matrix.baseline_sha != ''
         run: dotnet build tools/Dekaf.StressTests --configuration Release
 
       - name: Build Stress Tests (exact baseline)
@@ -543,6 +616,7 @@ jobs:
         run: dotnet build baseline-source/tools/Dekaf.StressTests --configuration Release
 
       - name: Stop build servers before measurement
+        if: matrix.baseline_sha != ''
         run: dotnet build-server shutdown
 
       - name: Configure fixed worker-pool experiment
@@ -634,6 +708,9 @@ jobs:
           PRODUCER_WARMUP_SECONDS: ${{ github.event.inputs.producer_warmup_seconds || '60' }}
           DURATION_MINUTES: ${{ github.event.inputs.duration_minutes || '5' }}
           KEYED_SHAPE: ${{ matrix.keyed_shape }}
+          # Recorded in every result so the trend gate treats a separate job's
+          # results as their own VM rather than as part of the paired lane.
+          STRESS_LANE_JOB: ${{ matrix.lane_job }}
         run: |
           # Background disk monitor: samples every broker's log-dir usage so a tmpfs
           # fill (ingestion outpacing retention — the known broker-halt failure mode)
@@ -745,7 +822,12 @@ jobs:
           # Client pinned to its own cores: whichever client pushes more through the
           # same cores is genuinely faster, instead of both saturating the broker.
           paired_samples=${{ matrix.paired_samples || 1 }}
-          for sample in $(seq 1 "${paired_samples}"); do
+          if [ "${{ matrix.variants_only }}" = "true" ]; then
+            # The paired samples run in this lane's main job; only the Dekaf
+            # 3conn/adaptive passes below run here.
+            paired_samples=0
+          fi
+          for (( sample = 1; sample <= paired_samples; sample++ )); do
             if (( (${{ github.run_number }} + sample - 1) % 2 == 0 )); then
               export STRESS_CLIENT_ORDER=confluent-first
             else

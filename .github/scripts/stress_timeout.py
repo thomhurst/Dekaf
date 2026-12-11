@@ -14,7 +14,8 @@ def budget(matrix, duration_minutes, warmup_seconds, adaptive_connections=False)
         raise ValueError("Duration must be positive and workload warmup must be at least 20 seconds")
     # Six warmup drains plus the measured drain, each with the existing 30s ceiling.
     drain_minutes = 7 * 30 / 60
-    # Includes both product builds, fresh broker starts, teardown and artifact upload.
+    # Includes product builds (in-job only for exact-SHA A-B-A), fresh broker
+    # starts, teardown and artifact transfer.
     setup_minutes = 15
     for lane in matrix["include"]:
         # Outbox measures idle and active phases, each with its own full warmup.
@@ -28,6 +29,9 @@ def budget(matrix, duration_minutes, warmup_seconds, adaptive_connections=False)
             "producer-async", "producer-async-idempotent",
         ):
             segments = lane.get("paired_samples", 1) * (2 if lane.get("client") == "all" else 1)
+            if lane.get("variants_only"):
+                # A split variants job runs only the Dekaf 3conn/adaptive passes.
+                segments = 0
             segments += int(lane.get("run_3conn", False))
             segments += int(lane.get("run_adaptive", False) and not adaptive_connections)
             lane["producer_samples"] = segments
