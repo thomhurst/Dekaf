@@ -17,6 +17,7 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
     private readonly DynamoDbOutboxOptions _options;
     private readonly DynamoDbOutboxSchema _schema;
     private readonly IOutboxNotifier? _notifier;
+    private readonly SequenceLane[] _lanes;
 
     /// <summary>
     /// Creates the writer. The caller owns <paramref name="client"/>.
@@ -33,6 +34,11 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         _options = options;
         _schema = new DynamoDbOutboxSchema(options);
         _notifier = notifier;
+        _lanes = new SequenceLane[options.BucketCount];
+        for (int bucket = 0; bucket < _lanes.Length; bucket++)
+        {
+            _lanes[bucket] = new SequenceLane(bucket);
+        }
     }
 
     /// <inheritdoc />
@@ -235,8 +241,99 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         }
     }
 
+    /// <summary>
+    /// Reserves <paramref name="count"/> numbers on the bucket's counter. While a counter update
+    /// for the bucket is in flight, later callers queue and share the next update: one
+    /// <c>ADD</c> of their total, split into contiguous slices in queue order. Callers that wait
+    /// together have neither committed nor seen each other's numbers, so sharing an update
+    /// orders them exactly as concurrent updates would, and a caller that starts after another
+    /// returned always gets a later update and higher numbers. Nothing is reserved ahead of a
+    /// caller, so several writer instances still interleave correctly.
+    /// </summary>
     /// <returns>The last reserved sequence number.</returns>
-    private async Task<long> ReserveSequencesAsync(int bucket, int count, CancellationToken cancellationToken)
+    private Task<long> ReserveSequencesAsync(int bucket, int count, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<long>(cancellationToken);
+        }
+
+        SequenceLane lane = _lanes[bucket];
+        var waiter = new SequenceWaiter(lane, count, cancellationToken);
+        if (cancellationToken.CanBeCanceled)
+        {
+            // Registered before queueing: a token cancelled in between completes the waiter,
+            // which is then never queued.
+            waiter.Registration = cancellationToken.UnsafeRegister(
+                static state => ((SequenceWaiter)state!).Cancel(), waiter);
+        }
+
+        SequenceBatch? batch;
+        lock (lane)
+        {
+            if (waiter.Cancelled)
+            {
+                return waiter.Task;
+            }
+
+            lane.Queued.Add(waiter);
+            batch = lane.Sending ? null : lane.TakeBatch();
+        }
+
+        if (batch is not null)
+        {
+            // Every failure completes the waiters, so the lane task never faults.
+            _ = SendBatchesAsync(lane, batch);
+        }
+
+        return waiter.Task;
+    }
+
+    private async Task SendBatchesAsync(SequenceLane lane, SequenceBatch? batch)
+    {
+        while (batch is not null)
+        {
+            try
+            {
+                long last = await UpdateSequenceAsync(lane.Bucket, batch.Total, batch.CancellationToken)
+                    .ConfigureAwait(false);
+                long next = last - batch.Total + 1;
+                foreach (SequenceWaiter waiter in batch.Waiters)
+                {
+                    next += waiter.Count;
+                    // A waiter that cancelled meanwhile leaves its slice as a gap, as an
+                    // abandoned reservation always has.
+                    waiter.TrySetResult(next - 1);
+                }
+            }
+            catch (Exception failure)
+            {
+                foreach (SequenceWaiter waiter in batch.Waiters)
+                {
+                    if (failure is OperationCanceledException && waiter.Token.IsCancellationRequested)
+                    {
+                        waiter.TrySetCanceled(waiter.Token);
+                    }
+                    else
+                    {
+                        waiter.TrySetException(failure);
+                    }
+                }
+            }
+
+            foreach (SequenceWaiter waiter in batch.Waiters)
+            {
+                waiter.Registration.Unregister();
+            }
+
+            lock (lane)
+            {
+                batch = lane.TakeBatch();
+            }
+        }
+    }
+
+    private async Task<long> UpdateSequenceAsync(int bucket, long count, CancellationToken cancellationToken)
     {
         UpdateItemResponse response = await _client.UpdateItemAsync(new UpdateItemRequest
         {
@@ -252,6 +349,152 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
             ReturnValues = ReturnValue.UPDATED_NEW
         }, cancellationToken).ConfigureAwait(false);
         return DynamoDbOutboxSchema.ReadNumber(response.Attributes, DynamoDbOutboxSchema.Sequence);
+    }
+
+    /// <summary>One bucket's counter: the callers waiting for the next update. Locked on itself.</summary>
+    private sealed class SequenceLane(int bucket)
+    {
+        public int Bucket
+        {
+            get;
+        } = bucket;
+
+        public List<SequenceWaiter> Queued
+        {
+            get;
+        } = [];
+
+        /// <summary>Whether an update is in flight; only its sender takes the next batch.</summary>
+        public bool Sending
+        {
+            get; private set;
+        }
+
+        /// <summary>Moves the queue into a batch, or marks the lane idle when it is empty. Call under the lock.</summary>
+        public SequenceBatch? TakeBatch()
+        {
+            if (Queued.Count == 0)
+            {
+                Sending = false;
+                return null;
+            }
+
+            Sending = true;
+            var batch = new SequenceBatch([.. Queued]);
+            Queued.Clear();
+            return batch;
+        }
+    }
+
+    /// <summary>The callers that share one counter update.</summary>
+    private sealed class SequenceBatch
+    {
+        // Never disposed: an unlinked source without a timer holds nothing to release, and
+        // disposing it would race a late cancellation.
+        private readonly CancellationTokenSource? _cancellation;
+        private int _live;
+
+        public SequenceBatch(SequenceWaiter[] waiters)
+        {
+            Waiters = waiters;
+            _live = waiters.Length;
+            foreach (SequenceWaiter waiter in waiters)
+            {
+                Total += waiter.Count;
+                waiter.Batch = this;
+            }
+
+            // A caller alone cancels the update with its own token. A shared update is
+            // cancelled only once every caller in it has given up.
+            if (waiters.Length == 1)
+            {
+                CancellationToken = waiters[0].Token;
+            }
+            else
+            {
+                _cancellation = new CancellationTokenSource();
+                CancellationToken = _cancellation.Token;
+            }
+        }
+
+        public SequenceWaiter[] Waiters
+        {
+            get;
+        }
+
+        public long Total
+        {
+            get;
+        }
+
+        public CancellationToken CancellationToken
+        {
+            get;
+        }
+
+        /// <summary>Returns the source to cancel when the last caller in the batch gave up. Call under the lane lock.</summary>
+        public CancellationTokenSource? Abandon()
+        {
+            return --_live == 0 ? _cancellation : null;
+        }
+    }
+
+    private sealed class SequenceWaiter(SequenceLane lane, int count, CancellationToken token)
+        : TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously)
+    {
+        public int Count
+        {
+            get;
+        } = count;
+
+        public CancellationToken Token
+        {
+            get;
+        } = token;
+
+        public CancellationTokenRegistration Registration
+        {
+            get; set;
+        }
+
+        /// <summary>The update this caller shares, once it was sent. Written under the lane lock.</summary>
+        public SequenceBatch? Batch
+        {
+            get; set;
+        }
+
+        /// <summary>Whether the caller gave up. Written under the lane lock.</summary>
+        public bool Cancelled
+        {
+            get; private set;
+        }
+
+        public void Cancel()
+        {
+            CancellationTokenSource? abandoned = null;
+            lock (lane)
+            {
+                if (Task.IsCompleted)
+                {
+                    return;
+                }
+
+                Cancelled = true;
+                if (Batch is null)
+                {
+                    // Still queued (or not yet): drop it so the next update does not reserve its numbers.
+                    lane.Queued.Remove(this);
+                }
+                else
+                {
+                    abandoned = Batch.Abandon();
+                }
+            }
+
+            // The shared update is cancelled before the caller observes its own cancellation.
+            abandoned?.Cancel();
+            TrySetCanceled(Token);
+        }
     }
 
     private TransactWriteItem CreatePut(OutboxMessage message, long sequence)
