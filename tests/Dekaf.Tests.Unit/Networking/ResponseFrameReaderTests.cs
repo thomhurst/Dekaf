@@ -79,7 +79,6 @@ public sealed class ResponseFrameReaderTests
         await Assert.That(result.IsBufferedView).IsFalse();
         await Assert.That(result.Buffer.IsPooled).IsTrue();
         await AssertPayloadAsync(result, payloadSize: 100);
-        result.Buffer.Dispose();
     }
 
     [Test]
@@ -92,7 +91,6 @@ public sealed class ResponseFrameReaderTests
 
         await Assert.That(result.Buffer.IsPooled).IsTrue();
         await AssertPayloadAsync(result, payloadSize: 20);
-        result.Buffer.Dispose();
     }
 
     [Test]
