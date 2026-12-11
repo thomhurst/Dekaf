@@ -8,9 +8,9 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
-/// Repeated idle/backlogged discovery against a fixed SQLite database, including EF
-/// context/query costs. Both revisions acquire leases before probing the same eight
-/// buckets. No rows change during measurement; growth tests index work, not payload I/O.
+/// Repeated idle/backlogged discovery and batch fetches against a fixed SQLite database,
+/// including EF context/query costs. Both revisions acquire leases before probing the same
+/// eight buckets. No rows change during measurement; growth tests index work, not payload I/O.
 /// </summary>
 [MemoryDiagnoser]
 public class OutboxPendingDiscoveryBenchmarks
@@ -68,6 +68,13 @@ public class OutboxPendingDiscoveryBenchmarks
     public ValueTask<IReadOnlyList<int>> Probe()
     {
         return _store.GetBucketsWithPendingAsync(_buckets);
+    }
+
+    /// <summary>The relay's per-batch read: the oldest rows of one owned bucket.</summary>
+    [Benchmark]
+    public ValueTask<IReadOnlyList<OutboxMessage>> NextBatch()
+    {
+        return _store.GetNextBatchAsync(bucket: 0, maxCount: 100);
     }
 
     [GlobalCleanup]

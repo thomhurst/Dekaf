@@ -764,15 +764,15 @@ public sealed class OutboxDynamoDbLeaseTests(DynamoDbLocalContainer dynamoDb)
     }
 
     [Test]
-    public async Task DeadHeartbeats_ArePruned_ByEveryRelayWithoutARefusedWrite()
+    public async Task DeadHeartbeats_ArePruned_WithoutARefusedWrite()
     {
         using OutboxDynamoDbFleet fleet = await OutboxDynamoDbFleet.CreateAsync(dynamoDb);
         await fleet.RoundAsync("relay-dead");
         fleet.Forget("relay-dead");
         fleet.Clock.Advance(OutboxDynamoDbFleet.LeaseDuration * 11);
 
-        // Both survivors reach their pruning round together, with the same dead record in
-        // view. Whoever deletes second must not be refused for finding it gone.
+        // The survivors run their rounds together, with the same dead record in view. The
+        // lowest-ranked one prunes it; a delete that finds it gone must not be refused.
         await ConvergeAsync(fleet, "relay-a", "relay-b");
         int settled = fleet.RefusedWrites;
         for (int round = 0; round < 10; round++)

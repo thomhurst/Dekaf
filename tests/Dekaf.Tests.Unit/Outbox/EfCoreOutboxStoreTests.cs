@@ -422,6 +422,248 @@ public class EfCoreOutboxStoreTests
         await Assert.That(string.Join(',', relays)).IsEqualTo("relay-b");
     }
 
+    [Test]
+    public async Task DeadHeartbeat_IsPrunedByTheLowestRankedRelay_NotByEveryRelay()
+    {
+        var commands = new RecordingCommands();
+        using var db = new SqliteOutboxDatabase(commands);
+        EfCoreOutboxStore<OutboxTestContext> lowest = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> follower = db.CreateStore();
+        await lowest.AcquireBucketLeasesAsync(Request("relay-a"));
+        await follower.AcquireBucketLeasesAsync(Request("relay-b"));
+        await AddDeadRelayAsync(db);
+
+        // Every relay reaching its tenth round would delete the same rows: a stampede in a
+        // fleet that replaced many pods at once.
+        for (int round = 0; round < 9; round++)
+        {
+            await follower.AcquireBucketLeasesAsync(Request("relay-b"));
+        }
+
+        await Assert.That(await RelayIdsAsync(db)).IsEqualTo("relay-a,relay-b,relay-dead");
+        await Assert.That(commands.Count(IsRelayDelete)).IsEqualTo(0);
+
+        for (int round = 0; round < 9; round++)
+        {
+            await lowest.AcquireBucketLeasesAsync(Request("relay-a"));
+        }
+
+        await Assert.That(await RelayIdsAsync(db)).IsEqualTo("relay-a,relay-b");
+        await Assert.That(commands.Count(IsRelayDelete)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task DeadHeartbeat_IsStillPrunedByAFollower_AtTheSlowerCadence()
+    {
+        using var db = new SqliteOutboxDatabase();
+        EfCoreOutboxStore<OutboxTestContext> lowest = db.CreateStore();
+        EfCoreOutboxStore<OutboxTestContext> follower = db.CreateStore();
+        await lowest.AcquireBucketLeasesAsync(Request("relay-a"));
+        await follower.AcquireBucketLeasesAsync(Request("relay-b"));
+        await AddDeadRelayAsync(db);
+
+        // The clock stands still, so relay-a stays active without another round of its own:
+        // it never prunes, as a lowest-ranked relay whose deletes keep failing would not.
+        for (int round = 0; round < 98; round++)
+        {
+            await follower.AcquireBucketLeasesAsync(Request("relay-b"));
+        }
+
+        await Assert.That(await RelayIdsAsync(db)).IsEqualTo("relay-a,relay-b,relay-dead");
+        await follower.AcquireBucketLeasesAsync(Request("relay-b"));
+        await Assert.That(await RelayIdsAsync(db)).IsEqualTo("relay-a,relay-b");
+    }
+
+    [Test]
+    public async Task Renewal_NeverPrunesHeartbeats()
+    {
+        var commands = new RecordingCommands();
+        using var db = new SqliteOutboxDatabase(commands);
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        await AddDeadRelayAsync(db);
+
+        // Renewals race a slow publish against the lease duration; housekeeping waits for
+        // the next acquisition.
+        for (int round = 0; round < 25; round++)
+        {
+            db.Time.Advance(TimeSpan.FromSeconds(1));
+            await Assert.That(await store.RenewBucketLeasesAsync(Request("relay-a"), owned)).IsTrue();
+        }
+
+        await Assert.That(await RelayIdsAsync(db)).IsEqualTo("relay-a,relay-dead");
+        await Assert.That(commands.Count(IsRelayDelete)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Acquisition_ReturnsTheLeasesItWrote_WithoutReadingThemBack()
+    {
+        var commands = new RecordingCommands();
+        using var db = new SqliteOutboxDatabase(commands);
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
+
+        // Every claim landed.
+        IReadOnlyList<int> claimed = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        await Assert.That(string.Join(',', claimed)).IsEqualTo("0,1,2,3");
+        await Assert.That(commands.Count(IsOwnedRead)).IsEqualTo(0);
+
+        // Every renewal landed.
+        db.Time.Advance(TimeSpan.FromSeconds(5));
+        IReadOnlyList<int> renewed = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+        await Assert.That(string.Join(',', renewed)).IsEqualTo("0,1,2,3");
+        await Assert.That(commands.Count(IsOwnedRead)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Acquisition_ThatLosesAClaimRace_ReadsTheOwnedLeasesBack()
+    {
+        var commands = new RecordingCommands();
+        using var db = new SqliteOutboxDatabase(commands);
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
+
+        // A peer takes bucket 0 between this round's read and its claim.
+        commands.BeforeFirst(IsClaim, static command =>
+        {
+            using System.Data.Common.DbCommand steal = command.Connection!.CreateCommand();
+            steal.Transaction = command.Transaction;
+            steal.CommandText = "UPDATE \"dekaf_outbox_leases\" SET \"Owner\" = 'relay-z', \"ExpiresAtUtc\" = "
+                + DateTimeOffset.MaxValue.UtcTicks + " WHERE \"Bucket\" = 0";
+            steal.ExecuteNonQuery();
+        });
+        IReadOnlyList<int> owned = await store.AcquireBucketLeasesAsync(Request("relay-a"));
+
+        await Assert.That(string.Join(',', owned)).IsEqualTo("1,2,3");
+        await Assert.That(commands.Count(IsOwnedRead)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task RelayWhoseHeartbeatIsExactlyOneLeaseOld_NoLongerCountsAsActive()
+    {
+        using var db = new SqliteOutboxDatabase();
+        EfCoreOutboxStore<OutboxTestContext> store = db.CreateStore();
+        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-a"))).IsEquivalentTo(s_allBuckets);
+
+        // At the tick relay-a's leases expire its heartbeat lapses too, so relay-b takes the
+        // whole table instead of leaving half of it to a relay that is gone.
+        db.Time.Advance(TimeSpan.FromSeconds(30));
+        await Assert.That(await store.AcquireBucketLeasesAsync(Request("relay-b"))).IsEquivalentTo(s_allBuckets);
+    }
+
+    [Test]
+    public async Task GetNextBatch_CompiledQueryIsIsolatedForEachModelOfTheSameContextType()
+    {
+        foreach (string prefix in new[] { "first", "second" })
+        {
+            using var connection = new SqliteConnection("Data Source=:memory:");
+            connection.Open();
+            DbContextOptions<MappedContext> options = new DbContextOptionsBuilder<MappedContext>().UseSqlite(connection)
+                .ReplaceService<IModelCacheKeyFactory, MappedModelCacheKeyFactory>().Options;
+            var factory = new MappedContextFactory(options, prefix);
+            await using MappedContext context = factory.CreateDbContext();
+            await context.Database.EnsureCreatedAsync();
+            context.AddOutboxMessage(NewRow(0, prefix + "-1"));
+            context.AddOutboxMessage(NewRow(0, prefix + "-2"));
+            await context.SaveChangesAsync();
+            var store = new EfCoreOutboxStore<MappedContext>(factory);
+
+            IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(bucket: 0, maxCount: 1);
+            await Assert.That(batch.Count).IsEqualTo(1);
+            await Assert.That(System.Text.Encoding.UTF8.GetString(batch[0].Value!)).IsEqualTo(prefix + "-1");
+        }
+    }
+
+    private static async Task AddDeadRelayAsync(SqliteOutboxDatabase db)
+    {
+        await using OutboxTestContext context = db.CreateContext();
+        context.Set<OutboxRelayInstance>().Add(new OutboxRelayInstance
+        {
+            RelayId = "relay-dead",
+            LastSeenUtc = db.Time.GetUtcNow() - TimeSpan.FromMinutes(10)
+        });
+        await context.SaveChangesAsync();
+    }
+
+    private static async Task<string> RelayIdsAsync(SqliteOutboxDatabase db)
+    {
+        await using OutboxTestContext context = db.CreateContext();
+        List<string> relays = await context.Set<OutboxRelayInstance>().Select(relay => relay.RelayId).ToListAsync();
+        relays.Sort(StringComparer.Ordinal);
+        return string.Join(',', relays);
+    }
+
+    private static bool IsRelayDelete(string sql)
+    {
+        return sql.StartsWith("DELETE", StringComparison.Ordinal) && sql.Contains(RelaysTable, StringComparison.Ordinal);
+    }
+
+    // The read back of an acquisition: the only lease query that filters on the new expiry.
+    private static bool IsOwnedRead(string sql)
+    {
+        return sql.StartsWith("SELECT", StringComparison.Ordinal)
+            && sql.Contains("\"dekaf_outbox_leases\"", StringComparison.Ordinal)
+            && sql.Contains("\"ExpiresAtUtc\" = ", StringComparison.Ordinal);
+    }
+
+    /// <summary>Records every command, and runs an action before the first one that matches.</summary>
+    private sealed class RecordingCommands : DbCommandInterceptor
+    {
+        private readonly List<string> _sql = [];
+        private Func<System.Data.Common.DbCommand, bool>? _match;
+        private Action<System.Data.Common.DbCommand>? _before;
+
+        public int Count(Func<string, bool> predicate)
+        {
+            lock (_sql)
+            {
+                return _sql.Count(predicate);
+            }
+        }
+
+        public void Clear()
+        {
+            lock (_sql)
+            {
+                _sql.Clear();
+            }
+        }
+
+        public void BeforeFirst(Func<System.Data.Common.DbCommand, bool> match, Action<System.Data.Common.DbCommand> before)
+        {
+            _before = before;
+            _match = match;
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return new(result);
+        }
+
+        public override ValueTask<InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, CommandEventData eventData,
+            InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return new(result);
+        }
+
+        private void Record(System.Data.Common.DbCommand command)
+        {
+            lock (_sql)
+            {
+                _sql.Add(command.CommandText);
+            }
+
+            if (_match is { } match && match(command))
+            {
+                _match = null;
+                _before!(command);
+            }
+        }
+    }
+
     private const string RelaysTable = "\"dekaf_outbox_relays\"";
 
     private static bool IsClaim(System.Data.Common.DbCommand command)
