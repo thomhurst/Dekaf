@@ -7003,17 +7003,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     private async Task WaitForPreviousTransactionCompletionAsync(long generation)
     {
-        // Wait at most one request timeout: a produce sent after that meets the same broker-side
-        // retry it would have met without the wait.
-        long deadline = Stopwatch.GetTimestamp()
-            + (long)(_options.RequestTimeoutMs * (double)Stopwatch.Frequency / 1000d);
+        // Wait at most one request timeout, polls included: a produce sent after that meets the same
+        // broker-side retry it would have met without the wait.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_senderCts.Token);
+        deadline.CancelAfter(_options.RequestTimeoutMs);
+        CancellationToken cancellationToken = deadline.Token;
         try
         {
             for (int attempt = 0; ; attempt++)
             {
                 if (Volatile.Read(ref _previousTransactionCompletionGeneration) != generation
-                    || await _isPreviousTransactionComplete(_senderCts.Token).ConfigureAwait(false)
-                    || Stopwatch.GetTimestamp() >= deadline)
+                    || await _isPreviousTransactionComplete(cancellationToken).ConfigureAwait(false))
                 {
                     break;
                 }
@@ -7021,9 +7021,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 int delayMs = PreviousTransactionCompletionPollDelayMs(attempt);
                 if (delayMs > 0)
                 {
-                    await Task.Delay(delayMs, _senderCts.Token).ConfigureAwait(false);
+                    await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The budget ran out or the producer is closing; either way, release the hold.
         }
         catch (Exception exception)
         {

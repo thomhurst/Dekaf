@@ -268,6 +268,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : KafkaIntegrationTest
         const int Partitions = 4;
         const int Transactions = 12;
         const int RecordsPerTransaction = 20;
+        const string EndMarkerKey = "end";
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: Partitions);
         string txnId = $"txn-v2-back-to-back-{Guid.NewGuid():N}";
 
@@ -316,6 +317,24 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : KafkaIntegrationTest
             }
         }
 
+        // The last transaction is aborted. A committed end marker on every partition gives the read a
+        // known end point after it, so a leaked or duplicated record cannot sit unread past the count.
+        await using (ITransaction<string, string> endTxn = producer.BeginTransaction())
+        {
+            for (int partition = 0; partition < Partitions; partition++)
+            {
+                await endTxn.ProduceAsync(new ProducerMessage<string, string>
+                {
+                    Topic = topic,
+                    Key = EndMarkerKey,
+                    Value = EndMarkerKey,
+                    Partition = partition
+                }, CancellationToken.None);
+            }
+
+            await endTxn.CommitAsync();
+        }
+
         await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId($"txn-v2-back-to-back-consumer-{Guid.NewGuid():N}")
@@ -326,9 +345,27 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : KafkaIntegrationTest
 
         consumer.Subscribe(topic);
 
-        List<Consumer.ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, committedKeys.Count);
-        string[] consumedKeys = messages.Select(message => message.Key!).ToArray();
+        var consumedKeys = new List<string>();
+        int endMarkers = 0;
+        using (var readTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(60)))
+        {
+            await foreach (Consumer.ConsumeResult<string, string> message in consumer.ConsumeAsync(readTimeout.Token))
+            {
+                if (message.Key == EndMarkerKey)
+                {
+                    if (++endMarkers == Partitions)
+                    {
+                        break;
+                    }
 
+                    continue;
+                }
+
+                consumedKeys.Add(message.Key!);
+            }
+        }
+
+        await Assert.That(endMarkers).IsEqualTo(Partitions);
         await Assert.That(consumedKeys).Count().IsEqualTo(committedKeys.Count);
         await Assert.That(consumedKeys.Distinct().Count()).IsEqualTo(committedKeys.Count);
         await Assert.That(consumedKeys.Count(abortedKeys.Contains)).IsEqualTo(0);

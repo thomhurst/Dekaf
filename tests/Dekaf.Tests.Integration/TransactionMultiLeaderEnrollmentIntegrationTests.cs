@@ -19,6 +19,7 @@ public sealed class TransactionMultiLeaderEnrollmentIntegrationTests(RackAwareKa
     private const int PartitionCount = 6;
     private const int Transactions = 12;
     private const int RecordsPerTransaction = 30;
+    private const string EndMarkerKey = "end";
 
     [Test]
     [Timeout(180_000)]
@@ -73,18 +74,37 @@ public sealed class TransactionMultiLeaderEnrollmentIntegrationTests(RackAwareKa
             }
         }
 
-        List<string> consumed = await ConsumeCommittedAsync(topic, committedKeys.Count, cancellationToken)
+        // The last transaction is aborted. A committed end marker on every partition gives the read a
+        // known end point after it, so a leaked or duplicated record cannot sit unread past the count.
+        await using (ITransaction<string, string> endTxn = producer.BeginTransaction())
+        {
+            for (int partition = 0; partition < PartitionCount; partition++)
+            {
+                await endTxn.ProduceAsync(new ProducerMessage<string, string>
+                {
+                    Topic = topic,
+                    Partition = partition,
+                    Key = EndMarkerKey,
+                    Value = EndMarkerKey
+                }, cancellationToken).ConfigureAwait(false);
+            }
+
+            await endTxn.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        (List<string> consumed, int endMarkers) = await ConsumeCommittedAsync(topic, cancellationToken)
             .ConfigureAwait(false);
 
+        await Assert.That(endMarkers).IsEqualTo(PartitionCount);
         await Assert.That(consumed).Count().IsEqualTo(committedKeys.Count);
         await Assert.That(consumed.Distinct().Count()).IsEqualTo(committedKeys.Count);
         await Assert.That(consumed.Count(abortedKeys.Contains)).IsEqualTo(0);
         await Assert.That(consumed.All(committedKeys.Contains)).IsTrue();
     }
 
-    private async Task<List<string>> ConsumeCommittedAsync(
+    /// <summary>Reads every partition up to its end marker.</summary>
+    private async Task<(List<string> Keys, int EndMarkers)> ConsumeCommittedAsync(
         string topic,
-        int expectedCount,
         CancellationToken cancellationToken)
     {
         await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
@@ -97,17 +117,24 @@ public sealed class TransactionMultiLeaderEnrollmentIntegrationTests(RackAwareKa
         consumer.Subscribe(topic);
 
         var keys = new List<string>();
+        int endMarkers = 0;
         using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         readTimeout.CancelAfter(TimeSpan.FromSeconds(60));
         try
         {
             await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(readTimeout.Token).ConfigureAwait(false))
             {
-                keys.Add(record.Key!);
-                if (keys.Count == expectedCount)
+                if (record.Key == EndMarkerKey)
                 {
-                    break;
+                    if (++endMarkers == PartitionCount)
+                    {
+                        break;
+                    }
+
+                    continue;
                 }
+
+                keys.Add(record.Key!);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -115,6 +142,6 @@ public sealed class TransactionMultiLeaderEnrollmentIntegrationTests(RackAwareKa
             // Return what was read; the assertions report the shortfall.
         }
 
-        return keys;
+        return (keys, endMarkers);
     }
 }

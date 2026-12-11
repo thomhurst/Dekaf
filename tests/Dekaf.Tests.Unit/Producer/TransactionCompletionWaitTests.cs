@@ -172,6 +172,40 @@ public sealed class TransactionCompletionWaitTests
 
     [Test]
     [Timeout(30_000)]
+    public async Task UnansweredPoll_ReleasesHeldEnrollmentAfterTheRequestTimeout(CancellationToken cancellationToken)
+    {
+        var polls = new ScriptedCompletionPolls(cancellationToken);
+        _ = polls.EnqueuePending();
+        await using TestProducer test = await TestProducer.CreateAsync(polls.PollAsync, requestTimeoutMs: 200);
+        KafkaProducer<string, string> producer = test.Producer;
+
+        producer.StartPreviousTransactionCompletionWait();
+        await polls.WaitForCallsAsync(1);
+        var waiterNotified = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TransactionPartitionEnrollmentResult held = producer.TryEnsurePartitionsInTransaction(
+            [CreateBatch("orders", 0)],
+            1,
+            waiterNotified.SetResult,
+            [],
+            []);
+        await Assert.That(held.IsEnrolled).IsFalse();
+
+        // The coordinator never answers; the wait's budget covers the poll in flight, so the hold
+        // ends after the request timeout rather than when the poll's own timeout fires.
+        await Assert.That(await waiterNotified.Task.WaitAsync(cancellationToken)).IsNull();
+        await Assert.That(polls.Calls).IsEqualTo(1);
+        await Assert.That(producer.TryEnsurePartitionsInTransaction(
+            [CreateBatch("orders", 1)],
+            1,
+            static _ =>
+            {
+            },
+            [],
+            []).IsEnrolled).IsTrue();
+    }
+
+    [Test]
+    [Timeout(30_000)]
     public async Task UnsupportedDescribeTransactions_StopsWaitingForLaterTransactions(
         CancellationToken cancellationToken)
     {
@@ -345,12 +379,14 @@ public sealed class TransactionCompletionWaitTests
 
         public static ValueTask<TestProducer> CreateAsync(
             Func<CancellationToken, ValueTask<bool>> isPreviousTransactionComplete,
-            Func<IReadOnlyList<TopicPartition>, CancellationToken, ValueTask>? addPartitionsToTransaction = null)
+            Func<IReadOnlyList<TopicPartition>, CancellationToken, ValueTask>? addPartitionsToTransaction = null,
+            int requestTimeoutMs = 30_000)
         {
             var options = new ProducerOptions
             {
                 BootstrapServers = ["localhost:9092"],
                 TransactionalId = "test-txn-id",
+                RequestTimeoutMs = requestTimeoutMs,
                 CloseTimeoutMs = 100,
                 RetryBackoffMs = 0,
                 RetryBackoffMaxMs = 0
