@@ -251,24 +251,47 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
     /// caller, so several writer instances still interleave correctly.
     /// </summary>
     /// <returns>The last reserved sequence number.</returns>
-    private Task<long> ReserveSequencesAsync(int bucket, int count, CancellationToken cancellationToken)
+    private async Task<long> ReserveSequencesAsync(int bucket, int count, CancellationToken cancellationToken)
     {
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return Task.FromCanceled<long>(cancellationToken);
-        }
+        cancellationToken.ThrowIfCancellationRequested();
 
         SequenceLane lane = _lanes[bucket];
+        bool alone;
         lock (lane)
         {
-            if (lane.TryStartAlone())
-            {
-                // An idle bucket sends the caller's update directly, with its own token:
-                // no waiter, no batch and no thread-pool hop on the uncontended path.
-                return ReserveAloneAsync(lane, count, cancellationToken);
-            }
+            alone = lane.TryStartAlone();
         }
 
+        if (!alone)
+        {
+            return await QueueReservation(lane, count, cancellationToken).ConfigureAwait(false);
+        }
+
+        // An idle bucket sends the caller's update directly, with its own token: no waiter, no
+        // batch and no thread-pool hop. Awaiting it here, rather than returning another method's
+        // task, keeps a synchronously completed update free of a task allocation.
+        try
+        {
+            return await UpdateSequenceAsync(bucket, count, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Callers that queued behind this update share the next one; this caller does not wait for it.
+            SequenceBatch? next;
+            lock (lane)
+            {
+                next = lane.TakeBatch();
+            }
+
+            if (next is not null)
+            {
+                _ = SendBatchesAsync(lane, next);
+            }
+        }
+    }
+
+    private Task<long> QueueReservation(SequenceLane lane, int count, CancellationToken cancellationToken)
+    {
         var waiter = new SequenceWaiter(lane, count, cancellationToken);
         if (cancellationToken.CanBeCanceled)
         {
@@ -297,30 +320,6 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         }
 
         return waiter.Task;
-    }
-
-    private async Task<long> ReserveAloneAsync(SequenceLane lane, int count, CancellationToken cancellationToken)
-    {
-        try
-        {
-            UpdateItemResponse response = await _client.UpdateItemAsync(CreateSequenceUpdate(lane.Bucket, count), cancellationToken)
-                .ConfigureAwait(false);
-            return DynamoDbOutboxSchema.ReadNumber(response.Attributes, DynamoDbOutboxSchema.Sequence);
-        }
-        finally
-        {
-            // Callers that queued behind this update share the next one; this caller does not wait for it.
-            SequenceBatch? next;
-            lock (lane)
-            {
-                next = lane.TakeBatch();
-            }
-
-            if (next is not null)
-            {
-                _ = SendBatchesAsync(lane, next);
-            }
-        }
     }
 
     private async Task SendBatchesAsync(SequenceLane lane, SequenceBatch? batch)
