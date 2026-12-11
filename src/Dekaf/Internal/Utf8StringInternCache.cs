@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Hashing;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -9,9 +10,20 @@ namespace Dekaf.Internal;
 /// Bounded UTF-8 byte-keyed string intern cache.
 /// Avoids allocating a string when repeated protocol names are already cached.
 /// </summary>
+/// <remarks>
+/// A small direct-mapped table indexed by the low hash bits sits in front of the dictionary,
+/// so a warmed lookup is one hash, one array load and one byte comparison. Slots are
+/// overwritten on conflict; every hit is still verified against the entry's bytes, so a
+/// stale or racing slot can only cost a dictionary probe, never return a wrong value.
+/// </remarks>
 internal sealed class Utf8StringInternCache
 {
+    /// <summary>Slots in the direct-mapped table: covers the common working set of
+    /// header keys and topic names in 512 B per cache.</summary>
+    internal const int FastTableSlots = 64;
+
     private readonly ConcurrentDictionary<ulong, CacheEntry> _cache = new();
+    private readonly CacheEntry?[] _fastTable = new CacheEntry?[FastTableSlots];
     private readonly int _maxCachedEntries;
     private readonly int _maxCachedBytes;
     private readonly Func<string, string>? _canonicalize;
@@ -57,8 +69,8 @@ internal sealed class Utf8StringInternCache
             }
         }
 
-        ulong hash = XxHash64.HashToUInt64(utf8Bytes);
-        if (_cache.TryGetValue(hash, out CacheEntry? entry) && entry.Matches(utf8Bytes))
+        ulong hash = Hash(utf8Bytes);
+        if (TryGetEntry(utf8Bytes, hash, out CacheEntry? entry))
         {
             if (_cacheLastEntry)
             {
@@ -90,16 +102,17 @@ internal sealed class Utf8StringInternCache
             return value;
         }
 
-        var newEntry = new CacheEntry(utf8Bytes.ToArray(), value);
+        var newEntry = new CacheEntry(hash, utf8Bytes.ToArray(), value);
         if (_cache.TryAdd(hash, newEntry))
         {
             Interlocked.Increment(ref _count);
+            SetFastSlot(hash, newEntry);
             if (_cacheLastEntry)
             {
                 Volatile.Write(ref _lastEntry, newEntry);
             }
         }
-        else if (_cache.TryGetValue(hash, out CacheEntry? entry) && entry.Matches(utf8Bytes))
+        else if (TryGetEntry(utf8Bytes, hash, out CacheEntry? entry))
         {
             if (_cacheLastEntry)
             {
@@ -124,8 +137,8 @@ internal sealed class Utf8StringInternCache
 
         if (utf8Bytes.Length <= _maxCachedBytes)
         {
-            hash = XxHash64.HashToUInt64(utf8Bytes);
-            if (_cache.TryGetValue(hash, out CacheEntry? entry) && entry.Matches(utf8Bytes))
+            hash = Hash(utf8Bytes);
+            if (TryGetEntry(utf8Bytes, hash, out CacheEntry? entry))
             {
                 value = entry.Value;
                 return true;
@@ -137,15 +150,58 @@ internal sealed class Utf8StringInternCache
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static ulong Hash(ReadOnlySpan<byte> utf8Bytes)
+    {
+        return XxHash3.HashToUInt64(utf8Bytes);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryGetEntry(ReadOnlySpan<byte> utf8Bytes, ulong hash, [NotNullWhen(true)] out CacheEntry? entry)
+    {
+        CacheEntry?[] fastTable = _fastTable;
+        entry = fastTable[(int)hash & (fastTable.Length - 1)];
+        if (entry is not null && entry.Hash == hash && entry.Matches(utf8Bytes))
+        {
+            return true;
+        }
+
+        return TryGetEntrySlow(utf8Bytes, hash, out entry);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryGetEntrySlow(ReadOnlySpan<byte> utf8Bytes, ulong hash, [NotNullWhen(true)] out CacheEntry? entry)
+    {
+        if (_cache.TryGetValue(hash, out entry) && entry.Matches(utf8Bytes))
+        {
+            SetFastSlot(hash, entry);
+            return true;
+        }
+
+        entry = null;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SetFastSlot(ulong hash, CacheEntry entry)
+    {
+        CacheEntry?[] fastTable = _fastTable;
+        Volatile.Write(ref fastTable[(int)hash & (fastTable.Length - 1)], entry);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private string Decode(ReadOnlySpan<byte> utf8Bytes)
     {
         string value = Encoding.UTF8.GetString(utf8Bytes);
         return _canonicalize is null ? value : _canonicalize(value);
     }
 
-    private sealed class CacheEntry(byte[] utf8Bytes, string value)
+    private sealed class CacheEntry(ulong hash, byte[] utf8Bytes, string value)
     {
         private readonly byte[] _utf8Bytes = utf8Bytes;
+        internal ulong Hash
+        {
+            get;
+        } = hash;
         internal string Value
         {
             get;

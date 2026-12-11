@@ -15,6 +15,10 @@ internal sealed class RecordHeaderRoutingPlan
     internal const string MaterializedHeadersSentinel = "\0dekaf-materialized-record-headers";
 
     private readonly Dictionary<string, int> _slots;
+    // Plans with one or two routed names (the common case) compare names inline: an
+    // ordinal equality check is cheaper than hashing the key for a dictionary probe.
+    private readonly string? _slot0Name;
+    private readonly string? _slot1Name;
 
     private RecordHeaderRoutingPlan(
         List<string> names,
@@ -28,6 +32,21 @@ internal sealed class RecordHeaderRoutingPlan
             if (!string.Equals(name, MaterializedHeadersSentinel, StringComparison.Ordinal))
             {
                 _slots.Add(name, _slots.Count);
+            }
+        }
+
+        if (_slots.Count <= 2)
+        {
+            foreach (KeyValuePair<string, int> slot in _slots)
+            {
+                if (slot.Value == 0)
+                {
+                    _slot0Name = slot.Key;
+                }
+                else
+                {
+                    _slot1Name = slot.Key;
+                }
             }
         }
 
@@ -48,8 +67,27 @@ internal sealed class RecordHeaderRoutingPlan
     internal bool NeedsMaterializedHeaders =>
         KeyRequiresMaterializedHeaders || ValueRequiresMaterializedHeaders;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryGetSlot(string headerName, out int slot)
     {
+        if (_slot0Name is not null)
+        {
+            if (string.Equals(headerName, _slot0Name, StringComparison.Ordinal))
+            {
+                slot = 0;
+                return true;
+            }
+
+            if (_slot1Name is not null && string.Equals(headerName, _slot1Name, StringComparison.Ordinal))
+            {
+                slot = 1;
+                return true;
+            }
+
+            slot = 0;
+            return false;
+        }
+
         return _slots.TryGetValue(headerName, out slot);
     }
 
