@@ -117,6 +117,82 @@ public class RecordAccumulatorReadyTests
     }
 
     [Test]
+    [Arguments(CompressionType.None)]
+    [Arguments(CompressionType.Gzip)]
+    public async Task Seal_ChecksumsUncompressedRecordsOnlyWhenTheyAreSentUncompressed(CompressionType compressionType)
+    {
+        ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 0, compressionType: compressionType);
+        var codec = new ContextRecordingCompressionCodec(compressionType);
+        var compressionCodecs = new CompressionCodecRegistry();
+        if (compressionType != CompressionType.None)
+        {
+            compressionCodecs.Register(codec);
+        }
+
+        var accumulator = new RecordAccumulator(options, compressionCodecs);
+        MetadataManager metadataManager = CreateMetadataManager("test-topic", 1, nodeId: 1);
+        ReadyBatch? batch = null;
+
+        try
+        {
+            // Background pre-serialization must not run in the appending caller's execution context.
+            s_callerContext.Value = "caller";
+            bool appended = await accumulator.AppendAsync(
+                "test-topic",
+                partition: 0,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                PooledMemory.Null,
+                PooledMemory.Null,
+                headers: null,
+                headerCount: 0,
+                completionSource: null,
+                callback: null,
+                CancellationToken.None,
+                partitionCount: 1);
+            s_callerContext.Value = null;
+            await Assert.That(appended).IsTrue();
+
+            var readyNodes = new HashSet<int>();
+            await TestWait.UntilAsync(
+                () =>
+                {
+                    readyNodes.Clear();
+                    accumulator.Ready(metadataManager, readyNodes);
+                    return readyNodes.Contains(1);
+                },
+                TimeSpan.FromSeconds(5));
+
+            var drainResult = new Dictionary<int, List<ReadyBatch>>();
+            var batchListPool = new Stack<List<ReadyBatch>>();
+            accumulator.Drain(metadataManager, readyNodes, int.MaxValue, drainResult, batchListPool);
+            batch = drainResult[1][0];
+
+            await Assert.That(batch.RecordBatch.HasPreEncodedRecordsCrc)
+                .IsEqualTo(compressionType == CompressionType.None);
+            if (compressionType != CompressionType.None)
+            {
+                await Assert.That(codec.CompressCount).IsEqualTo(1);
+                await Assert.That(codec.ObservedCallerContext).IsFalse();
+            }
+
+            var wire = new ArrayBufferWriter<byte>();
+            batch.RecordBatch.Write(wire, compressionType, compressionCodecs);
+            var reader = new KafkaProtocolReader(wire.WrittenMemory);
+            using var decoded = RecordBatch.Read(ref reader, compressionCodecs, wire.WrittenCount, checkCrcs: true);
+            await Assert.That(decoded.Records.Count).IsEqualTo(1);
+        }
+        finally
+        {
+            s_callerContext.Value = null;
+            CompleteAndReturnIfDrained(accumulator, batch);
+            await accumulator.DisposeAsync();
+            await metadataManager.DisposeAsync();
+        }
+    }
+
+    private static readonly AsyncLocal<string?> s_callerContext = new();
+
+    [Test]
     public async Task Ready_SealedCompressedBatch_DoesNotCompressOnSenderCoordinator()
     {
         ProducerOptions options = CreateTestOptions(batchSize: 100_000, lingerMs: 0, compressionType: CompressionType.Gzip);
@@ -2483,6 +2559,43 @@ public class RecordAccumulatorReadyTests
 
         public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
         {
+            Interlocked.Increment(ref _compressCount);
+            foreach (ReadOnlyMemory<byte> segment in source)
+            {
+                destination.Write(segment.Span);
+            }
+        }
+
+        public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+        {
+            foreach (ReadOnlyMemory<byte> segment in source)
+            {
+                destination.Write(segment.Span);
+            }
+        }
+    }
+
+    private sealed class ContextRecordingCompressionCodec(CompressionType type) : ICompressionCodec
+    {
+        private int _compressCount;
+        private int _observedCallerContext;
+
+        public CompressionType Type
+        {
+            get;
+        } = type;
+
+        public int CompressCount => Volatile.Read(ref _compressCount);
+
+        public bool ObservedCallerContext => Volatile.Read(ref _observedCallerContext) != 0;
+
+        public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+        {
+            if (s_callerContext.Value is not null)
+            {
+                Volatile.Write(ref _observedCallerContext, 1);
+            }
+
             Interlocked.Increment(ref _compressCount);
             foreach (ReadOnlyMemory<byte> segment in source)
             {

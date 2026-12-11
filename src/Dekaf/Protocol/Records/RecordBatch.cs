@@ -1131,10 +1131,15 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     private ReadOnlySequence<byte> _segmentedPreEncodedRecords;
     private bool _hasSegmentedPreEncodedRecords;
     private bool _hasPreEncodedRecords;
-    // Valid only while _preEncodedRecords remains retained for this batch and unmodified through Write().
+    // Valid only while _preEncodedRecords remains retained for this batch and unmodified through Write(),
+    // and only when _hasPreEncodedRecordsCrc is set. A batch that will be compressed skips it: the wire
+    // carries the CRC of the compressed bytes, so an uncompressed write computes it on demand.
     private uint _preEncodedRecordsCrc;
+    private bool _hasPreEncodedRecordsCrc;
 
     internal bool HasPreEncodedRecords => _hasPreEncodedRecords;
+
+    internal bool HasPreEncodedRecordsCrc => _hasPreEncodedRecordsCrc;
 
     internal int PreEncodedRecordsLength => _hasPreEncodedRecords ? GetPreEncodedRecordsLength() : 0;
 
@@ -1206,20 +1211,31 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         }
     }
 
-    internal void SetPreEncodedRecords(ReadOnlyMemory<byte> records)
+    /// <summary>
+    /// Sets the encoded records of a producer batch.
+    /// </summary>
+    /// <param name="records">The encoded records.</param>
+    /// <param name="computeCrc">
+    /// False when <see cref="PreCompress"/> will compress the records: the wire CRC then covers the
+    /// compressed bytes, so a CRC of these bytes would never be read. A write that still needs it
+    /// computes it on demand.
+    /// </param>
+    internal void SetPreEncodedRecords(ReadOnlyMemory<byte> records, bool computeCrc = true)
     {
         _preEncodedRecords = records;
         _segmentedPreEncodedRecords = default;
         _hasPreEncodedRecords = true;
         _hasSegmentedPreEncodedRecords = false;
-        _preEncodedRecordsCrc = Crc32C.Compute(records.Span);
+        _preEncodedRecordsCrc = computeCrc ? Crc32C.Compute(records.Span) : 0;
+        _hasPreEncodedRecordsCrc = computeCrc;
     }
 
-    internal void SetPreEncodedRecords(ReadOnlySequence<byte> records)
+    /// <inheritdoc cref="SetPreEncodedRecords(ReadOnlyMemory{byte}, bool)"/>
+    internal void SetPreEncodedRecords(ReadOnlySequence<byte> records, bool computeCrc = true)
     {
         if (records.IsSingleSegment)
         {
-            SetPreEncodedRecords(records.First);
+            SetPreEncodedRecords(records.First, computeCrc);
             return;
         }
 
@@ -1227,7 +1243,26 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         _segmentedPreEncodedRecords = records;
         _hasPreEncodedRecords = true;
         _hasSegmentedPreEncodedRecords = true;
-        _preEncodedRecordsCrc = Crc32C.Compute(records);
+        _preEncodedRecordsCrc = computeCrc ? Crc32C.Compute(records) : 0;
+        _hasPreEncodedRecordsCrc = computeCrc;
+    }
+
+    /// <summary>
+    /// The CRC32C of the encoded records. Computed here, without storing it, when
+    /// <see cref="SetPreEncodedRecords(ReadOnlyMemory{byte}, bool)"/> skipped it, so
+    /// <see cref="Write"/> stays free of batch mutation. Only a compressed batch whose compression
+    /// never ran takes that path.
+    /// </summary>
+    private uint GetPreEncodedRecordsCrc()
+    {
+        if (_hasPreEncodedRecordsCrc)
+        {
+            return _preEncodedRecordsCrc;
+        }
+
+        return _hasSegmentedPreEncodedRecords
+            ? Crc32C.Compute(_segmentedPreEncodedRecords)
+            : Crc32C.Compute(_preEncodedRecords.Span);
     }
 
     /// <summary>
@@ -1469,6 +1504,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             item._hasPreEncodedRecords = false;
             item._hasSegmentedPreEncodedRecords = false;
             item._preEncodedRecordsCrc = 0;
+            item._hasPreEncodedRecordsCrc = false;
             item._consumerPoolOwner = null;
             item._consumerPoolOwnerGeneration = 0;
             // Disposal releases the charge; a batch returned without it must not keep the budget held.
@@ -1561,6 +1597,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         batch._hasPreEncodedRecords = _hasPreEncodedRecords;
         batch._hasSegmentedPreEncodedRecords = _hasSegmentedPreEncodedRecords;
         batch._preEncodedRecordsCrc = _preEncodedRecordsCrc;
+        batch._hasPreEncodedRecordsCrc = _hasPreEncodedRecordsCrc;
 
         // Transfer pre-compressed data — records content is unchanged,
         // only header fields differ (CRC is recomputed in Write()).
@@ -1631,13 +1668,13 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 compressedRecords = default;
                 segmentedRecords = _segmentedPreEncodedRecords;
                 recordsAreSegmented = true;
-                compressedRecordsCrc = _preEncodedRecordsCrc;
+                compressedRecordsCrc = GetPreEncodedRecordsCrc();
                 effectiveCompression = CompressionType.None;
             }
             else if (_hasPreEncodedRecords)
             {
                 compressedRecords = _preEncodedRecords.Span;
-                compressedRecordsCrc = _preEncodedRecordsCrc;
+                compressedRecordsCrc = GetPreEncodedRecordsCrc();
                 effectiveCompression = CompressionType.None;
             }
             else
@@ -1765,7 +1802,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         else if (compression == CompressionType.None && _hasPreEncodedRecords)
         {
             encodedRecords = GetPreEncodedRecordsSequence();
-            encodedRecordsCrc = _preEncodedRecordsCrc;
+            encodedRecordsCrc = GetPreEncodedRecordsCrc();
             effectiveCompression = CompressionType.None;
         }
         else
