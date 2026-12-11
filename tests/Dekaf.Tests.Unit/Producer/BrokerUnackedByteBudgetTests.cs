@@ -607,24 +607,383 @@ public sealed class BrokerUnackedByteBudgetTests
     }
 
     [Test]
-    public async Task MultiConnection_BlockedDemandWithSpareDelay_ProbesUpInsteadOfDown()
+    [Arguments(1)]
+    [Arguments(3)]
+    public async Task BlockedDemandWithSpareDelay_ProbesUpInsteadOfDown(int connectionCount)
     {
-        BrokerWindowController multi = CreateController(
+        BrokerWindowController controller = CreateController(
             latencyGovernorEnabled: true,
-            connectionCount: 3);
-        BrokerWindowController single = CreateController(latencyGovernorEnabled: true);
-        long multiNow = s_t0;
-        long singleNow = s_t0;
-        long multiBlocks = 0L;
-        long singleBlocks = 0L;
+            connectionCount: connectionCount);
+        long now = s_t0;
+        long admissionBlocks = 0L;
 
-        // Callers block every epoch while delay sits far below target: shrinking a
-        // multi-connection window cannot buy latency, so the first probe grows it instead.
-        StartNextProbe(multi, BrokerWindowPhase.ProbeUp, ref multiNow, ref multiBlocks);
-        StartNextProbe(single, BrokerWindowPhase.ProbeDown, ref singleNow, ref singleBlocks);
+        // Callers block every epoch while delay sits far below target: shrinking the window
+        // cannot buy latency at any routing width, so the first probe grows it instead
+        // (#5065: one-connection brokers walked 16 -> 9 MiB under blocked demand).
+        StartNextProbe(controller, BrokerWindowPhase.ProbeUp, ref now, ref admissionBlocks);
 
-        await Assert.That(multi.WindowBytes).IsGreaterThan(1_600);
-        await Assert.That(single.WindowBytes).IsLessThan(1_600);
+        await Assert.That(controller.WindowBytes).IsGreaterThan(1_600);
+    }
+
+    [Test]
+    [Arguments(1, 700)]
+    [Arguments(3, 2_100)]
+    public async Task WireCeiling_BoundsGovernedWindowByInFlightRequests(
+        int connectionCount,
+        long expectedCap)
+    {
+        // MaxInFlight = 5 per connection: the governed window holds the in-flight requests plus
+        // one sealing and one filling request per connection, never a ready-queue overhang
+        // behind the in-flight limit (#5065: 16-18 quanta in front of a five-request wire).
+        BrokerWindowController controller = CreateController(
+            latencyGovernorEnabled: true,
+            connectionCount: connectionCount,
+            maxInFlightRequestsPerConnection: 5);
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+
+        long maximumWindow = 0;
+        for (int i = 0; i < 600; i++)
+        {
+            _ = DriveControllerEpoch(
+                controller,
+                ref now,
+                ref admissionBlocks,
+                logicalBytes: 100 + i);
+            maximumWindow = Math.Max(maximumWindow, controller.WindowBytes);
+        }
+
+        await Assert.That(controller.CapBytes).IsEqualTo(expectedCap);
+        await Assert.That(maximumWindow).IsEqualTo(expectedCap);
+        await Assert.That(controller.WindowBytes).IsEqualTo(expectedCap);
+    }
+
+    [Test]
+    public async Task WireCeiling_TracksConnectionScalingAndRequestSize()
+    {
+        BrokerWindowController controller = CreateController(
+            latencyGovernorEnabled: true,
+            maxInFlightRequestsPerConnection: 5,
+            wireRequestBytes: 200);
+
+        // Requests coalesce batches up to the request size, so the ceiling counts requests of
+        // that size rather than batch quanta.
+        await Assert.That(controller.CapBytes).IsEqualTo(1_400);
+
+        _ = controller.SetCap(10_000, connectionCount: 3);
+        await Assert.That(controller.CapBytes).IsEqualTo(4_200);
+
+        _ = controller.SetCap(10_000, connectionCount: 1);
+        await Assert.That(controller.CapBytes).IsEqualTo(1_400);
+    }
+
+    [Test]
+    public async Task WireCeiling_LeavesUngovernedCapUnchanged()
+    {
+        BrokerWindowController controller = CreateController(maxInFlightRequestsPerConnection: 5);
+
+        await Assert.That(controller.CapBytes).IsEqualTo(10_000);
+        await Assert.That(controller.WindowBytes).IsEqualTo(1_600);
+    }
+
+    [Test]
+    public async Task WireCeiling_BudgetPassesInFlightLimitToController()
+    {
+        var budget = new BrokerUnackedByteBudget(
+            targetSeconds: 0.010,
+            floorBytes: 1,
+            initialCapBytes: 10_000,
+            initialRequestBytes: 100,
+            coldStartBudgetBytes: 100,
+            maxInFlightRequestsPerConnection: 5,
+            wireRequestBytes: 100);
+
+        await Assert.That(budget.WindowCapBytes).IsEqualTo(700);
+
+        budget.SetCap(10_000, coldStartBudgetBytes: 300, s_t0, connectionCount: 3);
+        await Assert.That(budget.WindowCapBytes).IsEqualTo(2_100);
+    }
+
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task OnTargetDownProbe_UnderBlockedDemandRejectsGoodputLoss(
+        bool recordAdmissionBlock,
+        bool expectSuccess)
+    {
+        // Ungoverned, so the spare-delay withholding cannot skip the down-probe itself.
+        BrokerWindowController controller = CreateController();
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+
+        long baselineWindow = controller.WindowBytes;
+        StartNextProbe(
+            controller,
+            BrokerWindowPhase.ProbeDown,
+            ref now,
+            ref admissionBlocks,
+            recordAdmissionBlock: recordAdmissionBlock);
+
+        // A 0.5% goodput loss passes the 0.99 down-probe guard, but while callers are blocked
+        // and delay meets the target that loss buys nothing: repeated noise-level passes
+        // ratcheted one-connection windows down across a steady run (#5065).
+        BrokerWindowDecision decision = CompleteActiveProbe(
+            controller,
+            baselineWindow,
+            ref now,
+            ref admissionBlocks,
+            candidateLogicalBytes: 995,
+            baselineLogicalBytes: 1_000,
+            recordAdmissionBlock: recordAdmissionBlock);
+
+        await Assert.That(decision.ProbeOutcome).IsEqualTo(
+            expectSuccess ? BrokerBudgetProbeOutcome.Succeeded : BrokerBudgetProbeOutcome.Failed);
+    }
+
+    [Test]
+    public async Task BlockedDemandOnTarget_DoesNotRatchetSingleConnectionWindowDown()
+    {
+        BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+        CompleteSlowStart(controller, ref now, ref admissionBlocks);
+
+        // Five minutes of blocked demand with delay on target (6 ms against 10 ms) and
+        // goodput that dips 0.5% whenever the window shrinks: noise-level shrinks must not
+        // walk the window down (#5065: 16 -> 9 MiB, -1.07 to -1.28 %/min).
+        long minimumWindow = long.MaxValue;
+        for (int i = 0; i < 600; i++)
+        {
+            _ = DriveControllerEpoch(
+                controller,
+                ref now,
+                ref admissionBlocks,
+                logicalBytes: controller.WindowBytes < 1_600 ? 995 : 1_000,
+                sealToSendSeconds: 0.006);
+            if (controller.Phase == BrokerWindowPhase.Steady)
+            {
+                minimumWindow = Math.Min(minimumWindow, controller.WindowBytes);
+            }
+        }
+
+        // Treatments may dip below 1,600 while they run, but no shrink is ever kept.
+        await Assert.That(minimumWindow).IsGreaterThanOrEqualTo(1_600);
+        await Assert.That(controller.CapacityProbeFailureCount).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task StarvedWindow_RecoversToOnTargetFloorOnceDelayMeetsTarget()
+    {
+        BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+        DescendToLatencyFloor(controller, ref now, ref admissionBlocks);
+
+        // The startup spike passes: delay is back on target while callers keep blocking.
+        // The two-quantum window returns to the eight-quantum on-target floor within a few
+        // seconds instead of climbing one sparse up-probe at a time (#5065: brokers stuck at
+        // 3-5 MiB beside 16 MiB peers with hundreds of thousands of admission blocks).
+        int epochs = 0;
+        while (epochs < 40 && controller.WindowBytes < 800)
+        {
+            epochs++;
+            _ = DriveControllerEpoch(controller, ref now, ref admissionBlocks);
+        }
+
+        await Assert.That(controller.WindowBytes).IsEqualTo(800);
+        await Assert.That(epochs).IsLessThanOrEqualTo(30);
+    }
+
+    [Test]
+    public async Task StarvedWindow_QuietEpochsBreakTheRecoveryStreak()
+    {
+        BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+        DescendToLatencyFloor(controller, ref now, ref admissionBlocks);
+
+        // Delay is on target, but every fourth epoch is quiet: no caller blocks and nothing is
+        // acknowledged or outstanding. Recovery needs four consecutive blocked on-target epochs, so three
+        // blocked epochs on each side of a quiet one must never restore the on-target floor.
+        long maximumWindow = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            bool quiet = i % 4 == 3;
+            _ = DriveControllerEpoch(
+                controller,
+                ref now,
+                ref admissionBlocks,
+                logicalBytes: quiet ? 0 : 100,
+                recordAdmissionBlock: !quiet,
+                observedOutstandingBytes: quiet ? 0 : null);
+            maximumWindow = Math.Max(maximumWindow, controller.WindowBytes);
+        }
+
+        await Assert.That(maximumWindow).IsLessThan(800);
+    }
+
+    [Test]
+    public async Task WireCeiling_BetweenQuantaStillLeavesSlowStartAndGovernsDelay()
+    {
+        // Requests of 1.1 quanta with five in flight put the wire ceiling at 770 bytes, between
+        // quanta. Windows take whole quanta, so the cap is 700: an unreachable 770 kept slow
+        // start waiting for its optimistic window forever, so the governor never descended on
+        // a missed target and never recovered a starved window.
+        BrokerWindowController controller = CreateController(
+            latencyGovernorEnabled: true,
+            maxInFlightRequestsPerConnection: 5,
+            wireRequestBytes: 110);
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+
+        await Assert.That(controller.CapBytes).IsEqualTo(700);
+
+        DescendToLatencyFloor(controller, ref now, ref admissionBlocks);
+        int epochs = 0;
+        while (epochs < 40 && controller.WindowBytes < 700)
+        {
+            epochs++;
+            _ = DriveControllerEpoch(controller, ref now, ref admissionBlocks);
+        }
+
+        await Assert.That(controller.WindowBytes).IsEqualTo(700);
+        await Assert.That(epochs).IsLessThanOrEqualTo(30);
+    }
+
+    [Test]
+    public async Task StarvedWindow_StaysBelowFloorWithoutBlockedDemand()
+    {
+        BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+        DescendToLatencyFloor(controller, ref now, ref admissionBlocks);
+
+        // Delay meets the target but no caller blocks: the small window clips no demand.
+        for (int i = 0; i < 20; i++)
+        {
+            _ = DriveControllerEpoch(
+                controller,
+                ref now,
+                ref admissionBlocks,
+                recordAdmissionBlock: false);
+        }
+
+        await Assert.That(controller.WindowBytes).IsEqualTo(200);
+    }
+
+    [Test]
+    public async Task UpProbe_RejectsGrowthThatInflatesDelayTailUnderOnTargetMean()
+    {
+        BrokerWindowController controller = CreateController();
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+
+        FailNextDownProbe(controller, ref now, ref admissionBlocks);
+        long baselineWindow = controller.WindowBytes;
+        StartNextProbe(
+            controller,
+            BrokerWindowPhase.ProbeUp,
+            ref now,
+            ref admissionBlocks);
+
+        // The larger window lifts goodput 10% with a byte-weighted mean delay well under the
+        // 10 ms target, but one request per epoch now waits 30 ms. The mean alone hid
+        // 20-35 ms tails beneath a 5-9 ms mean (#5065); growth must not buy goodput that way.
+        BrokerWindowDecision decision = default;
+        for (int i = 0; i < 100 && controller.Phase != BrokerWindowPhase.Steady; i++)
+        {
+            bool candidateActive = controller.WindowBytes != baselineWindow;
+            now += Seconds(0.510);
+            admissionBlocks++;
+            controller.RecordAcknowledgement(
+                candidateActive ? 1_100 : 1_000,
+                rttTicks: Seconds(0.001),
+                sealToSendTicks: 0,
+                appLimited: false,
+                controller.Generation,
+                now);
+            if (candidateActive)
+            {
+                controller.RecordAcknowledgement(
+                    10,
+                    rttTicks: Seconds(0.001),
+                    sealToSendTicks: Seconds(0.030),
+                    appLimited: false,
+                    controller.Generation,
+                    now);
+            }
+
+            decision = controller.CompleteInterval(
+                admissionBlocks,
+                controller.WindowBytes,
+                now,
+                admissionWaitTicks: 0);
+        }
+
+        await Assert.That(decision.ProbeOutcome).IsEqualTo(BrokerBudgetProbeOutcome.Failed);
+        await Assert.That(controller.WindowBytes).IsEqualTo(baselineWindow);
+    }
+
+    [Test]
+    public async Task UpProbe_IgnoresDelayTailOfEarlierGenerationAcknowledgements()
+    {
+        BrokerWindowController controller = CreateController();
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+
+        FailNextDownProbe(controller, ref now, ref admissionBlocks);
+        long baselineWindow = controller.WindowBytes;
+        StartNextProbe(
+            controller,
+            BrokerWindowPhase.ProbeUp,
+            ref now,
+            ref admissionBlocks);
+
+        // The candidate window lifts goodput 10% at a 1 ms delay. The 30 ms acknowledgement
+        // each epoch belongs to a request admitted under an earlier window: it must not veto
+        // the window on trial, just as it is excluded from the generation-qualified mean.
+        BrokerWindowDecision decision = default;
+        for (int i = 0; i < 100 && controller.Phase != BrokerWindowPhase.Steady; i++)
+        {
+            bool candidateActive = controller.WindowBytes != baselineWindow;
+            now += Seconds(0.510);
+            admissionBlocks++;
+            controller.RecordAcknowledgement(
+                candidateActive ? 1_100 : 1_000,
+                rttTicks: Seconds(0.001),
+                sealToSendTicks: 0,
+                appLimited: false,
+                controller.Generation,
+                now);
+            if (candidateActive)
+            {
+                controller.RecordAcknowledgement(
+                    10,
+                    rttTicks: Seconds(0.001),
+                    sealToSendTicks: Seconds(0.030),
+                    appLimited: false,
+                    controller.Generation - 1,
+                    now);
+            }
+
+            decision = controller.CompleteInterval(
+                admissionBlocks,
+                controller.WindowBytes,
+                now,
+                admissionWaitTicks: 0);
+        }
+
+        await Assert.That(decision.ProbeOutcome).IsEqualTo(BrokerBudgetProbeOutcome.Succeeded);
+        await Assert.That(controller.WindowBytes).IsGreaterThan(baselineWindow);
     }
 
     [Test]
@@ -1460,7 +1819,9 @@ public sealed class BrokerUnackedByteBudgetTests
 
     private static BrokerWindowController CreateController(
         bool latencyGovernorEnabled = false,
-        int connectionCount = 1)
+        int connectionCount = 1,
+        int maxInFlightRequestsPerConnection = 0,
+        long wireRequestBytes = 0)
     {
         return new(
             targetSeconds: 0.010,
@@ -1468,7 +1829,32 @@ public sealed class BrokerUnackedByteBudgetTests
             capBytes: 10_000,
             initialRequestBytes: 100,
             latencyGovernorEnabled: latencyGovernorEnabled,
-            connectionCount: connectionCount);
+            connectionCount: connectionCount,
+            maxInFlightRequestsPerConnection: maxInFlightRequestsPerConnection,
+            wireRequestBytes: wireRequestBytes);
+    }
+
+    private static void DescendToLatencyFloor(
+        BrokerWindowController controller,
+        ref long now,
+        ref long admissionBlocks)
+    {
+        // Delay proportional to the window keeps the target missed until the two-quantum
+        // descent floor, as in DelayOverTarget_DescendsBelowLegacyFloorThenWithholdsGrowth.
+        for (int i = 0; i < 2_000
+            && (controller.WindowBytes > 200 || controller.Phase != BrokerWindowPhase.Steady); i++)
+        {
+            _ = DriveControllerEpoch(
+                controller,
+                ref now,
+                ref admissionBlocks,
+                sealToSendSeconds: 0.00006 * controller.WindowBytes);
+        }
+
+        if (controller.WindowBytes != 200 || controller.Phase != BrokerWindowPhase.Steady)
+        {
+            throw new InvalidOperationException("Controller did not settle at the descent floor.");
+        }
     }
 
     private static void CompleteSlowStart(
@@ -1560,7 +1946,8 @@ public sealed class BrokerUnackedByteBudgetTests
         BrokerWindowPhase expectedPhase,
         ref long now,
         ref long admissionBlocks,
-        double sealToSendSeconds = 0)
+        double sealToSendSeconds = 0,
+        bool recordAdmissionBlock = true)
     {
         // Consecutive probe failures back the schedule off exponentially (up to 8x the
         // 60-epoch interval), so allow the longest backed-off wait before giving up.
@@ -1570,7 +1957,8 @@ public sealed class BrokerUnackedByteBudgetTests
                 controller,
                 ref now,
                 ref admissionBlocks,
-                sealToSendSeconds: sealToSendSeconds);
+                sealToSendSeconds: sealToSendSeconds,
+                recordAdmissionBlock: recordAdmissionBlock);
         }
 
         if (controller.Phase != expectedPhase)
@@ -1641,18 +2029,22 @@ public sealed class BrokerUnackedByteBudgetTests
         ref long now,
         ref long admissionBlocks)
     {
+        // Without blocked callers, so governed controllers do not withhold the speculative
+        // down-probe for spare delay.
         long baselineWindow = controller.WindowBytes;
         StartNextProbe(
             controller,
             BrokerWindowPhase.ProbeDown,
             ref now,
-            ref admissionBlocks);
+            ref admissionBlocks,
+            recordAdmissionBlock: false);
         _ = CompleteActiveProbe(
             controller,
             baselineWindow,
             ref now,
             ref admissionBlocks,
-            candidateLogicalBytes: 50);
+            candidateLogicalBytes: 50,
+            recordAdmissionBlock: false);
     }
 
     private static BrokerWindowDecision DriveControllerEpoch(

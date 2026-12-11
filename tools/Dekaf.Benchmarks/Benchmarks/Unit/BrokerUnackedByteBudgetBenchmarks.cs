@@ -15,13 +15,32 @@ public class BrokerUnackedByteBudgetBenchmarks
     private BrokerUnackedByteBudget _budget = null!;
     private long _timestamp;
 
+    /// <summary>
+    /// Governed budgets run the latency governor (slow start, descent bias, starved-window
+    /// recovery, delay-tail tracking) the production producer arms, built only from
+    /// constructor parameters both gate revisions share.
+    /// </summary>
+    [Params(false, true)]
+    public bool Governed
+    {
+        get; set;
+    }
+
     [GlobalSetup]
     public void Setup()
     {
-        _budget = new BrokerUnackedByteBudget(
-            targetSeconds: 0.010,
-            floorBytes: 1,
-            initialCapBytes: 32 * 1024 * 1024);
+        const int BatchBytes = 1024 * 1024;
+        _budget = Governed
+            ? new BrokerUnackedByteBudget(
+                targetSeconds: 0.010,
+                floorBytes: 1,
+                initialCapBytes: 32L * BatchBytes,
+                initialRequestBytes: BatchBytes,
+                coldStartBudgetBytes: BatchBytes)
+            : new BrokerUnackedByteBudget(
+                targetSeconds: 0.010,
+                floorBytes: 1,
+                initialCapBytes: 32L * BatchBytes);
         _timestamp = Stopwatch.GetTimestamp();
     }
 
