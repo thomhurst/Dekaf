@@ -96,6 +96,71 @@ public class MpscFetchBufferTests
         item3.Dispose();
     }
 
+    [Test]
+    public async Task TryDrain_ReadsInOrderUpToTheBound()
+    {
+        var buffer = new MpscFetchBuffer(8);
+        PendingFetchData[] items = [CreateDummy("topic", 0), CreateDummy("topic", 1), CreateDummy("topic", 2)];
+        foreach (PendingFetchData item in items)
+        {
+            await Assert.That(buffer.TryWrite(item)).IsTrue();
+        }
+
+        var sink = new ListSink([]);
+        int firstDrain = buffer.TryDrain(2, ref sink);
+        int secondDrain = buffer.TryDrain(8, ref sink);
+        int emptyDrain = buffer.TryDrain(8, ref sink);
+
+        await Assert.That(firstDrain).IsEqualTo(2);
+        await Assert.That(secondDrain).IsEqualTo(1);
+        await Assert.That(emptyDrain).IsEqualTo(0);
+        await Assert.That(sink.Items.SequenceEqual(items)).IsTrue();
+        await Assert.That(buffer.Count).IsEqualTo(0);
+
+        // Freed slots are reusable after the batched tail update.
+        await Assert.That(buffer.TryWrite(items[0])).IsTrue();
+        await Assert.That(buffer.TryRead(out PendingFetchData? reread)).IsTrue();
+        await Assert.That(reread).IsSameReferenceAs(items[0]);
+        foreach (PendingFetchData item in items)
+        {
+            item.Dispose();
+        }
+    }
+
+    [Test]
+    public async Task TryDrain_ReleasesOneSlotPerWaitingProducer()
+    {
+        var buffer = new MpscFetchBuffer(2);
+        PendingFetchData first = CreateDummy("topic", 0);
+        PendingFetchData second = CreateDummy("topic", 1);
+        await Assert.That(buffer.TryWrite(first)).IsTrue();
+        await Assert.That(buffer.TryWrite(second)).IsTrue();
+
+        // Driven by the semaphore permits the drain releases, not by a deadline.
+        Task waiter1 = buffer.WaitToWriteAsync(CancellationToken.None).AsTask();
+        Task waiter2 = buffer.WaitToWriteAsync(CancellationToken.None).AsTask();
+        await TestWait.UntilAsync(() => buffer.ProducerWaiterCount == 2, TimeSpan.FromSeconds(10));
+
+        var sink = new ListSink([]);
+        await Assert.That(buffer.TryDrain(2, ref sink)).IsEqualTo(2);
+
+        // One drain freed two slots, so both producers wake.
+        await Task.WhenAll(waiter1, waiter2);
+        await Assert.That(GetSpaceAvailableSignalCount(buffer)).IsEqualTo(0);
+        first.Dispose();
+        second.Dispose();
+    }
+
+    private struct ListSink(List<PendingFetchData> items) : IFetchBufferDrainSink
+    {
+        public readonly List<PendingFetchData> Items = items;
+
+        public readonly void Add(PendingFetchData item)
+        {
+            Items.Add(item);
+        }
+    }
+
     #endregion
 
     #region WaitToWrite
@@ -194,6 +259,24 @@ public class MpscFetchBufferTests
         await Assert.That(result).IsTrue();
 
         // Cleanup
+        buffer.TryRead(out _);
+        item.Dispose();
+    }
+
+    [Test]
+    public async Task TryWrite_WithOnlyAnAsyncReader_LeavesTheSynchronousEventUnset()
+    {
+        var buffer = new MpscFetchBuffer(4);
+        ValueTask<bool> wait = buffer.WaitToReadAsync(Timeout.Infinite, CancellationToken.None);
+        PendingFetchData item = CreateDummy();
+        await Assert.That(buffer.TryWrite(item)).IsTrue();
+
+        await Assert.That(await wait).IsTrue();
+        var dataAvailable = (ManualResetEventSlim)typeof(MpscFetchBuffer)
+            .GetField("_dataAvailable", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(buffer)!;
+        await Assert.That(dataAvailable.IsSet).IsFalse();
+
         buffer.TryRead(out _);
         item.Dispose();
     }

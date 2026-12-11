@@ -207,4 +207,61 @@ internal static class BufferedConsumerHarness
                .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)
            ?? throw new InvalidOperationException($"{fieldName} field not found.");
     }
+    /// <summary>
+    /// Binds the consumer's own prefetch drain (<c>DrainPrefetchBuffer</c>, which moves buffered
+    /// fetches into <c>_pendingFetches</c> and releases their prefetch accounting) and the queue it
+    /// fills. The drain's return type differs between revisions, so it is compiled through an
+    /// expression that discards the result; binding is setup-only and the delegates allocate nothing.
+    /// </summary>
+    public static PrefetchDrain BindPrefetchDrain<TKey, TValue>(KafkaConsumer<TKey, TValue> consumer)
+    {
+        Type consumerType = consumer.GetType();
+        MethodInfo drainMethod = consumerType.GetMethod("DrainPrefetchBuffer",
+            BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes)
+            ?? throw new InvalidOperationException("DrainPrefetchBuffer method not found.");
+        Action drain = System.Linq.Expressions.Expression.Lambda<Action>(
+            System.Linq.Expressions.Expression.Call(
+                System.Linq.Expressions.Expression.Constant(consumer), drainMethod)).Compile();
+        Func<PendingFetchData> dequeue = (consumerType.GetMethod("DequeuePendingFetch",
+                BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes)
+            ?? throw new InvalidOperationException("DequeuePendingFetch method not found."))
+            .CreateDelegate<Func<PendingFetchData>>(consumer);
+        var pending = (Queue<PendingFetchData>)GetPrivateField(consumer, "_pendingFetches")!;
+        var buffer = (MpscFetchBuffer)GetPrivateField(consumer, "_prefetchBuffer")!;
+        return new PrefetchDrain(drain, dequeue, pending, buffer);
+    }
+
+    /// <summary>Drains a consumer's prefetch buffer the way its consume loop does.</summary>
+    public sealed class PrefetchDrain(
+        Action drain,
+        Func<PendingFetchData> dequeue,
+        Queue<PendingFetchData> pending,
+        MpscFetchBuffer buffer)
+    {
+        /// <summary>Moves every buffered fetch into the pending queue.</summary>
+        public void DrainAll()
+        {
+            for (int guard = 0; buffer.HasDataAvailable(); guard++)
+            {
+                if (guard == 1024)
+                {
+                    throw new InvalidOperationException("The prefetch drain made no progress.");
+                }
+
+                drain();
+            }
+        }
+
+        public bool TryDequeue(out PendingFetchData fetch)
+        {
+            if (pending.Count == 0)
+            {
+                fetch = null!;
+                return false;
+            }
+
+            fetch = dequeue();
+            return true;
+        }
+    }
 }

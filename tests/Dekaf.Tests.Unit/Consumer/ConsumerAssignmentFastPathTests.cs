@@ -1425,8 +1425,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(retainedPrefetched)).IsTrue();
         SetPrefetchedBytes(
             consumer,
-            KafkaConsumer<string, string>.EstimatePendingFetchBytes(revokedPrefetched)
-            + KafkaConsumer<string, string>.EstimatePendingFetchBytes(retainedPrefetched));
+            StampPrefetchedBytes(revokedPrefetched)
+            + StampPrefetchedBytes(retainedPrefetched));
 
         GetCoordinator(consumer).RequestRejoin();
 
@@ -1912,7 +1912,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(stalePrefetchedFetch)).IsTrue();
         SetPrefetchedBytes(
             consumer,
-            KafkaConsumer<string, string>.EstimatePendingFetchBytes(stalePrefetchedFetch));
+            StampPrefetchedBytes(stalePrefetchedFetch));
 
         ConsumerCoordinator coordinator = GetCoordinator(consumer);
         ProcessCoordinatorAssignment(
@@ -1973,7 +1973,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(prefetchedFetch)).IsTrue();
         SetPrefetchedBytes(
             consumer,
-            KafkaConsumer<string, string>.EstimatePendingFetchBytes(prefetchedFetch));
+            StampPrefetchedBytes(prefetchedFetch));
 
         ConsumerCoordinator coordinator = GetCoordinator(consumer);
         ProcessCoordinatorAssignment(coordinator, CreateAssignmentWithNewPartitions([0], [0]));
@@ -4588,6 +4588,12 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             DisposeCount++;
         }
+    }
+
+    // The prefetch publisher records each fetch's estimate on it; releases subtract that value.
+    private static long StampPrefetchedBytes(PendingFetchData fetch)
+    {
+        return fetch.PrefetchedBytes = KafkaConsumer<string, string>.EstimatePendingFetchBytes(fetch);
     }
 
     private static void SetPrefetchedBytes(KafkaConsumer<string, string> consumer, long bytes)

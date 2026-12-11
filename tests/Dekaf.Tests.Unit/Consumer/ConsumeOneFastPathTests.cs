@@ -923,7 +923,7 @@ public sealed partial class ConsumeOneFastPathTests
         await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(queuedMinMessages: 2);
         SetPrefetchStarted(consumer);
         AssignTestPartition(consumer);
-        SetPrefetchedBytes(consumer, KafkaConsumer<string, string>.EstimatePendingFetchBytes(fetch));
+        SetPrefetchedBytes(consumer, StampPrefetchedBytes(fetch));
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(fetch)).IsTrue();
 
         ValueTask<ConsumeResult<string, string>?> resultTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
@@ -2089,6 +2089,12 @@ public sealed partial class ConsumeOneFastPathTests
             ?? throw new InvalidOperationException("_prefetchedBytes field not found.");
 
         return (long)field.GetValue(consumer)!;
+    }
+
+    // The prefetch publisher records each fetch's estimate on it; releases subtract that value.
+    private static long StampPrefetchedBytes(PendingFetchData fetch)
+    {
+        return fetch.PrefetchedBytes = KafkaConsumer<string, string>.EstimatePendingFetchBytes(fetch);
     }
 
     private static void SetPrefetchedBytes(KafkaConsumer<string, string> consumer, long bytes)

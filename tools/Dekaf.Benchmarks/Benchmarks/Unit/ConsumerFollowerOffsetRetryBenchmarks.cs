@@ -26,8 +26,7 @@ public class ConsumerFollowerOffsetRetryBenchmarks
     private Action<TopicPartition, long, bool> _setPosition = null!;
     private Func<int, List<TopicPartition>, int, CancellationToken, ValueTask<List<PendingFetchData>?>> _fetch = null!;
     private BufferedConsumerHarness.PrefetchResponseHandler _prefetch = null!;
-    private MpscFetchBuffer _buffer = null!;
-    private Action<PendingFetchData, bool> _trackBytes = null!;
+    private BufferedConsumerHarness.PrefetchDrain _drain = null!;
     private int _epoch;
     private long _expectedFollowerPosition;
 
@@ -85,10 +84,7 @@ public class ConsumerFollowerOffsetRetryBenchmarks
             _consumer, out _fetch, out _prefetch, out _setPosition);
         _positions = BufferedConsumerHarness.GetFetchPositions(_consumer);
         _epoch = (int)BufferedConsumerHarness.GetPrivateField(_consumer, "_fetchBufferEpoch")!;
-        _buffer = (MpscFetchBuffer)BufferedConsumerHarness.GetPrivateField(_consumer, "_prefetchBuffer")!;
-        _trackBytes = _consumer.GetType()
-            .GetMethod("TrackPrefetchedBytes", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .CreateDelegate<Action<PendingFetchData, bool>>(_consumer);
+        _drain = BufferedConsumerHarness.BindPrefetchDrain(_consumer);
         // Main resets follower errors to Latest; the fix preserves the requested offset.
         // Validate each declared contract rather than learning expectations from output.
         _expectedFollowerPosition = preservesFollowerPosition ? 42 : -1;
@@ -181,9 +177,9 @@ public class ConsumerFollowerOffsetRetryBenchmarks
         if (Prefetch)
         {
             _prefetch(1, _partitions, 0, 1, 0, _epoch, default).GetAwaiter().GetResult();
-            while (_buffer.TryRead(out PendingFetchData? prefetched))
+            _drain.DrainAll();
+            while (_drain.TryDequeue(out PendingFetchData prefetched))
             {
-                _trackBytes(prefetched, true);
                 endOffset = prefetched.FetchEndOffsetExclusive;
                 prefetched.Dispose();
             }

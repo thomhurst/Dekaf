@@ -1476,10 +1476,21 @@ internal sealed class PendingFetchData : IDisposable
     {
         // Dispose all batches to mark them as disposed.
         // Indexing avoids boxing/enumerator allocation from the IReadOnlyList<T> interface.
+        // The decompressed-memory charges of all batches go back to the fetch budget in one
+        // release (one atomic and at most one waiter wake) rather than one per compressed batch.
         IReadOnlyList<RecordBatch> batches = _batches;
-        for (int i = 0; i < batches.Count; i++)
+        var budgetRelease = default(DecompressedBudgetRelease);
+        try
         {
-            batches[i].DisposeAndReturnConsumerBatch(this, HeaderGeneration);
+            int headerGeneration = HeaderGeneration;
+            for (int i = 0; i < batches.Count; i++)
+            {
+                batches[i].DisposeAndReturnConsumerBatch(this, headerGeneration, ref budgetRelease);
+            }
+        }
+        finally
+        {
+            budgetRelease.Flush();
         }
 
         Record[]? parsedRecordSlab = _parsedRecordSlab;
@@ -1566,6 +1577,7 @@ internal sealed class PendingFetchData : IDisposable
         _emittedBytesConsumed = 0;
         _skipRecordsBelowOffset = -1;
         _stopAtOffsetExclusive = -1;
+        PrefetchedBytes = 0;
         PartitionIndex = 0;
         TopicPartition = default;
         Topic = null!;
@@ -1594,6 +1606,12 @@ internal sealed class PendingFetchData : IDisposable
     private bool _reachedSnapshotEnd;
     private SnapshotConsumeState? _snapshotMarkerState;
     private int _maximumRecordCount = 1;
+
+    /// <summary>
+    /// The estimated response bytes this fetch holds in the consumer's prefetch accounting,
+    /// computed once when the prefetch loop publishes it, so release subtracts exactly what was added.
+    /// </summary>
+    internal long PrefetchedBytes;
 
     // The partition state these records are counted in until Dispose. Once per fetched batch.
     private PartitionFetchState? _fetchState;
@@ -4897,13 +4915,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 if (prefetchEnabled)
                 {
                     // Try to read from prefetch buffer, draining available items up to a bound
-                    if (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
-                    {
-                        EnqueuePendingFetch(prefetched);
-                        TrackPrefetchedBytes(prefetched, release: true);
-                        DrainPrefetchBuffer();
-                    }
-                    else
+                    if (!DrainPrefetchBuffer())
                     {
                         // Use a synchronous zero-timeout recheck before async wait so the
                         // idle path does not hold a thread-pool thread indefinitely.
@@ -4914,12 +4926,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             // WaitToRead throws stored completion errors directly.
                             if (await WaitForPrefetchDataAsync(cancellationToken).ConfigureAwait(false))
                             {
-                                if (_prefetchBuffer.TryRead(out PendingFetchData? fetched))
-                                {
-                                    EnqueuePendingFetch(fetched);
-                                    TrackPrefetchedBytes(fetched, release: true);
-                                    DrainPrefetchBuffer();
-                                }
+                                _ = DrainPrefetchBuffer();
                             }
                             else if (_prefetchBuffer.IsCompleted)
                             {
@@ -5839,13 +5846,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 if (prefetchEnabled)
                 {
                     // Try to read from prefetch buffer, draining available items up to a bound
-                    if (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
-                    {
-                        EnqueuePendingFetch(prefetched);
-                        TrackPrefetchedBytes(prefetched, release: true);
-                        DrainPrefetchBuffer();
-                    }
-                    else
+                    if (!DrainPrefetchBuffer())
                     {
                         // Use a synchronous zero-timeout recheck before async wait so the
                         // idle path does not hold a thread-pool thread indefinitely.
@@ -5855,12 +5856,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             if (await WaitForPrefetchDataAsync(cancellationToken).ConfigureAwait(false))
                             {
-                                if (_prefetchBuffer.TryRead(out PendingFetchData? fetched))
-                                {
-                                    EnqueuePendingFetch(fetched);
-                                    TrackPrefetchedBytes(fetched, release: true);
-                                    DrainPrefetchBuffer();
-                                }
+                                _ = DrainPrefetchBuffer();
                             }
                             else if (_prefetchBuffer.IsCompleted)
                             {
@@ -6058,13 +6054,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 if (prefetchEnabled)
                 {
                     // Try to read from prefetch buffer, draining available items up to a bound
-                    if (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
-                    {
-                        EnqueuePendingFetch(prefetched);
-                        TrackPrefetchedBytes(prefetched, release: true);
-                        DrainPrefetchBuffer();
-                    }
-                    else
+                    if (!DrainPrefetchBuffer())
                     {
                         // Use a synchronous zero-timeout recheck before async wait so the
                         // idle path does not hold a thread-pool thread indefinitely.
@@ -6074,12 +6064,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             if (await WaitForPrefetchDataAsync(cancellationToken).ConfigureAwait(false))
                             {
-                                if (_prefetchBuffer.TryRead(out PendingFetchData? fetched))
-                                {
-                                    EnqueuePendingFetch(fetched);
-                                    TrackPrefetchedBytes(fetched, release: true);
-                                    DrainPrefetchBuffer();
-                                }
+                                _ = DrainPrefetchBuffer();
                             }
                             else if (_prefetchBuffer.IsCompleted)
                             {
@@ -6614,7 +6599,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // once the held partition is skipped again.
         if (prefetchEnabled)
         {
-            DrainPrefetchBuffer();
+            _ = DrainPrefetchBuffer();
         }
 
         _heldSkippedPartitions.Clear();
@@ -7005,7 +6990,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 // A scheduled handler that the broker just rejected keeps its rejection count,
                 // so a repeat before the next accepted fetch still escalates to Warning.
-                if (!isScheduled || handler.ConsecutiveSessionResets == 0)
+                // A handler whose fetch is in flight has no session id until its response is
+                // applied; removing it then would orphan the session that response opens.
+                if ((!isScheduled || handler.ConsecutiveSessionResets == 0)
+                    && !_brokerPrefetchScheduler.IsInFlight(key))
                 {
                     _fetchSessions.TryRemove(key, out _);
                 }
@@ -8806,23 +8794,33 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Drains additional ready items from the prefetch buffer into <see cref="_pendingFetches"/>,
-    /// bounded to avoid starving <see cref="EnsureAssignmentAsync"/> (and thus rebalance detection)
+    /// Moves ready items from the prefetch buffer into <see cref="_pendingFetches"/>, bounded to
+    /// avoid starving <see cref="EnsureAssignmentAsync"/> (and thus rebalance detection)
     /// when many partitions produce data concurrently
     /// (e.g., N partitions produce N items per FetchResponse).
+    /// One buffer fence and one prefetch-accounting update cover the whole drain.
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void DrainPrefetchBuffer()
+    /// <returns><see langword="true"/> when at least one item was moved.</returns>
+    private bool DrainPrefetchBuffer()
     {
-        // Bound: drain at most the current assignment count to keep the loop responsive.
-        // With N assigned partitions, one FetchResponse produces at most N items,
+        // Bound: the first item plus at most the current assignment count, to keep the loop
+        // responsive. With N assigned partitions, one FetchResponse produces at most N items,
         // so this drains one full response without unbounded spinning.
-        int maxDrain = _assignmentSnapshot.Count;
+        var sink = new PendingFetchDrainSink(this);
+        int drained = _prefetchBuffer.TryDrain(_assignmentSnapshot.Count + 1, ref sink);
+        ReleasePrefetchedBytes(sink.Bytes);
+        return drained > 0;
+    }
 
-        for (int i = 0; i < maxDrain && _prefetchBuffer.TryRead(out PendingFetchData? additional); i++)
+    /// <summary>Enqueues drained fetches and sums their prefetch accounting.</summary>
+    private struct PendingFetchDrainSink(KafkaConsumer<TKey, TValue> consumer) : IFetchBufferDrainSink
+    {
+        public long Bytes;
+
+        public void Add(PendingFetchData item)
         {
-            EnqueuePendingFetch(additional);
-            TrackPrefetchedBytes(additional, release: true);
+            Bytes += item.PrefetchedBytes;
+            consumer.EnqueuePendingFetch(item);
         }
     }
 
@@ -8874,24 +8872,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _prefetchBuffer.SignalReader();
     }
 
-    private void TrackPrefetchedBytes(PendingFetchData pending, bool release)
+    /// <summary>Returns <paramref name="bytes"/> of prefetch accounting and wakes the prefetch loop.</summary>
+    private void ReleasePrefetchedBytes(long bytes)
     {
-        // Estimate bytes from batches
-        long bytes = EstimatePendingFetchBytes(pending);
+        if (bytes == 0)
+        {
+            return;
+        }
 
-        if (release)
-        {
-            Interlocked.Add(ref _prefetchedBytes, -bytes);
-            // Signal prefetch loop that memory is now available (skip for empty responses to avoid spurious signals)
-            if (bytes > 0)
-            {
-                SignalPrefetchMemoryAvailable();
-            }
-        }
-        else
-        {
-            Interlocked.Add(ref _prefetchedBytes, bytes);
-        }
+        Interlocked.Add(ref _prefetchedBytes, -bytes);
+        SignalPrefetchMemoryAvailable();
     }
 
     private void SignalPrefetchMemoryAvailable()
@@ -9389,11 +9379,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return true;
         }
 
-        if (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
+        if (DrainPrefetchBuffer())
         {
-            EnqueuePendingFetch(prefetched);
-            TrackPrefetchedBytes(prefetched, release: true);
-            DrainPrefetchBuffer();
             return true;
         }
 
@@ -9403,12 +9390,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             if (await WaitForPrefetchDataAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (_prefetchBuffer.TryRead(out PendingFetchData? fetched))
-                {
-                    EnqueuePendingFetch(fetched);
-                    TrackPrefetchedBytes(fetched, release: true);
-                    DrainPrefetchBuffer();
-                }
+                _ = DrainPrefetchBuffer();
             }
             else if (_prefetchBuffer.IsCompleted)
             {
@@ -13004,7 +12986,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Without this, stale data from old partitions would surface after reassignment.
         while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
-            TrackPrefetchedBytes(prefetched, release: true);
+            ReleasePrefetchedBytes(prefetched.PrefetchedBytes);
             ReleaseFetchErrorClaim(prefetched);
             prefetched.Dispose();
         }
@@ -13722,35 +13704,42 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int fetchBufferEpoch,
         CancellationToken cancellationToken)
     {
-        for (int i = 0; i < pendingItems.Count; i++)
+        // Estimate each fetch once, and count the whole response with one atomic. A fetch that is
+        // dropped instead of published is subtracted again, once per wait or at the end.
+        long trackedBytes = 0;
+        for (int j = 0; j < pendingItems.Count; j++)
         {
-            PendingFetchData pending = pendingItems[i];
-            bool tracked = false;
-            try
-            {
-                while (true)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
+            PendingFetchData item = pendingItems[j];
+            long bytes = EstimatePendingFetchBytes(item);
+            item.PrefetchedBytes = bytes;
+            trackedBytes += bytes;
+        }
 
-                    lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
+        Interlocked.Add(ref _prefetchedBytes, trackedBytes);
+        long unpublishedBytes = 0;
+        int i = 0;
+        try
+        {
+            while (i < pendingItems.Count)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // One lock acquisition publishes every fetch that fits; it is released only to
+                // wait for buffer space.
+                lock (_coordinatorRevokedPartitionsPendingFetchClearLock)
+                {
+                    while (i < pendingItems.Count)
                     {
+                        PendingFetchData pending = pendingItems[i];
+
                         // Seek uses this same lock, so a fetch is either published before its
                         // invalidation and drained, or observes the new epoch and is dropped.
                         if (ShouldDropStaleFetchPartition(pending.TopicPartition, fetchBufferEpoch))
                         {
-                            if (tracked)
-                            {
-                                TrackPrefetchedBytes(pending, release: true);
-                            }
-
+                            i++;
+                            unpublishedBytes += pending.PrefetchedBytes;
                             pending.Dispose();
-                            break;
-                        }
-
-                        if (!tracked)
-                        {
-                            TrackPrefetchedBytes(pending, release: false);
-                            tracked = true;
+                            continue;
                         }
 
                         // Replica routing can leave overlapping responses in flight.
@@ -13772,9 +13761,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             if (_queuedFetchErrorPositions.TryGetValue(partition, out long queuedAt)
                                 && queuedAt == errorPosition)
                             {
-                                TrackPrefetchedBytes(pending, release: true);
+                                i++;
+                                unpublishedBytes += pending.PrefetchedBytes;
                                 pending.Dispose();
-                                break;
+                                continue;
                             }
 
                             _queuedFetchErrorPositions[partition] = errorPosition;
@@ -13783,12 +13773,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                         if (_prefetchBuffer.TryWrite(pending))
                         {
+                            // Published: the reader owns it now and releases its bytes.
+                            i++;
                             RearmPartitionEofForPublishedRecords(partition, hasRecords, nextOffset);
                             // The reader can dispose pending immediately after TryWrite.
                             // Use captured values, and never advance for an unpublished item.
                             UpdateFetchPositionsFromPrefetch(
                                 partition, nextOffset, nextOffsetLeaderEpoch, fetchBufferEpoch);
-                            break;
+                            continue;
                         }
 
                         if (claimsPosition)
@@ -13797,25 +13789,33 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 new KeyValuePair<TopicPartition, long>(partition, errorPosition));
                             pending.ClaimedErrorPosition = PendingFetchData.NoErrorClaim;
                         }
-                    }
 
+                        break;
+                    }
+                }
+
+                if (i < pendingItems.Count)
+                {
+                    // Return dropped fetches' bytes before a wait that can be long.
+                    ReleasePrefetchedBytes(unpublishedBytes);
+                    unpublishedBytes = 0;
                     await _prefetchBuffer.WaitToWriteAsync(cancellationToken).ConfigureAwait(false);
                 }
             }
-            catch
+        }
+        catch
+        {
+            for (int j = i; j < pendingItems.Count; j++)
             {
-                if (tracked)
-                {
-                    TrackPrefetchedBytes(pending, release: true);
-                }
-
-                for (int j = i; j < pendingItems.Count; j++)
-                {
-                    pendingItems[j].Dispose();
-                }
-
-                throw;
+                unpublishedBytes += pendingItems[j].PrefetchedBytes;
+                pendingItems[j].Dispose();
             }
+
+            throw;
+        }
+        finally
+        {
+            ReleasePrefetchedBytes(unpublishedBytes);
         }
     }
 
@@ -13830,7 +13830,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // O(n) over the prefetch buffer is acceptable on this infrequent rebalance path.
         while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
-            TrackPrefetchedBytes(prefetched, release: true);
+            ReleasePrefetchedBytes(prefetched.PrefetchedBytes);
             if (partitionsToRemove.Contains(prefetched.TopicPartition))
             {
                 ReleaseFetchErrorClaim(prefetched);
@@ -19778,7 +19778,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
-            TrackPrefetchedBytes(prefetched, release: true);
+            ReleasePrefetchedBytes(prefetched.PrefetchedBytes);
             prefetched.Dispose();
         }
 
@@ -20254,7 +20254,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Drain and dispose prefetch buffer items
         while (_prefetchBuffer.TryRead(out PendingFetchData? prefetched))
         {
-            TrackPrefetchedBytes(prefetched, release: true);
+            ReleasePrefetchedBytes(prefetched.PrefetchedBytes);
             prefetched.Dispose();
         }
 
