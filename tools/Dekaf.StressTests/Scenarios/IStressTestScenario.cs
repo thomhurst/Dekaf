@@ -105,21 +105,23 @@ internal sealed class StressTestOptions
     } = 60;
 
     /// <summary>
-    /// Fallback round-trip log budget for runs that don't declare a broker log-dir size
-    /// via STRESS_BROKER_TMPFS (Program derives the budget from that when present).
+    /// Fallback log budget for retention-free workloads in runs that don't declare a broker
+    /// log-dir size via STRESS_BROKER_TMPFS (Program derives the budget from that when present).
     /// </summary>
-    public const long DefaultRoundTripSteadyMaxLogBytes = 4_000_000_000;
+    public const long DefaultRetentionFreeMaxLogBytes = 4_000_000_000;
 
     /// <summary>
-    /// Estimated broker log bytes at which the round-trip produce phase stops even if
-    /// <see cref="RoundTripSteadySeconds"/> has not elapsed. The round-trip topic disables
-    /// retention so validation can consume everything, so the produce phase must fit the
-    /// broker's log dir (a tmpfs in CI stress jobs; see stress-tests.yml).
+    /// Estimated broker log bytes at which a workload on a retention-free topic stops even if
+    /// its time window has not elapsed: the round-trip produce phase (bounded otherwise by
+    /// <see cref="RoundTripSteadySeconds"/>) and the transactional EOS workload (bounded
+    /// otherwise by <see cref="DurationMinutes"/>). Those topics disable retention so
+    /// validation can consume everything, so the workload must fit the broker's log dir
+    /// (a tmpfs in CI stress jobs; see stress-tests.yml).
     /// </summary>
-    public long RoundTripSteadyMaxLogBytes
+    public long RetentionFreeMaxLogBytes
     {
         get; init;
-    } = DefaultRoundTripSteadyMaxLogBytes;
+    } = DefaultRetentionFreeMaxLogBytes;
     public bool EnableProducerDeliveryDiagnostics
     {
         get; init;

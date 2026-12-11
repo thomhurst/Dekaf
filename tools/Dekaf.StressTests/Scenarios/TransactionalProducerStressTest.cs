@@ -15,6 +15,19 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
     internal const int RecordsPerTransaction = 100;
     internal const int AbortEveryTransactions = 4;
 
+    // Upper bound on the broker log bytes of one record beyond its key and value. Measured on
+    // the CI brokers (run 48872311091, 1000-byte values, ~47-byte keys): ~1,070 bytes/record for
+    // Dekaf and ~1,130 for Confluent, whose smaller transactional batches amortize less batch
+    // framing. 96 deliberately overestimates both so the real log stays under the budget.
+    private const int EstimatedPerRecordLogOverheadBytes = 96;
+
+    // Upper bound on one transaction marker: a control batch (61-byte header plus one small
+    // control record) and its index entries, written to every partition the transaction touched.
+    private const int EstimatedControlMarkerLogBytes = 128;
+
+    // Widest key ordinal: long.MaxValue has 19 digits.
+    private const int MaxKeyOrdinalDigits = 19;
+
     public string Name => "producer-transactional";
     public string Client => "Dekaf";
 
@@ -57,7 +70,9 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
         using var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         runCts.CancelAfter(TimeSpan.FromMinutes(options.DurationMinutes));
 
-        Console.WriteLine($"  Running Dekaf transactional EOS stress test for {options.DurationMinutes} minutes...");
+        Console.WriteLine(
+            $"  Running Dekaf transactional EOS stress test for {options.DurationMinutes} minutes " +
+            $"(log budget {MarkdownReporter.FormatDiagnosticBytes(options.RetentionFreeMaxLogBytes)})...");
         Console.WriteLine($"  Pattern: {AbortEveryTransactions - 1} committed transaction(s), then 1 aborted; " +
             $"{RecordsPerTransaction:N0} records each");
         Console.WriteLine($"  Run id: {runId}");
@@ -71,9 +86,11 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
         long abortedMessages = 0L;
         long failedCommitMessages = 0L;
         long transactionIndex = 0L;
+        long transactionLogBytes = EstimateTransactionLogBytes(runId, options.MessageSizeBytes, options.Partitions);
         var pendingDeliveries = new ValueTask<RecordMetadata>[RecordsPerTransaction];
 
-        while (!runCts.IsCancellationRequested)
+        while (!runCts.IsCancellationRequested
+               && !HasReachedLogBudget(options, transactionIndex, transactionLogBytes))
         {
             cancellationToken.ThrowIfCancellationRequested();
             bool shouldCommit = transactionIndex % AbortEveryTransactions != AbortEveryTransactions - 1;
@@ -157,6 +174,7 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
 
         runCts.Cancel();
         throughput.Stop();
+        LogBudgetEnd(options, transactionIndex, transactionLogBytes, throughput.Elapsed);
         gcStats.Capture();
         try
         {
@@ -220,6 +238,45 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
             ProducerDeliveryDiagnostics = producerDiagnostics,
             TransactionVerification = verification
         };
+    }
+
+    /// <summary>
+    /// Estimates the broker log bytes one transaction adds to the retention-free topic. Every
+    /// record lands in the log whether its transaction commits or aborts, and each transaction
+    /// ends with a marker on every partition it touched.
+    /// </summary>
+    internal static long EstimateTransactionLogBytes(string runId, int messageSizeBytes, int partitions)
+    {
+        // CommittedKey and AbortedKey: "{runId}:c:{ordinal}" and "{runId}:a:{ordinal}".
+        long recordLogBytes = runId.Length + 3 + MaxKeyOrdinalDigits + messageSizeBytes + EstimatedPerRecordLogOverheadBytes;
+        int partitionsTouched = Math.Min(partitions, RecordsPerTransaction);
+        return (RecordsPerTransaction * recordLogBytes) + (partitionsTouched * (long)EstimatedControlMarkerLogBytes);
+    }
+
+    /// <summary>
+    /// The transactional topic disables retention so verification can read every record from
+    /// earliest, which means the broker log dir must hold the whole workload. The workload ends
+    /// at the configured duration or at this budget, whichever comes first, so a fast producer
+    /// cannot fill the broker's tmpfs and halt the broker.
+    /// </summary>
+    internal static bool HasReachedLogBudget(StressTestOptions options, long completedTransactions, long transactionLogBytes)
+    {
+        return completedTransactions * transactionLogBytes >= options.RetentionFreeMaxLogBytes;
+    }
+
+    internal static void LogBudgetEnd(
+        StressTestOptions options,
+        long completedTransactions,
+        long transactionLogBytes,
+        TimeSpan elapsed)
+    {
+        if (HasReachedLogBudget(options, completedTransactions, transactionLogBytes))
+        {
+            Console.WriteLine(
+                $"  Log budget ({MarkdownReporter.FormatDiagnosticBytes(options.RetentionFreeMaxLogBytes)} estimated) " +
+                $"ended the workload after {elapsed.TotalSeconds:N1}s / {options.DurationMinutes * 60:N0}s " +
+                $"at {completedTransactions:N0} transactions.");
+        }
     }
 
     /// <summary>

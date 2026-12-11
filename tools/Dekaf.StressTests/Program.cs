@@ -178,7 +178,6 @@ public static class Program
 
         string producerTopic = $"stress-producer-{Guid.NewGuid():N}";
         string consumerTopic = $"stress-consumer-{Guid.NewGuid():N}";
-        var transactionalTopics = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         int replicationFactor = Math.Min(options.Brokers, 3);
         var replayTopicConfigs = new Dictionary<string, string>
@@ -187,24 +186,7 @@ public static class Program
             ["retention.bytes"] = "-1"
         };
         await kafka.CreateTopicAsync(producerTopic, options.Partitions, replicationFactor).ConfigureAwait(false);
-        foreach (string client in scenarios
-                     .Where(scenario => scenario.Name.Equals(
-                         "producer-transactional",
-                         StringComparison.OrdinalIgnoreCase))
-                     .Select(scenario => scenario.Client)
-                     .Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            string transactionalTopic =
-                $"stress-transactional-{client.ToLowerInvariant()}-{Guid.NewGuid():N}";
-            await kafka.CreateTopicAsync(
-                transactionalTopic,
-                options.Partitions,
-                replicationFactor,
-                replayTopicConfigs).ConfigureAwait(false);
-            transactionalTopics.Add(client, transactionalTopic);
-        }
-        // Transaction verification reads from earliest after the workload, while consumer
-        // scenarios replay their seeded data. Broker retention must not delete either data set.
+        // Consumer scenarios replay their seeded data, so broker retention must not delete it.
         if (followerRecovery)
         {
             await kafka.CreateFollowerRecoveryTopicAsync(consumerTopic, options.Partitions, replayTopicConfigs).ConfigureAwait(false);
@@ -232,29 +214,22 @@ public static class Program
         var results = new List<StressTestResult>();
         DateTime runStartedAt = DateTime.UtcNow;
 
-        // Round-trip scenarios get a fresh per-run topic from RunScenarioAsync instead.
+        // Round-trip and transactional scenarios get a fresh per-run topic from
+        // RunScenarioAsync instead.
         string ResolveScenarioTopic(IStressTestScenario scenario)
         {
-            if (scenario.Name.Equals("producer-transactional", StringComparison.OrdinalIgnoreCase))
-            {
-                return transactionalTopics.TryGetValue(scenario.Client, out string? transactionalTopic)
-                    ? transactionalTopic
-                    : throw new InvalidOperationException(
-                        $"Transactional topic was not created for {scenario.Client}.");
-            }
-
             return UsesProducerTopic(scenario.Name)
                 ? producerTopic
                 : consumerTopic;
         }
 
-        // The steady round-trip produce phase must fit the broker log dir because its
-        // topic disables retention. Budget two-thirds of the CI-declared tmpfs, leaving
+        // The steady round-trip produce phase and the transactional workload must fit the
+        // broker log dir because their topics disable retention. Budget two-thirds of the CI-declared tmpfs, leaving
         // headroom for estimate error, warmup records, and internal topics; local runs
         // without STRESS_BROKER_TMPFS use the conservative default.
-        long roundTripSteadyMaxLogBytes = KafkaEnvironment.BrokerTmpfsSizeBytes is { } tmpfsBytes
+        long retentionFreeMaxLogBytes = KafkaEnvironment.BrokerTmpfsSizeBytes is { } tmpfsBytes
             ? tmpfsBytes * 2 / 3
-            : StressTestOptions.DefaultRoundTripSteadyMaxLogBytes;
+            : StressTestOptions.DefaultRetentionFreeMaxLogBytes;
 
         StressTestOptions BuildTestOptions(IStressTestScenario scenario, int connectionsPerBroker, string topic)
         {
@@ -278,7 +253,7 @@ public static class Program
                 ConnectionsPerBroker = connectionsPerBroker,
                 AdaptiveConnections = options.AdaptiveConnections && connectionsPerBroker == 1,
                 RoundTripSteadySeconds = options.RoundTripSteadySeconds,
-                RoundTripSteadyMaxLogBytes = roundTripSteadyMaxLogBytes,
+                RetentionFreeMaxLogBytes = retentionFreeMaxLogBytes,
                 EnableProducerDeliveryDiagnostics = options.EnableProducerDeliveryDiagnostics,
                 EnableConsumerFetchDiagnostics = options.EnableConsumerFetchDiagnostics,
                 ProgressWatchdog = progressWatchdog,
@@ -298,40 +273,48 @@ public static class Program
 
         async Task<StressTestResult> RunScenarioAsync(IStressTestScenario scenario, int connectionsPerBroker)
         {
-            if (!IsRoundTripScenario(scenario.Name))
+            string? retentionFreeTopicPrefix = IsRoundTripScenario(scenario.Name)
+                ? "stress-roundtrip"
+                : scenario.Name.Equals("producer-transactional", StringComparison.OrdinalIgnoreCase)
+                    ? "stress-transactional"
+                    : null;
+            if (retentionFreeTopicPrefix is null)
             {
                 return await scenario.RunAsync(
                     BuildTestOptions(scenario, connectionsPerBroker, ResolveScenarioTopic(scenario)),
                     CancellationToken.None).ConfigureAwait(false);
             }
 
-            // Round-trip validation must consume every produced byte, so this topic
-            // disables retention. The scenario's log-byte budget bounds what lands on
-            // disk, and deleting the topic afterwards returns that space before the
-            // next client's phase.
-            string roundTripTopic = $"stress-roundtrip-{scenario.Client.ToLowerInvariant()}-{Guid.NewGuid():N}";
-            await kafka.CreateTopicAsync(roundTripTopic, options.Partitions, replicationFactor, replayTopicConfigs)
+            // Round-trip validation and transaction verification consume every produced
+            // byte from earliest, so this topic disables retention. The scenario's log-byte
+            // budget bounds what lands on disk, and deleting the topic afterwards returns
+            // that space before the next client's phase: a topic kept for the whole run
+            // would leave the first client's data on the fixed-size log dir under the
+            // second client's workload.
+            string retentionFreeTopic =
+                $"{retentionFreeTopicPrefix}-{scenario.Client.ToLowerInvariant()}-{Guid.NewGuid():N}";
+            await kafka.CreateTopicAsync(retentionFreeTopic, options.Partitions, replicationFactor, replayTopicConfigs)
                 .ConfigureAwait(false);
 
             try
             {
                 return await scenario.RunAsync(
-                    BuildTestOptions(scenario, connectionsPerBroker, roundTripTopic),
+                    BuildTestOptions(scenario, connectionsPerBroker, retentionFreeTopic),
                     CancellationToken.None).ConfigureAwait(false);
             }
             finally
             {
                 try
                 {
-                    await kafka.DeleteTopicAsync(roundTripTopic).ConfigureAwait(false);
+                    await kafka.DeleteTopicAsync(retentionFreeTopic).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
                     // A leaked retention-free topic leaves its data on the broker's
-                    // fixed-size log dir, so a later round-trip phase may hit its log
-                    // budget against less free space. Warn loudly but keep the run:
-                    // the remaining scenarios are still valid.
-                    Console.WriteLine($"Warning: failed to delete round-trip topic {roundTripTopic}: {ex.Message}");
+                    // fixed-size log dir, so a later phase may hit its log budget against
+                    // less free space. Warn loudly but keep the run: the remaining
+                    // scenarios are still valid.
+                    Console.WriteLine($"Warning: failed to delete retention-free topic {retentionFreeTopic}: {ex.Message}");
                 }
             }
         }
@@ -392,20 +375,17 @@ public static class Program
 
         DateTime runCompletedAt = DateTime.UtcNow;
 
-        // The consumer and transactional topics disable retention, and 1-broker CI lanes
-        // reuse one external broker across harness processes. Each paired sample seeds its
-        // own consumer topic, so a leaked one would leave its data on the fixed-size log
-        // dir and the next sample's seed could fill it.
-        foreach (string replayTopic in transactionalTopics.Values.Append(consumerTopic))
+        // The consumer topic disables retention, and 1-broker CI lanes reuse one external
+        // broker across harness processes. Each paired sample seeds its own consumer topic,
+        // so a leaked one would leave its data on the fixed-size log dir and the next
+        // sample's seed could fill it.
+        try
         {
-            try
-            {
-                await kafka.DeleteTopicAsync(replayTopic).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Warning: failed to delete retention-free topic {replayTopic}: {ex.Message}");
-            }
+            await kafka.DeleteTopicAsync(consumerTopic).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Warning: failed to delete retention-free topic {consumerTopic}: {ex.Message}");
         }
 
         string? pairedClientOrder = options.Client.Equals("all", StringComparison.OrdinalIgnoreCase)

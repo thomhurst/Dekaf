@@ -549,7 +549,7 @@ internal static class RoundTripScenarioHelpers
     public static void ValidateOptions(StressTestOptions options)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(options.RoundTripSteadySeconds, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(options.RoundTripSteadyMaxLogBytes, 1L);
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.RetentionFreeMaxLogBytes, 1L);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MessageSizeBytes, RoundTripMessageCodec.MinimumPayloadSize);
     }
 
@@ -568,13 +568,13 @@ internal static class RoundTripScenarioHelpers
         TimeSpan elapsed)
     {
         return elapsed >= TimeSpan.FromSeconds(options.RoundTripSteadySeconds)
-        || estimatedLogBytes >= options.RoundTripSteadyMaxLogBytes;
+        || estimatedLogBytes >= options.RetentionFreeMaxLogBytes;
     }
 
     public static string GetProduceDescription(StressTestOptions options, string client)
     {
         return $"  Producing sequenced messages with {client} for up to {options.RoundTripSteadySeconds:N0}s " +
-        $"(log budget {MarkdownReporter.FormatDiagnosticBytes(options.RoundTripSteadyMaxLogBytes)})...";
+        $"(log budget {MarkdownReporter.FormatDiagnosticBytes(options.RetentionFreeMaxLogBytes)})...";
     }
 
     public static void LogProduceProgress(
@@ -593,10 +593,10 @@ internal static class RoundTripScenarioHelpers
         long estimatedLogBytes,
         TimeSpan elapsed)
     {
-        if (estimatedLogBytes >= options.RoundTripSteadyMaxLogBytes)
+        if (estimatedLogBytes >= options.RetentionFreeMaxLogBytes)
         {
             Console.WriteLine(
-                $"  Log budget ({MarkdownReporter.FormatDiagnosticBytes(options.RoundTripSteadyMaxLogBytes)} estimated) " +
+                $"  Log budget ({MarkdownReporter.FormatDiagnosticBytes(options.RetentionFreeMaxLogBytes)} estimated) " +
                 $"ended the produce window after {elapsed.TotalSeconds:N1}s / {options.RoundTripSteadySeconds:N0}s " +
                 $"at {messagesProduced:N0} messages.");
         }

@@ -51,7 +51,8 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
         runCts.CancelAfter(TimeSpan.FromMinutes(options.DurationMinutes));
 
         Console.WriteLine(
-            $"  Running Confluent transactional EOS stress test for {options.DurationMinutes} minutes...");
+            $"  Running Confluent transactional EOS stress test for {options.DurationMinutes} minutes " +
+            $"(log budget {MarkdownReporter.FormatDiagnosticBytes(options.RetentionFreeMaxLogBytes)})...");
         Console.WriteLine(
             $"  Pattern: {TransactionalProducerStressTest.AbortEveryTransactions - 1} committed transaction(s), " +
             $"then 1 aborted; {TransactionalProducerStressTest.RecordsPerTransaction:N0} records each");
@@ -66,10 +67,15 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
         long abortedMessages = 0L;
         long failedCommitMessages = 0L;
         long transactionIndex = 0L;
+        long transactionLogBytes = TransactionalProducerStressTest.EstimateTransactionLogBytes(
+            runId,
+            options.MessageSizeBytes,
+            options.Partitions);
         var pendingDeliveries =
             new ValueTask<ConfluentKafka.DeliveryResult<string, string>>[TransactionalProducerStressTest.RecordsPerTransaction];
 
-        while (!runCts.IsCancellationRequested)
+        while (!runCts.IsCancellationRequested
+               && !TransactionalProducerStressTest.HasReachedLogBudget(options, transactionIndex, transactionLogBytes))
         {
             cancellationToken.ThrowIfCancellationRequested();
             bool shouldCommit = transactionIndex % TransactionalProducerStressTest.AbortEveryTransactions !=
@@ -164,6 +170,7 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
 
         runCts.Cancel();
         throughput.Stop();
+        TransactionalProducerStressTest.LogBudgetEnd(options, transactionIndex, transactionLogBytes, throughput.Elapsed);
         gcStats.Capture();
         try
         {
