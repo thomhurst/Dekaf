@@ -40,12 +40,13 @@ public sealed class SendTimeoutTests
     }
 
     [Test]
-    [Timeout(10_000)]
-    public async Task Arm_AfterAnEarlierBudgetFired_StartsAnUncancelledBudget(CancellationToken cancellationToken)
+    public async Task Arm_AfterAnEarlierBudgetFired_StartsAnUncancelledBudget()
     {
-        using var sendTimeout = new SendTimeout(timeoutMs: 1, CancellationToken.None);
+        // The long timeout keeps the replacement budget from firing before the assertions;
+        // the earlier budget is expired explicitly instead of waiting for its timer.
+        using var sendTimeout = new SendTimeout(timeoutMs: 60_000, CancellationToken.None);
         CancellationToken expired = sendTimeout.Arm();
-        await WaitUntilCancelledAsync(expired, cancellationToken);
+        sendTimeout.ExpireForTesting();
 
         // An acked send that never waited leaves the earlier timer to fire unobserved.
         sendTimeout.Restart();

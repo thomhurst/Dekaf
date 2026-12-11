@@ -56,6 +56,12 @@ internal sealed class SendTimeout : IDisposable
         return _cts.Token;
     }
 
+    /// <summary>Fires the current budget's timer now, as if its timeout had elapsed.</summary>
+    internal void ExpireForTesting()
+    {
+        _cts.Cancel();
+    }
+
     public void Dispose()
     {
         _cts.Dispose();
