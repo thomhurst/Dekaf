@@ -3729,7 +3729,17 @@ public sealed partial class KafkaConnection :
             return ResponseFrameAdmission.Discarded;
         }
 
-        if (memoryPool is not null)
+        if (memoryPool is null)
+        {
+            // A send-failure cleanup removes its request without completing it, so the request
+            // state can still read pending after Reset has cleared the pool. The removal released
+            // the key first, so a null pool read from a returned request fails this check.
+            if (!pending.Request.IsPendingAs(correlationId))
+            {
+                return ResponseFrameAdmission.Discarded;
+            }
+        }
+        else
         {
             // Publish the admission before re-checking the request. A cancellation that
             // removes it either fails this check or, after its own full-fence removal, sees the
@@ -3870,6 +3880,7 @@ public sealed partial class KafkaConnection :
         // waiter and signals, or this waiter's next attempt sees the released slot.
         Interlocked.Increment(ref _pendingRequestSlotWaiterCount);
         CancellationTokenSource? linkedCts = null;
+        bool holdsWakeup = false;
         try
         {
             while (true)
@@ -3879,8 +3890,11 @@ public sealed partial class KafkaConnection :
                     throw new ObjectDisposedException(nameof(KafkaConnection));
                 }
 
+                // A cancelled caller must not take a slot that opened after its last check.
+                cancellationToken.ThrowIfCancellationRequested();
                 if (TryReservePendingRequestSlot())
                 {
+                    holdsWakeup = false;
                     if (Volatile.Read(ref _disposed) == 0)
                     {
                         return;
@@ -3893,7 +3907,9 @@ public sealed partial class KafkaConnection :
                 linkedCts ??= CancellationTokenSource.CreateLinkedTokenSource(
                     cancellationToken,
                     _pendingRequestSlotCts.Token);
+                holdsWakeup = false;
                 await _pendingRequestSlotWaiters.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+                holdsWakeup = true;
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -3907,7 +3923,13 @@ public sealed partial class KafkaConnection :
         finally
         {
             linkedCts?.Dispose();
-            Interlocked.Decrement(ref _pendingRequestSlotWaiterCount);
+            int remainingWaiters = Interlocked.Decrement(ref _pendingRequestSlotWaiterCount);
+            if (holdsWakeup)
+            {
+                // This waiter consumed a release's wake-up without taking the slot. Pass the
+                // wake-up on, or a remaining waiter could sleep beside a free slot.
+                SignalPendingRequestSlotWaiter(remainingWaiters);
+            }
         }
     }
 
@@ -3935,7 +3957,12 @@ public sealed partial class KafkaConnection :
         // wake-up is consumed after this decrement and its consumer retries, so a waiter that
         // already has one still sees the released slot, and a burst of releases cannot leave
         // wake-ups behind that later full-connection reservations would spin through.
-        int waiters = Volatile.Read(ref _pendingRequestSlotWaiterCount);
+        SignalPendingRequestSlotWaiter(Volatile.Read(ref _pendingRequestSlotWaiterCount));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SignalPendingRequestSlotWaiter(int waiters)
+    {
         if (waiters != 0 && _pendingRequestSlotWaiters.CurrentCount < waiters)
         {
             _pendingRequestSlotWaiters.Release();
@@ -7667,9 +7694,9 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
 
         // A cancellation can complete, remove and reset this request between the state check
         // and the pool read, and Reset clears the pool. Re-check the state after the pool read:
-        // the request leaves pendingState (full fence) before Reset clears the pool, so a null
-        // pool read from a reset request always fails this check and is never mistaken for an
-        // unbounded request.
+        // a completed request leaves pendingState (full fence) before Reset clears the pool, so
+        // its null pool read fails this check. A request removed without completion (send-failure
+        // cleanup) keeps pendingState until Reset, so callers also re-check the registration.
         responseMemoryPool = Volatile.Read(ref _responseMemoryPool);
         if (Volatile.Read(ref _state) != pendingState)
         {

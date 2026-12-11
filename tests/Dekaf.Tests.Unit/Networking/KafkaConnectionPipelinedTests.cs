@@ -245,23 +245,44 @@ public sealed class KafkaConnectionPipelinedTests
                     var request = new PooledPendingRequest();
                     for (int i = 0; i < Iterations; i++)
                     {
-                        await ReservePendingRequestSlotAsync(connection);
-                        int count = GetPrivateField<int>(connection, "_pendingRequestCount");
-                        InterlockedMax(ref maxObserved, count);
-
-                        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
-                        int correlationId = AddPendingRequest(connection, request);
-                        if (GetPendingRequest(connection, correlationId) != request)
+                        await ReserveCancellablePendingRequestSlotAsync(connection, cancellationToken);
+                        int correlationId = 0;
+                        bool registered = false;
+                        bool removed;
+                        try
                         {
-                            throw new InvalidOperationException($"Request {correlationId} is not registered.");
+                            int count = GetPrivateField<int>(connection, "_pendingRequestCount");
+                            InterlockedMax(ref maxObserved, count);
+
+                            request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+                            correlationId = AddPendingRequest(connection, request);
+                            registered = true;
+                            if (GetPendingRequest(connection, correlationId) != request)
+                            {
+                                throw new InvalidOperationException($"Request {correlationId} is not registered.");
+                            }
+
+                            if (i % 7 == 0)
+                            {
+                                await Task.Yield();
+                            }
+                        }
+                        finally
+                        {
+                            // Release this iteration's reservation even when a check fails, so
+                            // disposal cannot wait on a slot that no other worker can free.
+                            if (registered)
+                            {
+                                removed = TryRemovePendingRequest(connection, correlationId);
+                            }
+                            else
+                            {
+                                ReleasePendingRequestSlot(connection);
+                                removed = true;
+                            }
                         }
 
-                        if (i % 7 == 0)
-                        {
-                            await Task.Yield();
-                        }
-
-                        if (!TryRemovePendingRequest(connection, correlationId))
+                        if (!removed)
                         {
                             throw new InvalidOperationException($"Request {correlationId} was removed by another owner.");
                         }
@@ -294,14 +315,18 @@ public sealed class KafkaConnectionPipelinedTests
         int capacity = GetPrivateField<int>(connection, "_maxPendingRequests");
         SemaphoreSlim waiterSemaphore = GetPrivateField<SemaphoreSlim>(connection, "_pendingRequestSlotWaiters");
 
+        using var waiterCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        int held = 0;
+        Task? waiter = null;
         try
         {
             for (int i = 0; i < capacity; i++)
             {
                 await ReservePendingRequestSlotAsync(connection);
+                held++;
             }
 
-            Task waiter = ReservePendingRequestSlotAsync(connection).AsTask();
+            waiter = ReserveCancellablePendingRequestSlotAsync(connection, waiterCts.Token).AsTask();
             await Assert.That(waiter.IsCompleted).IsFalse();
             await Assert.That(GetPrivateField<int>(connection, "_pendingRequestSlotWaiterCount")).IsEqualTo(1);
 
@@ -309,20 +334,127 @@ public sealed class KafkaConnectionPipelinedTests
             for (int i = 0; i < capacity; i++)
             {
                 ReleasePendingRequestSlot(connection);
+                held--;
             }
 
             await waiter.WaitAsync(cancellationToken);
-            int reserved = GetPrivateField<int>(connection, "_pendingRequestCount");
-
-            // Release the waiter's reservation before asserting, so disposal never waits on it.
-            ReleasePendingRequestSlot(connection);
-
-            await Assert.That(reserved).IsEqualTo(1);
+            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(1);
             await Assert.That(GetPrivateField<int>(connection, "_pendingRequestSlotWaiterCount")).IsEqualTo(0);
             await Assert.That(waiterSemaphore.CurrentCount).IsLessThanOrEqualTo(1);
         }
         finally
         {
+            // No registered request owns these reservations, so disposal cannot drain them.
+            held += await CancelAndObserveReservationAsync(waiterCts, waiter);
+            for (int i = 0; i < held; i++)
+            {
+                ReleasePendingRequestSlot(connection);
+            }
+
+            await connection.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task PendingRequests_SlowReservationWithCancelledToken_TakesNoFreeSlot()
+    {
+        var connection = new KafkaConnection("localhost", 9092);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        bool reserved = true;
+        try
+        {
+            // The caller cancelled after its fast-path check and a slot opened before the
+            // slow path's first attempt: the reservation must observe the cancellation.
+            try
+            {
+                await ReservePendingRequestSlotSlowAsync(connection, cancelled.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                reserved = false;
+            }
+
+            int pending = GetPrivateField<int>(connection, "_pendingRequestCount");
+            if (reserved)
+            {
+                // Release before asserting, so disposal never waits on the reservation.
+                ReleasePendingRequestSlot(connection);
+            }
+
+            await Assert.That(reserved).IsFalse();
+            await Assert.That(pending).IsEqualTo(0);
+            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestSlotWaiterCount")).IsEqualTo(0);
+        }
+        finally
+        {
+            await connection.DisposeAsync();
+        }
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task PendingRequests_WaiterCancelledAtWakeup_LeavesTheSlotToAnotherWaiter(
+        CancellationToken cancellationToken)
+    {
+        var connection = new KafkaConnection("localhost", 9092);
+        int capacity = GetPrivateField<int>(connection, "_maxPendingRequests");
+        const int Iterations = 100;
+        int held = 0;
+        Task? cancelledWaiter = null;
+        Task? otherWaiter = null;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        try
+        {
+            for (int iteration = 0; iteration < Iterations; iteration++)
+            {
+                while (held < capacity)
+                {
+                    await ReservePendingRequestSlotAsync(connection);
+                    held++;
+                }
+
+                using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                cancelledWaiter = ReserveCancellablePendingRequestSlotAsync(connection, cancel.Token).AsTask();
+                otherWaiter = ReserveCancellablePendingRequestSlotAsync(connection, stop.Token).AsTask();
+                await Assert.That(GetPrivateField<int>(connection, "_pendingRequestSlotWaiterCount")).IsEqualTo(2);
+
+                // The release wakes one waiter. Cancelling right behind it often lands after the
+                // first waiter has consumed the wake-up but before it retries; that waiter must
+                // pass the wake-up on rather than leave the other asleep beside the free slot.
+                ReleasePendingRequestSlot(connection);
+                held--;
+                await cancel.CancelAsync();
+
+                held += await CancelAndObserveReservationAsync(cancel, cancelledWaiter);
+                cancelledWaiter = null;
+                if (held == capacity)
+                {
+                    // The cancellable waiter took the slot first; free it for the other one.
+                    ReleasePendingRequestSlot(connection);
+                    held--;
+                }
+
+                await otherWaiter.WaitAsync(cancellationToken);
+                otherWaiter = null;
+                held++;
+            }
+
+            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(capacity);
+            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestSlotWaiterCount")).IsEqualTo(0);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            held += await CancelAndObserveReservationAsync(stop, cancelledWaiter);
+            held += await CancelAndObserveReservationAsync(stop, otherWaiter);
+            for (int i = 0; i < held; i++)
+            {
+                ReleasePendingRequestSlot(connection);
+            }
+
             await connection.DisposeAsync();
         }
     }
@@ -984,13 +1116,54 @@ public sealed class KafkaConnectionPipelinedTests
         await Assert.That(act).Throws<InvalidOperationException>();
     }
 
-    private static async ValueTask ReservePendingRequestSlotAsync(KafkaConnection connection)
+    private static ValueTask ReservePendingRequestSlotAsync(KafkaConnection connection)
+    {
+        return ReserveCancellablePendingRequestSlotAsync(connection, CancellationToken.None);
+    }
+
+    private static async ValueTask ReserveCancellablePendingRequestSlotAsync(
+        KafkaConnection connection,
+        CancellationToken cancellationToken)
     {
         MethodInfo method = typeof(KafkaConnection).GetMethod(
             "ReservePendingRequestSlotAsync",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var valueTask = (ValueTask)method.Invoke(connection, [CancellationToken.None])!;
+        var valueTask = (ValueTask)method.Invoke(connection, [cancellationToken])!;
         await valueTask;
+    }
+
+    private static async ValueTask ReservePendingRequestSlotSlowAsync(
+        KafkaConnection connection,
+        CancellationToken cancellationToken)
+    {
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
+            "ReservePendingRequestSlotSlowAsync",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var valueTask = (ValueTask)method.Invoke(connection, [cancellationToken])!;
+        await valueTask;
+    }
+
+    /// <summary>
+    /// Cancels a reservation that may still be waiting and returns 1 when it reserved a slot
+    /// that the caller must release, 0 when it was cancelled or never started.
+    /// </summary>
+    private static async Task<int> CancelAndObserveReservationAsync(CancellationTokenSource cancel, Task? reservation)
+    {
+        if (reservation is null)
+        {
+            return 0;
+        }
+
+        await cancel.CancelAsync();
+        try
+        {
+            await reservation;
+            return 1;
+        }
+        catch (OperationCanceledException)
+        {
+            return 0;
+        }
     }
 
     private static void ReleasePendingRequestSlot(KafkaConnection connection)

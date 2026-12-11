@@ -30,7 +30,7 @@ public class PendingRequestTableBenchmarks
     private Func<CancellationToken, ValueTask> _reserve = null!;
     private Func<PooledPendingRequest, int> _register = null!;
     private Func<int, bool> _lookup = null!;
-    private Func<int, bool> _remove = null!;
+    private Func<PooledPendingRequest, int, bool> _remove = null!;
 
     [Params(5, 64)]
     public int InFlight
@@ -66,9 +66,9 @@ public class PendingRequestTableBenchmarks
     [GlobalCleanup]
     public async Task Cleanup()
     {
-        foreach (int correlationId in _outstandingIds)
+        for (int i = 0; i < _outstanding.Length; i++)
         {
-            _remove(correlationId);
+            _remove(_outstanding[i], _outstandingIds[i]);
         }
 
         await _connection.DisposeAsync().ConfigureAwait(false);
@@ -119,7 +119,7 @@ public class PendingRequestTableBenchmarks
             _reserve(CancellationToken.None).GetAwaiter().GetResult();
             int correlationId = _register(_request);
             _lookup(correlationId);
-            _remove(correlationId);
+            _remove(_request, correlationId);
         }
     }
 
@@ -164,8 +164,22 @@ public class PendingRequestTableBenchmarks
         }
 
         _lookup = BindTryByCorrelationId(type.GetMethod("TryGetPendingRequest", Instance)!);
-        _remove = BindTryByCorrelationId(type.GetMethods(Instance).Single(static method =>
-            method.Name == "TryRemovePendingRequest" && method.GetParameters()[0].ParameterType == typeof(int)));
+
+        // Production removes by request object where the revision can (pipelined completion,
+        // send-failure cleanup); a baseline without that overload removes by correlation ID.
+        MethodInfo? removeRequest = type.GetMethods(Instance).SingleOrDefault(static method =>
+            method.Name == "TryRemovePendingRequest"
+            && method.GetParameters()[0].ParameterType == typeof(PooledPendingRequest));
+        if (removeRequest is not null)
+        {
+            _remove = removeRequest.CreateDelegate<Func<PooledPendingRequest, int, bool>>(_connection);
+        }
+        else
+        {
+            Func<int, bool> removeById = BindTryByCorrelationId(type.GetMethods(Instance).Single(static method =>
+                method.Name == "TryRemovePendingRequest" && method.GetParameters()[0].ParameterType == typeof(int)));
+            _remove = (_, correlationId) => removeById(correlationId);
+        }
     }
 
     private Func<int, bool> BindTryByCorrelationId(MethodInfo method)
