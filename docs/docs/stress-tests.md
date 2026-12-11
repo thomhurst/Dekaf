@@ -13,7 +13,7 @@ Long-running stress tests comparing sustained performance between Dekaf and Conf
 :::info
 The paired Dekaf vs Confluent comparison runs on demand (`full_run=true` from main) and updates this page. 
 Manual dispatches stay Dekaf-only unless full_run explicitly requests the same paired publish path. 
-Tests measure sustained performance over 15+ minutes with real Kafka instances.
+Tests measure sustained performance over 5+ minutes with real Kafka instances.
 :::
 
 ## At a glance

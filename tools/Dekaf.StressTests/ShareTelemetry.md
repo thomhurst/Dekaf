@@ -17,7 +17,7 @@ The exact-SHA workflow overlays the candidate stress runner and `tools/Shared` i
 Once both product revisions can complete this workload, use one relevant acceptance run, at most 15 minutes per sample:
 
 ```powershell
-gh workflow run stress-tests.yml --ref <candidate-branch> -f lane=hosted-share-telemetry-1b -f baseline_sha=<fresh-main-40-character-SHA-contained-in-candidate> -f duration_minutes=5 -f producer_warmup_seconds=180 -f dispatch_shape=cheap
+gh workflow run stress-tests.yml --ref <candidate-branch> -f lane=hosted-share-telemetry-1b -f baseline_sha=<fresh-main-40-character-SHA-contained-in-candidate> -f duration_minutes=5 -f producer_warmup_seconds=60 -f dispatch_shape=cheap
 ```
 
 Record the run URL, lane, shape, duration and verdict in the product PR. A baseline that fails acquisition, drain, telemetry or shutdown supplies no valid comparison. Preserve that failure; do not increase MaxPollRecords, reduce the outstanding window or disable checks to obtain acceptance. Follow the repository's stress policy for PASS, REGRESSION and INCONCLUSIVE. This lane supplies tooling for #3033; it does not itself establish loaded product acceptance or resolve acquisition work in #3248.

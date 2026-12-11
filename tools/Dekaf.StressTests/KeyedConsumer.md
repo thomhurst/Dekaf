@@ -40,7 +40,7 @@ Local dimensions are validated: 1..6 partitions, 32..65,536 records per partitio
 Use one relevant shape, five to fifteen minutes per sample, and the fresh-main SHA contained in the candidate. Candidate and controls build the identical harness against their own pinned product sources. The existing workflow runs correctness preflights, then baseline/candidate/baseline with unchanged warmup and acceptance rules. Fixed-worker setup remains the existing optional experiment setting; zero preserves runtime defaults.
 
 ```powershell
-gh workflow run stress-tests.yml --ref <candidate-branch> -f lane=consumer-keyed-1b -f keyed_shape=large-colliding -f dispatch_shape=cheap -f duration_minutes=5 -f producer_warmup_seconds=180 -f message_size=1000 -f baseline_sha=<fresh-main-40-character-SHA> -f profile_mode=off
+gh workflow run stress-tests.yml --ref <candidate-branch> -f lane=consumer-keyed-1b -f keyed_shape=large-colliding -f dispatch_shape=cheap -f duration_minutes=5 -f producer_warmup_seconds=60 -f message_size=1000 -f baseline_sha=<fresh-main-40-character-SHA> -f profile_mode=off
 ```
 
 Record the run URL, exact SHAs, lane, shape, duration and verdict in the product PR. Landing this harness does not establish #3048 acceptance and requires no paid acceptance run of its own. The collision-promotion implementation and its latency/CPU assessment remain separate product work.

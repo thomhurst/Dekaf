@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from stress_timeout import budget
+from stress_timeout import VALIDATION_WARMUP_SECONDS, budget
 
 
 class StressTimeoutTests(unittest.TestCase):
@@ -18,8 +18,8 @@ class StressTimeoutTests(unittest.TestCase):
         self.assertIsNotNone(selection)
         for baseline, segments, duration, warmup, expected in (
             ("", 3, 15, 3600, 154),
-            ("a" * 40, 3, 15, 900, 230),
-            ("a" * 40, 4, 15, 900, 278),
+            ("a" * 40, 3, 15, 900, 171),
+            ("a" * 40, 4, 15, 900, 220),
             ("a" * 40, 4, 5, 180, 120),
             ("a" * 40, 4, 15, 999999, None),
         ):
@@ -53,7 +53,7 @@ class StressTimeoutTests(unittest.TestCase):
                 self.assertEqual(paired, actual["producer_samples"])
 
     def test_outbox_aba_budgets_two_warmups_for_each_sample_and_both_preflights(self):
-        for second_candidate, expected in ((False, 230), (True, 278)):
+        for second_candidate, expected in ((False, 171), (True, 220)):
             with self.subTest(second_candidate=second_candidate):
                 lane = dict(scenario="outbox", baseline_sha="a" * 40,
                             aba_second_candidate=second_candidate, timeout_minutes=120)
@@ -73,7 +73,7 @@ class StressTimeoutTests(unittest.TestCase):
                     budget({"include": [lane]}, 15, 999999)
 
     def test_outbox_accepts_hosted_limit_and_rejects_the_next_minute(self):
-        for warmup, expected in ((1680, 360), (1686, None)):
+        for warmup, expected in ((2791, 360), (2792, None)):
             with self.subTest(warmup=warmup):
                 lane = dict(scenario="outbox", baseline_sha="a" * 40, timeout_minutes=120)
                 if expected is None:
@@ -143,17 +143,43 @@ class StressTimeoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "360-minute"):
             budget({"include": [lane]}, 30, 999999)
 
+    def test_aba_preflights_use_minimum_warmup_independent_of_requested_warmup(self):
+        # 3 x (30 + 3 + 3.5) measured, 2 x (1 + 1/3 + 3.5) preflight, 15 setup.
+        matrix = {"include": [{"baseline_sha": "a" * 40, "timeout_minutes": 1}]}
+        self.assertEqual(135, budget(matrix, 30, 180)["include"][0]["timeout_minutes"])
+        matrix = {"include": [{"baseline_sha": "a" * 40, "timeout_minutes": 1}]}
+        self.assertEqual(165, budget(matrix, 30, 780)["include"][0]["timeout_minutes"])
+
+    def test_workflow_preflights_pass_the_budgeted_validation_warmup(self):
+        workflow = (Path(__file__).resolve().parents[1] / "workflows/stress-tests.yml").read_text(encoding="utf-8")
+        for label in ("validation-a", "validation-b"):
+            with self.subTest(label=label):
+                call = re.search(rf"run_aba {label} \\\n.*?\n(?P<last>.*?)\n", workflow, re.DOTALL)
+                self.assertIsNotNone(call)
+                self.assertTrue(call.group("last").rstrip().endswith(
+                    f'" 1 --producer-warmup-seconds {VALIDATION_WARMUP_SECONDS}'), call.group("last"))
+        self.assertIn('"${segment_warmup[@]}"', workflow)
+
+    def test_workflow_defaults_are_five_minutes_and_sixty_second_warmup(self):
+        workflow = (Path(__file__).resolve().parents[1] / "workflows/stress-tests.yml").read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"duration_minutes:\n(?:\s+\w+: .*\n)*?\s+default: '5'\n")
+        self.assertRegex(workflow, r"producer_warmup_seconds:\n(?:\s+\w+: .*\n)*?\s+default: '60'\n")
+        self.assertNotRegex(workflow, r"duration_minutes \|\| '(?!5')")
+        self.assertNotRegex(workflow, r"producer_warmup_seconds \|\| '(?!60')")
+        self.assertIn('--duration-minutes "${DURATION_MINUTES:-5}"', workflow)
+        self.assertIn('--warmup-seconds "${PRODUCER_WARMUP_SECONDS:-60}"', workflow)
+
     def test_thirty_minute_aba_includes_warmup_validation_and_drain(self):
         matrix = {"include": [{"baseline_sha": "a" * 40, "timeout_minutes": 90}]}
-        self.assertEqual(140, budget(matrix, 30, 180)["include"][0]["timeout_minutes"])
+        self.assertEqual(135, budget(matrix, 30, 180)["include"][0]["timeout_minutes"])
 
     def test_second_candidate_has_its_own_warmup_and_drain_budget(self):
         matrix = {"include": [{"baseline_sha": "a" * 40, "aba_second_candidate": True, "timeout_minutes": 120}]}
-        self.assertEqual(176, budget(matrix, 30, 180)["include"][0]["timeout_minutes"])
+        self.assertEqual(171, budget(matrix, 30, 180)["include"][0]["timeout_minutes"])
 
     def test_requested_duration_and_warmup_scale_budget(self):
         matrix = {"include": [{"baseline_sha": "a" * 40, "timeout_minutes": 90}]}
-        self.assertEqual(175, budget(matrix, 30, 600)["include"][0]["timeout_minutes"])
+        self.assertEqual(156, budget(matrix, 30, 600)["include"][0]["timeout_minutes"])
 
     def test_existing_larger_budget_is_preserved(self):
         matrix = {"include": [{"baseline_sha": "a" * 40, "timeout_minutes": 180}]}

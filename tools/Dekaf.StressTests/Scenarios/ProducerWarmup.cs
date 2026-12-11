@@ -4,7 +4,7 @@ namespace Dekaf.StressTests.Scenarios;
 
 internal static class ProducerWarmup
 {
-    internal const int DefaultSeconds = 180;
+    internal const int DefaultSeconds = 60;
     internal const int MinimumSeconds = 20;
     internal const int CycleCount = 6;
 
