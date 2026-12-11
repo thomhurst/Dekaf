@@ -66,6 +66,13 @@ internal sealed class BrokerWindowController
     // the floor. Descent below this floor is allowed only while the controlled-delay EWMA
     // exceeds the delivery-latency target (see LatencyDescentPipelineQuanta).
     private const int MinimumPipelineQuanta = 8;
+    // Each connection keeps its own request pipeline in flight, so the on-target floor must
+    // grow with routing width: a three-connection adaptive broker walked the shared eight-
+    // quantum floor down to ~3 quanta per connection with delay at ~1 ms against a 5 ms
+    // target and lost 27% throughput, while the fixed three-connection lane held 16 quanta
+    // (run 48772487105). Five quanta per connection keeps that lane's healthy window
+    // reachable without lifting the single-connection floor.
+    private const int PerConnectionPipelineQuanta = 5;
     // floor(11 * 0.75) is the first accelerated candidate that remains at or above the
     // normal eight-quantum floor. Smaller windows use the normal step for deep descent.
     private const int MinimumAcceleratedDescentQuanta = 11;
@@ -90,6 +97,9 @@ internal sealed class BrokerWindowController
     // current window earns its goodput and falls back to the sparse schedule.
     private const int AcceleratedDescentIntervalEpochs = 6;
     private const int ProbeSettleEpochs = 2;
+    // Delay must stay over target for this many consecutive steady epochs (~1s) before it cuts
+    // an on-target probe backoff short, so a single burst does not undo the backoff.
+    private const int BackoffClampOverTargetEpochs = 2;
     private const int OuterProbeEvaluationEpochs = 6;
     private const int BaselineProbeEvaluationEpochs = 12;
     // A treatment must not remain active forever if coalescing briefly mixes generations.
@@ -118,6 +128,17 @@ internal sealed class BrokerWindowController
     // experiment that shows no delay gain has no business shrinking further.
     private const double DeepDescentDelayGainFactor = 0.90;
     private const double DelayGrowthTolerance = 1.25;
+    // On a multi-connection broker, a speculative down-probe is withheld while governed delay
+    // sits below this fraction of the target and callers are blocked on admission: the window
+    // is clipping demand without buying any latency the target asks for.
+    private const double DownProbeSpareDelayFraction = 0.5;
+    // An up-probe whose treatment delay grew past DelayGrowthTolerance by at least this
+    // fraction of the target has materially climbed toward the target. Such growth must pay
+    // for itself with goodput that grows by at least UpProbeDelayClimbGoodputShare of the
+    // relative window growth; noise-level passes ratcheted a three-connection window from
+    // 18 to 24-27 quanta and doubled delivery latency (run 48772487105).
+    private const double UpProbeDelayClimbTargetFraction = 0.25;
+    private const double UpProbeDelayClimbGoodputShare = 0.5;
     private const double EwmaWeight = 0.125;
     // Slow start stops doubling only when the delay EWMA is over target AND grew by at least
     // this factor since the previous doubling. Ambient delay that does not respond to the
@@ -146,6 +167,7 @@ internal sealed class BrokerWindowController
     private readonly long[] _minimumRttTimestamps = new long[SizeBucketCount];
 
     private long _capBytes;
+    private int _connectionCount;
     private long _windowBytes;
     private long _generation = 1;
     private BrokerWindowPhase _phase = BrokerWindowPhase.Steady;
@@ -168,6 +190,8 @@ internal sealed class BrokerWindowController
     private int _epochsUntilProbe = ProbeIntervalEpochs;
     private bool _probeDownNext = true;
     private int _consecutiveProbeFailures;
+    private bool _onTargetProbeBackoffActive;
+    private int _overTargetSteadyEpochs;
     private long _rejectedAcceleratedDescentBaseline;
     private bool _probeUsedAcceleratedDescent;
     private long _probeBaselineWindow;
@@ -190,8 +214,10 @@ internal sealed class BrokerWindowController
         long floorBytes,
         long capBytes,
         long initialRequestBytes,
-        bool latencyGovernorEnabled = false)
+        bool latencyGovernorEnabled = false,
+        int connectionCount = 1)
     {
+        _connectionCount = ClampConnectionCount(connectionCount);
         _floorBytes = Math.Max(1, floorBytes);
         _capBytes = Math.Max(_floorBytes, capBytes);
         _targetDelayTicks = Math.Max(1, (long)(targetSeconds * Stopwatch.Frequency));
@@ -233,9 +259,10 @@ internal sealed class BrokerWindowController
     private bool DelayOverTarget =>
         _latencyGovernorEnabled && GovernedDelayEwma > _targetDelayTicks;
 
-    internal BrokerWindowDecision SetCap(long capBytes)
+    internal BrokerWindowDecision SetCap(long capBytes, int connectionCount = 1)
     {
         _capBytes = Math.Max(_floorBytes, capBytes);
+        _connectionCount = ClampConnectionCount(connectionCount);
         if (_windowBytes > _capBytes)
         {
             _windowBytes = _capBytes;
@@ -397,7 +424,7 @@ internal sealed class BrokerWindowController
 
         return _phase switch
         {
-            BrokerWindowPhase.Steady => UpdateSteady(demand),
+            BrokerWindowPhase.Steady => UpdateSteady(demand, admissionPressure),
             BrokerWindowPhase.ProbeUp or BrokerWindowPhase.ProbeDown =>
                 EvaluateCapacityProbe(goodput, controlledDelayTicks),
             _ => CurrentDecision()
@@ -433,20 +460,23 @@ internal sealed class BrokerWindowController
         SaturatingMultiply(_requestQuantumBytes, InitialRequestQuanta),
         _capBytes);
 
-    private BrokerWindowDecision UpdateSteady(bool demand)
+    private BrokerWindowDecision UpdateSteady(bool demand, bool admissionPressure)
     {
         if (!demand)
         {
             return CurrentDecision();
         }
 
+        bool descentBias = DelayOverTarget;
+        ClampOnTargetBackoffWhenOverTarget(descentBias);
         if (--_epochsUntilProbe > 0)
         {
             return CurrentDecision();
         }
 
-        bool descentBias = DelayOverTarget;
-        if ((_probeDownNext || descentBias) && _windowBytes > ProbeFloorBytes(descentBias))
+        if ((_probeDownNext || descentBias)
+            && _windowBytes > ProbeFloorBytes(descentBias)
+            && !WithholdSpeculativeDownProbe(descentBias, admissionPressure))
         {
             return StartDownProbe(descentBias);
         }
@@ -470,6 +500,49 @@ internal sealed class BrokerWindowController
             requestedWindow);
     }
 
+    /// <summary>On-target failures back the probe schedule off up to ~4 minutes. When delay
+    /// then stays over target, that backoff no longer describes the broker: a burst filling
+    /// the window built a standing queue that only a descent removes (run 48772487105: p95
+    /// 34 ms for eight minutes at the initial 16-quantum window). Bring the next probe forward
+    /// to the accelerated descent interval and restart the backoff.</summary>
+    private void ClampOnTargetBackoffWhenOverTarget(bool delayOverTarget)
+    {
+        if (!delayOverTarget)
+        {
+            _overTargetSteadyEpochs = 0;
+            return;
+        }
+
+        if (++_overTargetSteadyEpochs < BackoffClampOverTargetEpochs
+            || !_onTargetProbeBackoffActive)
+        {
+            return;
+        }
+
+        _onTargetProbeBackoffActive = false;
+        _consecutiveProbeFailures = 0;
+        _epochsUntilProbe = Math.Min(_epochsUntilProbe, AcceleratedDescentIntervalEpochs);
+    }
+
+    /// <summary>A multi-connection broker whose callers block on admission while governed
+    /// delay is well under target has no latency to buy by shrinking: a down-probe there only
+    /// passes on goodput noise and walks the shared window under per-connection pipelines.
+    /// Probe upward instead, where the blocked-demand threshold and the delay-climb guard
+    /// decide whether the extra window earns its keep.</summary>
+    private bool WithholdSpeculativeDownProbe(bool descentBias, bool admissionPressure)
+    {
+        return !descentBias
+            && _latencyGovernorEnabled
+            && _connectionCount > 1
+            && admissionPressure
+            && GovernedDelayEwma < _targetDelayTicks * DownProbeSpareDelayFraction;
+    }
+
+    private static int ClampConnectionCount(int connectionCount)
+    {
+        return Math.Clamp(connectionCount, 1, int.MaxValue / PerConnectionPipelineQuanta);
+    }
+
     private BrokerWindowDecision StartDownProbe(bool descentBias)
     {
         // A rejected coarse step only proves that candidate was too small. Retry the same
@@ -490,14 +563,19 @@ internal sealed class BrokerWindowController
             requestedWindow);
     }
 
-    /// <summary>Lowest window a down-probe may propose. The legacy eight-quantum floor holds
-    /// while latency is on target; descent below it is justified only by a missed target,
-    /// and even then each step must pass the paired goodput guard.</summary>
+    /// <summary>Lowest window a down-probe may propose. The connection-scaled pipeline floor
+    /// holds while latency is on target; descent below it is justified only by a missed
+    /// target, and even then each step must pass the paired goodput guard.</summary>
     private long ProbeFloorBytes(bool descentBias)
     {
-        return QuantaFloorBytes(
-        descentBias ? LatencyDescentPipelineQuanta : MinimumPipelineQuanta);
+        return descentBias
+            ? QuantaFloorBytes(LatencyDescentPipelineQuanta)
+            : OnTargetPipelineFloorBytes;
     }
+
+    private long OnTargetPipelineFloorBytes => QuantaFloorBytes(Math.Max(
+        MinimumPipelineQuanta,
+        PerConnectionPipelineQuanta * _connectionCount));
 
     private BrokerWindowDecision StartCapacityProbe(
         BrokerWindowPhase phase,
@@ -586,13 +664,24 @@ internal sealed class BrokerWindowController
         double delayLimit = Math.Max(
             _targetDelayTicks,
             _probeBaselineDelayTicks * DelayGrowthTolerance);
-        double goodputThreshold = probingUp
-            ? _probeSawAdmissionPressure
-                ? BlockedUpProbeGoodputThreshold
-                : UpProbeGoodputThreshold
-            : DownProbeGoodputThreshold;
+        // Growth that materially climbs toward the target must buy goodput in proportion to
+        // the window it adds; blocked demand alone no longer lowers the bar to "not worse".
+        bool delayClimbed = probingUp
+            && treatmentDelayTicks > _probeBaselineDelayTicks * DelayGrowthTolerance
+            && treatmentDelayTicks - _probeBaselineDelayTicks
+                >= _targetDelayTicks * UpProbeDelayClimbTargetFraction;
+        double goodputThreshold = !probingUp
+            ? DownProbeGoodputThreshold
+            : delayClimbed
+                ? Math.Max(
+                    UpProbeGoodputThreshold,
+                    1 + (((double)_probeCandidateWindow / _probeBaselineWindow) - 1)
+                        * UpProbeDelayClimbGoodputShare)
+                : _probeSawAdmissionPressure
+                    ? BlockedUpProbeGoodputThreshold
+                    : UpProbeGoodputThreshold;
         bool deepDescent = !probingUp
-            && _probeCandidateWindow < QuantaFloorBytes(MinimumPipelineQuanta);
+            && _probeCandidateWindow < OnTargetPipelineFloorBytes;
         // The governed delay includes the epoch's worst admission-block wait, so a descent
         // that only converts in-window queueing into blocked callers shows no delay gain and
         // fails deep descent, while growth that manufactures queueing trips the delay veto.
@@ -645,13 +734,18 @@ internal sealed class BrokerWindowController
         // 29541359283), yet while the target is missed the failed experiments ARE the search
         // for a way out, and throttling them froze the window at the slow-start ceiling for
         // most of a run (run 29552281754, A-B-A REGRESSION).
-        _epochsUntilProbe = !probingUp
+        bool acceleratedDescent = !probingUp
             && succeeded
-            && _probeBaselineDelayTicks > _targetDelayTicks
+            && _probeBaselineDelayTicks > _targetDelayTicks;
+        _onTargetProbeBackoffActive = !acceleratedDescent
+            && !DelayOverTarget
+            && _consecutiveProbeFailures > 0;
+        _epochsUntilProbe = acceleratedDescent
             ? AcceleratedDescentIntervalEpochs
-            : DelayOverTarget
-                ? ProbeIntervalEpochs
-                : ProbeIntervalEpochs << _consecutiveProbeFailures;
+            : _onTargetProbeBackoffActive
+                ? ProbeIntervalEpochs << _consecutiveProbeFailures
+                : ProbeIntervalEpochs;
+        _overTargetSteadyEpochs = 0;
         _unqualifiedProbeEpochs = 0;
         ResetProbeExperiment();
         _probeUsedAcceleratedDescent = false;

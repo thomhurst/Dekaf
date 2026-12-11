@@ -99,7 +99,8 @@ internal sealed class BrokerUnackedByteBudget
         double lingerSeconds = 0,
         bool enableDiagnostics = false,
         long initialRequestBytes = 0,
-        long? coldStartBudgetBytes = null)
+        long? coldStartBudgetBytes = null,
+        int connectionCount = 1)
     {
         long floor = Math.Max(1, floorBytes);
         _floorBytes = floor;
@@ -117,7 +118,8 @@ internal sealed class BrokerUnackedByteBudget
             floor,
             cap,
             initialRequestBytes,
-            latencyGovernorEnabled: coldStartBudgetBytes is not null && targetSeconds > 0);
+            latencyGovernorEnabled: coldStartBudgetBytes is not null && targetSeconds > 0,
+            connectionCount);
         if (coldStartBudgetBytes is { } coldStartBudget)
         {
             _ = ArmColdStartWave(coldStartBudget);
@@ -395,10 +397,14 @@ internal sealed class BrokerUnackedByteBudget
         SetCap(capBytes, coldStartBudgetBytes: null, nowTicks);
     }
 
-    public void SetCap(long capBytes, long? coldStartBudgetBytes, long nowTicks)
+    public void SetCap(
+        long capBytes,
+        long? coldStartBudgetBytes,
+        long nowTicks,
+        int connectionCount = 1)
     {
         _ = nowTicks;
-        BrokerWindowDecision decision = _controller.SetCap(capBytes);
+        BrokerWindowDecision decision = _controller.SetCap(capBytes, connectionCount);
         if (_awaitingInitialAcknowledgement && coldStartBudgetBytes is { } coldStartBudget)
         {
             decision = ArmColdStartWave(coldStartBudget);
