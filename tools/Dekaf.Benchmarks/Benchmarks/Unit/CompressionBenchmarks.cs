@@ -187,6 +187,10 @@ public class CompressionBenchmarks
             decompressedBudget: _fetchBudget);
         var reader = new KafkaProtocolReader(wire);
         using var batch = RecordBatch.Read(ref reader, _registry);
+
+        // Read leaves a fetched batch compressed in the response buffer; the consumer decompresses it on
+        // first record access. Do that here so the case measures the decode, buffer growth, and budget charge.
+        batch.EnsureRecordDataDecompressed();
         return batch.BaseOffset;
     }
 
