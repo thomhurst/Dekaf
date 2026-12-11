@@ -354,10 +354,24 @@ public sealed class ShareFetchAcknowledgementBatch
     {
         writer.WriteInt64(FirstOffset);
         writer.WriteInt64(LastOffset);
-        writer.WriteCompactArray(
-            AcknowledgeTypes,
-            static (ref KafkaProtocolWriter w, byte t) => w.WriteInt8((sbyte)t));
+        WriteAcknowledgeTypes(ref writer, AcknowledgeTypes);
         writer.WriteEmptyTaggedFields();
+    }
+
+    // Shared by ShareAcknowledge batches. Client batches are byte arrays, written in one copy.
+    internal static void WriteAcknowledgeTypes(ref KafkaProtocolWriter writer, IReadOnlyList<byte> acknowledgeTypes)
+    {
+        writer.WriteUnsignedVarInt(acknowledgeTypes.Count + 1);
+        if (acknowledgeTypes is byte[] array)
+        {
+            writer.WriteRawBytes(array);
+            return;
+        }
+
+        for (int index = 0; index < acknowledgeTypes.Count; index++)
+        {
+            writer.WriteInt8((sbyte)acknowledgeTypes[index]);
+        }
     }
 
     public static ShareFetchAcknowledgementBatch Read(ref KafkaProtocolReader reader)

@@ -33,7 +33,7 @@ public class ShareAcknowledgementAllocationBenchmarks
         }
 
         AcknowledgementBatchData batch = wire[_partition][0];
-        if (batch.FirstOffset != 0 || batch.LastOffset != RecordCount - 1 || batch.AcknowledgeTypes.Length != RecordCount)
+        if (batch.FirstOffset != 0 || batch.LastOffset != RecordCount - 1 || batch.OffsetCount != RecordCount)
         {
             throw new InvalidOperationException("Acknowledgements did not cover every delivered offset.");
         }
@@ -41,7 +41,7 @@ public class ShareAcknowledgementAllocationBenchmarks
         for (int index = 0; index < RecordCount; index++)
         {
             AcknowledgeType expected = Mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : Disposition(index);
-            if (batch.AcknowledgeTypes[index] != (byte)expected)
+            if (batch.GetAcknowledgeType(index) != (byte)expected)
             {
                 throw new InvalidOperationException("An acknowledgement disposition changed.");
             }
@@ -66,7 +66,7 @@ public class ShareAcknowledgementAllocationBenchmarks
     [InvocationCount(1)]
     public int MaterializeWireBatch()
     {
-        return _pending.Flush()[_partition][0].AcknowledgeTypes.Length;
+        return _pending.Flush()[_partition][0].OffsetCount;
     }
 
     private AcknowledgementTracker Accumulate()

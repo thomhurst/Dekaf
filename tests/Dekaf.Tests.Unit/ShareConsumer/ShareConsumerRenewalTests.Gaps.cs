@@ -318,6 +318,47 @@ public sealed partial class ShareConsumerRenewalTests
     }
 
     [Test]
+    public async Task RenewalReceipt_GapRange_DoesNotWalkMissingOffsets()
+    {
+        await using Fixture fixture = CreateFixture(new CapturingConnection(ApiKey.ShareFetch, 2));
+        ((IHostedShareConsumer)fixture.Consumer).ObserveAcknowledgements(static _ =>
+        {
+        });
+        fixture.Consumer.Acknowledge(CreateRecord(offset: 42), AcknowledgeType.Renew);
+
+        // The hosted receipt runs after the broker accepted the request. A compacted hole wider
+        // than int.MaxValue offsets must not overflow OffsetCount there, and the compact Renew
+        // run in the same partition must still stamp the renewed record.
+        var partition = new TopicPartition("topic", 0);
+        var batches = new List<AcknowledgementBatchData>
+        {
+            new(0, 41, AcknowledgementBatchData.AcceptTypes),
+            new(42, 42, AcknowledgementBatchData.RenewTypes),
+            new(1_000, 1_000 + 3_000_000_000L, AcknowledgementBatchData.GapTypes)
+        };
+        InvokePrivate(fixture.Consumer, "RecordRenewalReceipt",
+            new Dictionary<TopicPartition, List<AcknowledgementBatchData>> { [partition] = batches }, 123L);
+
+        await Assert.That(RenewedRecordReceiptTimestamps(fixture.Consumer)).IsEquivalentTo([-123L]);
+    }
+
+    private static List<long> RenewedRecordReceiptTimestamps(KafkaShareConsumer<string, string> consumer)
+    {
+        var renewed = (System.Collections.IDictionary)typeof(KafkaShareConsumer<string, string>)
+            .GetField("_renewedRecords", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(consumer)!;
+        var timestamps = new List<long>();
+        foreach (object? state in renewed.Values)
+        {
+            timestamps.Add((long)state!.GetType()
+                .GetProperty("ReceiptTimestamp", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(state)!);
+        }
+
+        return timestamps;
+    }
+
+    [Test]
     public async Task PollBatches_ExplicitAcknowledgements_DoNotSendUnacknowledgedRecordsAsGaps()
     {
         var connection = new CapturingConnection(ApiKey.ShareFetch, 2)
