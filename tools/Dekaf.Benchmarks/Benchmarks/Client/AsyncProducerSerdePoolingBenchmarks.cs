@@ -223,7 +223,7 @@ public class AsyncProducerSerdePoolingBenchmarks
 
     private static bool DrainOne(DekafProducer.RecordAccumulator accumulator, ref long offset)
     {
-        if (!accumulator.TryDrainBatch(out DekafProducer.ReadyBatch? batch))
+        if (!accumulator.TryDrainPublishedBatch(out DekafProducer.ReadyBatch? batch))
         {
             return false;
         }

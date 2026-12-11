@@ -262,7 +262,7 @@ public class CustomPartitionerFireHotPathBenchmarks
 
     private static bool DrainOne(RecordAccumulator accumulator)
     {
-        if (!accumulator.TryDrainBatch(out ReadyBatch? batch))
+        if (!accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
         {
             return false;
         }

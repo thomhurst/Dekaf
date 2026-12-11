@@ -151,7 +151,7 @@ public class AwaitedLingerAppendBenchmarks
 
     private void DrainAll()
     {
-        while (_accumulator.TryDrainBatch(out ReadyBatch? batch))
+        while (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
         {
             Retire(batch);
         }
@@ -174,7 +174,7 @@ public class AwaitedLingerAppendBenchmarks
         var spinner = new SpinWait();
         while (!ct.IsCancellationRequested)
         {
-            if (_accumulator.TryDrainBatch(out ReadyBatch? batch))
+            if (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
             {
                 Retire(batch);
                 spinner.Reset();

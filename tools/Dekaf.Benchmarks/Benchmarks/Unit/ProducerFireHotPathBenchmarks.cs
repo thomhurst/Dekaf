@@ -163,7 +163,7 @@ public class ProducerFireHotPathBenchmarks
         var spinner = new SpinWait();
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (_accumulator.TryDrainBatch(out ReadyBatch? batch))
+            if (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
             {
                 _accumulator.OnBatchExitsPipeline(batch);
                 _accumulator.ReleaseMemory(batch.DataSize);
