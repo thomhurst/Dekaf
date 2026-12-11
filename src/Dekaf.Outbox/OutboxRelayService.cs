@@ -50,7 +50,12 @@ public sealed partial class OutboxRelayService : BackgroundService
     private int _pendingBucketCount;
     private readonly int[]? _hintBuckets;
     private readonly bool[]? _readyBuckets;
-    private readonly bool[]? _ownedBucketFlags;
+    // Membership of _ownedBuckets by bucket number: lets a renewal tell gained buckets from
+    // kept ones without a scan, and filters bucket hints.
+    private readonly bool[] _ownedBucketFlags;
+    // Set when the notifier failed to take the last ownership snapshot, so the next renewal
+    // sends it again even if ownership did not change.
+    private bool _ownedSnapshotFailed;
     private bool _discoveryRequired = true;
     // Only one publisher call is in flight per relay. Its observer writes this
     // before completing the awaited operation, including during a blocked renewal.
@@ -132,11 +137,11 @@ public sealed partial class OutboxRelayService : BackgroundService
         _headRowBackoff = new TimeSpan[options.BucketCount];
         _headRowRecheck = new bool[options.BucketCount];
         _backoffJitter = new Random(StableSeed(options.RelayId));
+        _ownedBucketFlags = new bool[options.BucketCount];
         if (notifier is OutboxNotifier)
         {
             _hintBuckets = new int[options.BucketCount];
             _readyBuckets = new bool[options.BucketCount];
-            _ownedBucketFlags = new bool[options.BucketCount];
         }
 
         _metrics = new OutboxMetricState(options.MetricsName, _timeProvider);
@@ -264,7 +269,10 @@ public sealed partial class OutboxRelayService : BackgroundService
                     }
 
                     TimeSpan untilPoll = _options.PollInterval;
-                    if (_notifier is OutboxNotifier && !_discoveryRequired)
+                    // Without a notifier nothing but this timer ends the wait, and with bucket
+                    // hints a commit ends it with the bucket named; either way the next probe is
+                    // due a poll interval after the last one, not after this wait began.
+                    if ((_notifier is null or OutboxNotifier) && !_discoveryRequired)
                     {
                         untilPoll -= _timeProvider.GetElapsedTime(_probeTimestamp);
                     }
@@ -434,7 +442,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         for (int index = 0; index < hintCount; index++)
         {
             int bucket = _hintBuckets![index];
-            if ((uint)bucket < (uint)_options.BucketCount && _ownedBucketFlags![bucket] && !_readyBuckets![bucket])
+            if ((uint)bucket < (uint)_options.BucketCount && _ownedBucketFlags[bucket] && !_readyBuckets![bucket])
             {
                 _pendingBuckets[_pendingBucketCount++] = bucket;
             }
@@ -512,7 +520,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                 : _timeProvider.GetElapsedTime(_leaseTimestamp, started);
             if (_rebalanceTimestamp == 0 || _timeProvider.GetElapsedTime(_rebalanceTimestamp, started) >= _options.LeaseRenewInterval)
             {
-                await RefreshLeasesAsync(cancellationToken).ConfigureAwait(false);
+                await RefreshLeasesAsync(keepReadiness: true, cancellationToken).ConfigureAwait(false);
                 leaseAge = LeaseAge();
             }
 
@@ -544,9 +552,10 @@ public sealed partial class OutboxRelayService : BackgroundService
                     MergeHintedBuckets(hintCount);
                 }
             }
-            else
+            else if (_notifier is not null)
             {
-                // Existing custom notifiers carry no consumable bucket identity.
+                // A custom notifier's wake-up names no bucket, so an empty ready list is
+                // probed. Without a notifier only the poll interval finds new rows.
                 discover |= _pendingBucketCount == 0;
             }
 
@@ -953,9 +962,11 @@ public sealed partial class OutboxRelayService : BackgroundService
         }
 
         _ownedBuckets = [];
+        Array.Clear(_ownedBucketFlags);
         Volatile.Write(ref _metrics.OwnedBuckets, 0);
         _leaseTimestamp = 0;
         _rebalanceTimestamp = 0;
+        CancelRenewalDelay();
         ResetDiscoveryState();
         ClearMetricsLease();
         _leaseGeneration++;
@@ -982,9 +993,11 @@ public sealed partial class OutboxRelayService : BackgroundService
         try
         {
             bucketNotifier.SetOwnedBuckets(buckets);
+            _ownedSnapshotFailed = false;
         }
         catch (Exception ex)
         {
+            _ownedSnapshotFailed = true;
             // The snapshot only filters wake-ups. A relay that cannot publish it still finds
             // its rows by polling, and must not stop over a hint.
             LogNotifierFailed(ex);
@@ -1009,42 +1022,6 @@ public sealed partial class OutboxRelayService : BackgroundService
         return prefix;
     }
 
-    /// <summary>
-    /// A bucket this relay did not hold until now may have been drained by a peer meanwhile,
-    /// so the row it backed off for can be gone. Its head row is fetched once at the next
-    /// cycle: any other row goes out, and the same row waits out its backoff. An acquisition
-    /// can leave out a bucket nobody else could take (a store keeps a lease whose stored
-    /// expiry is later than this host's clock computes), so being left out never ends the
-    /// backoff by itself. Only buckets with a failing head row are looked up, so a healthy
-    /// relay pays one array read per bucket per renewal.
-    /// </summary>
-    private void RecheckHeadOfRegainedBuckets(IReadOnlyList<int> held, IReadOnlyList<int> acquired)
-    {
-        for (int index = 0; index < acquired.Count; index++)
-        {
-            int bucket = acquired[index];
-            if ((uint)bucket >= (uint)_headRowFailures.Length || _headRowFailures[bucket] == 0)
-            {
-                continue;
-            }
-
-            bool stillHeld = false;
-            for (int heldIndex = 0; heldIndex < held.Count; heldIndex++)
-            {
-                if (held[heldIndex] == bucket)
-                {
-                    stillHeld = true;
-                    break;
-                }
-            }
-
-            if (!stillHeld)
-            {
-                _headRowRecheck[bucket] = true;
-            }
-        }
-    }
-
     private void RecordHeadRowFailure(int bucket, OutboxMessage row, Exception error, int unackedCount)
     {
         if (_headRowFailures[bucket] == 0 || _headRowMessageIds[bucket] != row.MessageId)
@@ -1059,7 +1036,11 @@ public sealed partial class OutboxRelayService : BackgroundService
         LogHeadRowStillFailing(error, bucket, row.MessageId, ++_headRowFailures[bucket]);
     }
 
-    private async Task RefreshLeasesAsync(CancellationToken cancellationToken)
+    /// <param name="keepReadiness">
+    /// Whether ready buckets that are still owned stay ready when the renewal gains no bucket.
+    /// False for a renewal in the middle of a sweep, which rewrites the ready list in place.
+    /// </param>
+    private async Task RefreshLeasesAsync(bool keepReadiness, CancellationToken cancellationToken)
     {
         // Observe a stalled relay's expired set before reacquisition replaces its timestamp.
         if (_ownedBuckets.Count > 0 && LeaseAge() >= _options.LeaseDuration)
@@ -1089,29 +1070,84 @@ public sealed partial class OutboxRelayService : BackgroundService
 
         _leaseTimestamp = acquisitionTimestamp;
         _rebalanceTimestamp = acquisitionTimestamp;
-        _pendingBucketCount = 0;
-        _discoveryRequired = true;
         _leaseGeneration++;
+        // The carried renewal timer counted from the lease this acquisition replaced.
+        CancelRenewalDelay();
 
         if (acquired.Count != _ownedBuckets.Count)
         {
             LogLeasesChanged(_options.RelayId, acquired.Count, _options.BucketCount);
         }
 
-        RecheckHeadOfRegainedBuckets(_ownedBuckets, acquired);
+        // _ownedBucketFlags still describes the buckets held until now; an expired lease
+        // cleared it above, so after one every acquired bucket counts as gained.
+        bool gained = false;
+        for (int index = 0; index < acquired.Count; index++)
+        {
+            int bucket = acquired[index];
+            if ((uint)bucket < (uint)_ownedBucketFlags.Length && _ownedBucketFlags[bucket])
+            {
+                continue;
+            }
+
+            gained = true;
+            // A bucket this relay did not hold until now may have been drained by a peer
+            // meanwhile, so the row it backed off for can be gone. Its head row is fetched once
+            // at the next cycle: any other row goes out, and the same row waits out its
+            // backoff. An acquisition can leave out a bucket nobody else could take (a store
+            // keeps a lease whose stored expiry is later than this host's clock computes), so
+            // being left out never ends the backoff by itself.
+            if ((uint)bucket < (uint)_headRowFailures.Length && _headRowFailures[bucket] > 0)
+            {
+                _headRowRecheck[bucket] = true;
+            }
+        }
+
+        bool ownershipChanged = gained || acquired.Count != _ownedBuckets.Count;
         _ownedBuckets = acquired;
         _previousBuckets = acquired;
-        if (_ownedBucketFlags is not null)
+        if (ownershipChanged)
         {
             Array.Clear(_ownedBucketFlags);
             for (int index = 0; index < acquired.Count; index++)
             {
-                _ownedBucketFlags[acquired[index]] = true;
+                int bucket = acquired[index];
+                if ((uint)bucket < (uint)_ownedBucketFlags.Length)
+                {
+                    _ownedBucketFlags[bucket] = true;
+                }
             }
         }
 
+        if (gained || !keepReadiness)
+        {
+            // A gained bucket's rows are unknown until probed.
+            ResetDiscoveryState();
+        }
+        else if (ownershipChanged)
+        {
+            // Continuous ownership of every bucket still held: their readiness, and the time
+            // of the last probe, still hold. Only the buckets given up leave the ready list,
+            // so a steady renewal adds no probe to the poll interval.
+            int retained = 0;
+            for (int index = 0; index < _pendingBucketCount; index++)
+            {
+                int bucket = _pendingBuckets[index];
+                if ((uint)bucket < (uint)_ownedBucketFlags.Length && _ownedBucketFlags[bucket])
+                {
+                    _pendingBuckets[retained++] = bucket;
+                }
+            }
+
+            _pendingBucketCount = retained;
+        }
+
         UpdateMetricsLease();
-        PublishOwnedBuckets(acquired);
+        if (ownershipChanged || _ownedSnapshotFailed)
+        {
+            PublishOwnedBuckets(acquired);
+        }
+
         Volatile.Write(ref _metrics.OwnedBuckets, acquired.Count);
     }
 
