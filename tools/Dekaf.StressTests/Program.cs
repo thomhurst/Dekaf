@@ -391,6 +391,23 @@ public static class Program
         }
 
         DateTime runCompletedAt = DateTime.UtcNow;
+
+        // The consumer and transactional topics disable retention, and 1-broker CI lanes
+        // reuse one external broker across harness processes. Each paired sample seeds its
+        // own consumer topic, so a leaked one would leave its data on the fixed-size log
+        // dir and the next sample's seed could fill it.
+        foreach (string replayTopic in transactionalTopics.Values.Append(consumerTopic))
+        {
+            try
+            {
+                await kafka.DeleteTopicAsync(replayTopic).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Warning: failed to delete retention-free topic {replayTopic}: {ex.Message}");
+            }
+        }
+
         string? pairedClientOrder = options.Client.Equals("all", StringComparison.OrdinalIgnoreCase)
             ? NormalizePairedClientOrder(Environment.GetEnvironmentVariable("STRESS_CLIENT_ORDER"))
             : null;
