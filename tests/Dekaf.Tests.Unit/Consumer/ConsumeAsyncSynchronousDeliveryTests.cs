@@ -12,7 +12,8 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// The <c>ConsumeAsync</c> stream delivers every record after the first of a fetch without
 /// resuming its async iterator (issue #5066). These tests cover each case where that synchronous
 /// path hands control back to the iterator: a due poll refresh, a seek at the yield point, a
-/// deserializer failure, and a record filter that rejects records.
+/// deserializer failure, and a record filter that rejects records. The poll refresh test also covers
+/// asynchronous deserializers, which never take the synchronous path.
 /// </summary>
 public sealed class ConsumeAsyncSynchronousDeliveryTests
 {
@@ -140,22 +141,60 @@ public sealed class ConsumeAsyncSynchronousDeliveryTests
         await Assert.That(offsets).IsEquivalentTo(expected);
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ConsumeAsync_FetchLongerThanPollRefreshInterval_RefreshesThePollEveryInterval(bool asyncValueDeserializer)
+    {
+        // A grouped consumer must keep recording polls while it drains a long fetch, or it
+        // exceeds MaxPollIntervalMs and loses its assignment while consuming continuously.
+        const int RecordCount = 100;
+        using var cancellation = new CancellationTokenSource();
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(
+            OffsetCommitMode.Manual,
+            Serializers.String,
+            recordFilter: null,
+            CreateFetch(0, RecordCount),
+            groupId: "fast-path-group",
+            asyncValueDeserializer: asyncValueDeserializer ? new AsyncStringDeserializer() : null);
+        object coordinator = GetField(consumer, "_coordinator");
+        long pollsBefore = GetPollVersion(coordinator);
+
+        int delivered = 0;
+        await foreach (ConsumeResult<string, string> result in consumer.ConsumeAsync(cancellation.Token))
+        {
+            await Assert.That(result.Value).IsEqualTo($"value-{delivered}");
+            if (++delivered == RecordCount)
+            {
+                break;
+            }
+        }
+
+        // One refresh per 32 records: at records 32, 64 and 96.
+        await Assert.That(GetPollVersion(coordinator) - pollsBefore)
+            .IsGreaterThanOrEqualTo(RecordCount / KafkaConsumer<string, string>.PollRefreshRecordInterval);
+    }
+
     private static KafkaConsumer<string, string> CreateConsumer(
         OffsetCommitMode offsetCommitMode,
         IDeserializer<string> valueDeserializer,
         IConsumerRecordFilter? recordFilter,
-        PendingFetchData fetch)
+        PendingFetchData fetch,
+        string? groupId = null,
+        IAsyncDeserializer<string>? asyncValueDeserializer = null)
     {
         var consumer = new KafkaConsumer<string, string>(
             new ConsumerOptions
             {
                 BootstrapServers = ["localhost:9092"],
+                GroupId = groupId,
                 OffsetCommitMode = offsetCommitMode,
                 QueuedMinMessages = 1,
                 RecordFilter = recordFilter,
             },
             Serializers.String,
-            valueDeserializer);
+            valueDeserializer,
+            asyncValueDeserializer: asyncValueDeserializer);
 
         consumer.Assign(new TopicPartition(Topic, Partition));
         SetField(consumer, "_initialized", true);
@@ -203,6 +242,13 @@ public sealed class ConsumeAsyncSynchronousDeliveryTests
             .GetValue(consumer)!;
     }
 
+    private static long GetPollVersion(object coordinator)
+    {
+        return (long)coordinator.GetType()
+            .GetField("_pollVersion", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(coordinator)!;
+    }
+
     private static void SetField(KafkaConsumer<string, string> consumer, string name, object value)
     {
         typeof(KafkaConsumer<string, string>)
@@ -221,6 +267,17 @@ public sealed class ConsumeAsyncSynchronousDeliveryTests
             }
 
             return value;
+        }
+    }
+
+    private sealed class AsyncStringDeserializer : IAsyncDeserializer<string>
+    {
+        public ValueTask<string> DeserializeAsync(
+            ReadOnlyMemory<byte> data,
+            SerializationContext context,
+            CancellationToken cancellationToken = default)
+        {
+            return new ValueTask<string>(Encoding.UTF8.GetString(data.Span));
         }
     }
 

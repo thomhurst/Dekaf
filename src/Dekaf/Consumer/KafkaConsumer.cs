@@ -5237,11 +5237,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         yield return nextResult;
 
                         // The enumerator may have delivered further records of `pending` without
-                        // resuming here; take back its countdown and any step it stopped at.
-                        recordsUntilPollRefresh = stream.Disarm();
-                        if (stream.HasHandoff)
+                        // resuming here; take back its countdown and any step it stopped at. The
+                        // asynchronous path never arms it, so it keeps its own countdown.
+                        if (!usesAsyncDeserialization)
                         {
-                            continue;
+                            recordsUntilPollRefresh = stream.Disarm();
+                            if (stream.HasHandoff)
+                            {
+                                continue;
+                            }
                         }
 
                         // User code at the yield point may have called Seek/Assign, which

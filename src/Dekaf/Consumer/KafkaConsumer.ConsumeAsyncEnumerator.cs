@@ -88,7 +88,9 @@ public sealed partial class KafkaConsumer<TKey, TValue>
         }
 
         /// <summary>
-        /// Called by the iterator when it resumes after an armed yield. Returns the poll refresh
+        /// Called by the iterator when it resumes after an armed yield, and only then: the countdown
+        /// it returns is the one <see cref="Arm"/> stored. <see cref="HasHandoff"/> is only set while
+        /// armed, so the iterator reads it straight after this call. Returns the poll refresh
         /// countdown after the records the fast path delivered, and rethrows a fast-path failure
         /// inside the iterator so its cleanup runs exactly as for a failure it hit itself.
         /// </summary>
