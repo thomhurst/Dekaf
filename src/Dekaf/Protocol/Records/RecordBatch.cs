@@ -1729,7 +1729,6 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     /// </returns>
     public int Write(IBufferWriter<byte> output, CompressionType compression = CompressionType.None, CompressionCodecRegistry? codecs = null)
     {
-        var writer = new KafkaProtocolWriter(output);
         IReadOnlyList<Record> records = Records;
 
         // Determine the effective compression and records data to write.
@@ -1796,73 +1795,27 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
                 }
             }
 
-            // Calculate batch length: from partition leader epoch to end
-            // 4 (partition leader epoch) + 1 (magic) + 4 (crc) + 2 (attributes) +
-            // 4 (last offset delta) + 8 (base timestamp) + 8 (max timestamp) +
-            // 8 (producer id) + 2 (producer epoch) + 4 (base sequence) + 4 (records count) + records
             int recordsLength = recordsAreSegmented
                 ? checked((int)segmentedRecords.Length)
                 : compressedRecords.Length;
-            int batchLength = BatchHeaderSize + recordsLength;
 
-            writer.WriteInt64(BaseOffset);
-            writer.WriteInt32(batchLength);
-            writer.WriteInt32(PartitionLeaderEpoch);
-            writer.WriteUInt8(Magic);
-
-            // CRC content size: 2 (attributes) + 4 (lastOffsetDelta) + 8 (baseTimestamp) +
-            // 8 (maxTimestamp) + 8 (producerId) + 2 (producerEpoch) + 4 (baseSequence) +
-            // 4 (recordsCount) + compressedRecords = 40 + records
-            int crcContentSize = CrcContentFixedSize + recordsLength;
-
-            // Get one contiguous span for CRC (4 bytes) + content, write content directly,
-            // calculate CRC, and backpatch. This avoids a crcBuffer intermediate copy, but
-            // is the current contiguous-destination constraint documented on Write().
-            Span<byte> crcAndContentSpan = output.GetSpan(4 + crcContentSize);
-            Span<byte> contentSpan = crcAndContentSpan.Slice(4); // Content starts after CRC
-
-            short attributes = (short)Attributes;
-            if (effectiveCompression != CompressionType.None)
-            {
-                attributes = (short)((attributes & ~0x07) | (int)effectiveCompression);
-            }
-
-            int offset = 0;
-            BinaryPrimitives.WriteInt16BigEndian(contentSpan[offset..], attributes);
-            offset += 2;
-            BinaryPrimitives.WriteInt32BigEndian(contentSpan[offset..], LastOffsetDelta);
-            offset += 4;
-            BinaryPrimitives.WriteInt64BigEndian(contentSpan[offset..], BaseTimestamp);
-            offset += 8;
-            BinaryPrimitives.WriteInt64BigEndian(contentSpan[offset..], MaxTimestamp);
-            offset += 8;
-            BinaryPrimitives.WriteInt64BigEndian(contentSpan[offset..], ProducerId);
-            offset += 8;
-            BinaryPrimitives.WriteInt16BigEndian(contentSpan[offset..], ProducerEpoch);
-            offset += 2;
-            BinaryPrimitives.WriteInt32BigEndian(contentSpan[offset..], BaseSequence);
-            offset += 4;
-            BinaryPrimitives.WriteInt32BigEndian(contentSpan[offset..], records.Count);
-            offset += 4;
-            uint headerCrc = Crc32C.Compute(contentSpan[..CrcContentFixedSize]);
+            // One contiguous span for the whole header plus records: the CRC is backpatched in
+            // place, which is the contiguous-destination constraint documented on Write().
+            int encodedLength = TotalBatchHeaderSize + recordsLength;
+            Span<byte> destination = output.GetSpan(encodedLength);
+            WriteHeader(destination, recordsLength, effectiveCompression, compressedRecordsCrc);
             if (recordsAreSegmented)
             {
-                segmentedRecords.CopyTo(contentSpan[offset..]);
+                segmentedRecords.CopyTo(destination[TotalBatchHeaderSize..]);
             }
             else
             {
-                compressedRecords.CopyTo(contentSpan[offset..]);
+                compressedRecords.CopyTo(destination[TotalBatchHeaderSize..]);
             }
 
-            uint crc = Crc32C.Combine(headerCrc, compressedRecordsCrc, recordsLength);
-
-            // Backpatch CRC at the beginning
-            BinaryPrimitives.WriteInt32BigEndian(crcAndContentSpan, (int)crc);
-
-            // Advance the output by the full amount written.
             // Must happen before ReturnSerializationCache in the finally block,
             // because compressedRecords may reference the cache's buffer writer.
-            output.Advance(4 + crcContentSize);
+            output.Advance(encodedLength);
 
             return TotalBatchHeaderSize + recordsLength;
         }
@@ -1901,35 +1854,47 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
             return false;
         }
 
-        var writer = new KafkaProtocolWriter(output);
-        writer.WriteInt64(BaseOffset);
-        int encodedRecordsLength = checked((int)encodedRecords.Length);
-        writer.WriteInt32(BatchHeaderSize + encodedRecordsLength);
-        writer.WriteInt32(PartitionLeaderEpoch);
-        writer.WriteUInt8(Magic);
+        WriteHeader(
+            output.GetSpan(TotalBatchHeaderSize),
+            checked((int)encodedRecords.Length),
+            effectiveCompression,
+            encodedRecordsCrc);
+        output.Advance(TotalBatchHeaderSize);
+        return true;
+    }
 
-        Span<byte> crcAndContentSpan = output.GetSpan(sizeof(uint) + CrcContentFixedSize);
-        Span<byte> contentSpan = crcAndContentSpan[sizeof(uint)..];
+    /// <summary>
+    /// Writes the <see cref="TotalBatchHeaderSize"/>-byte batch header, from the base offset
+    /// through the record count, including the CRC over the header fields combined with
+    /// <paramref name="recordsCrc"/>, so each caller makes one GetSpan/Advance pair.
+    /// </summary>
+    private void WriteHeader(Span<byte> destination, int recordsLength, CompressionType effectiveCompression, uint recordsCrc)
+    {
+        destination = destination[..TotalBatchHeaderSize];
         short attributes = (short)Attributes;
         if (effectiveCompression != CompressionType.None)
         {
             attributes = (short)((attributes & ~0x07) | (int)effectiveCompression);
         }
 
-        BinaryPrimitives.WriteInt16BigEndian(contentSpan, attributes);
-        BinaryPrimitives.WriteInt32BigEndian(contentSpan[2..], LastOffsetDelta);
-        BinaryPrimitives.WriteInt64BigEndian(contentSpan[6..], BaseTimestamp);
-        BinaryPrimitives.WriteInt64BigEndian(contentSpan[14..], MaxTimestamp);
-        BinaryPrimitives.WriteInt64BigEndian(contentSpan[22..], ProducerId);
-        BinaryPrimitives.WriteInt16BigEndian(contentSpan[30..], ProducerEpoch);
-        BinaryPrimitives.WriteInt32BigEndian(contentSpan[32..], BaseSequence);
-        BinaryPrimitives.WriteInt32BigEndian(contentSpan[36..], Records.Count);
+        BinaryPrimitives.WriteInt64BigEndian(destination, BaseOffset);
+        BinaryPrimitives.WriteInt32BigEndian(destination[BatchLengthOffset..], BatchHeaderSize + recordsLength);
+        BinaryPrimitives.WriteInt32BigEndian(destination[BatchBodyOffset..], PartitionLeaderEpoch);
+        destination[CrcOffset - 1] = Magic;
 
-        uint headerCrc = Crc32C.Compute(contentSpan[..CrcContentFixedSize]);
-        uint crc = Crc32C.Combine(headerCrc, encodedRecordsCrc, encodedRecordsLength);
-        BinaryPrimitives.WriteInt32BigEndian(crcAndContentSpan, (int)crc);
-        output.Advance(sizeof(uint) + CrcContentFixedSize);
-        return true;
+        Span<byte> content = destination[CrcContentOffset..];
+        BinaryPrimitives.WriteInt16BigEndian(content, attributes);
+        BinaryPrimitives.WriteInt32BigEndian(content[2..], LastOffsetDelta);
+        BinaryPrimitives.WriteInt64BigEndian(content[6..], BaseTimestamp);
+        BinaryPrimitives.WriteInt64BigEndian(content[14..], MaxTimestamp);
+        BinaryPrimitives.WriteInt64BigEndian(content[22..], ProducerId);
+        BinaryPrimitives.WriteInt16BigEndian(content[30..], ProducerEpoch);
+        BinaryPrimitives.WriteInt32BigEndian(content[32..], BaseSequence);
+        BinaryPrimitives.WriteInt32BigEndian(content[36..], Records.Count);
+
+        uint headerCrc = Crc32C.Compute(content);
+        uint crc = Crc32C.Combine(headerCrc, recordsCrc, recordsLength);
+        BinaryPrimitives.WriteInt32BigEndian(destination[CrcOffset..], (int)crc);
     }
 
     internal bool CanWriteSegmented(CompressionType compression)

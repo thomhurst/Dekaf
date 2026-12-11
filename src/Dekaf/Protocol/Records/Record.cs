@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Dekaf.Serialization;
 
 namespace Dekaf.Protocol.Records;
@@ -111,56 +112,27 @@ public readonly record struct Record
     /// </summary>
     public void Write(ref KafkaProtocolWriter writer)
     {
-        // First calculate the record body size
+        int headerCount = EffectiveHeaderCount;
         int bodySize = CachedBodySize > 0
             ? CachedBodySize
-            : ComputeBodySize(TimestampDelta, OffsetDelta, IsKeyNull, Key.Length, IsValueNull, Value.Length, Headers, EffectiveHeaderCount);
+            : ComputeBodySize(TimestampDelta, OffsetDelta, IsKeyNull, Key.Length, IsValueNull, Value.Length, Headers, headerCount);
+        int encodedSize = checked(VarIntSize(bodySize) + bodySize);
 
-        // Write length as varint
-        writer.WriteVarInt(bodySize);
-
-        // Write attributes (always 0 for now)
-        writer.WriteInt8((sbyte)Attributes);
-
-        // Write timestamp delta as varlong (per Kafka spec)
-        writer.WriteVarLong(TimestampDelta);
-
-        // Write offset delta as varint
-        writer.WriteVarInt(OffsetDelta);
-
-        // Write key
-        if (IsKeyNull)
-        {
-            writer.WriteVarInt(-1);
-        }
-        else
-        {
-            writer.WriteVarInt(Key.Length);
-            writer.WriteRawBytes(Key.Span);
-        }
-
-        // Write value
-        if (IsValueNull)
-        {
-            writer.WriteVarInt(-1);
-        }
-        else
-        {
-            writer.WriteVarInt(Value.Length);
-            writer.WriteRawBytes(Value.Span);
-        }
-
-        // Write headers
-        int effectiveHeaderCount = EffectiveHeaderCount;
-        writer.WriteVarInt(effectiveHeaderCount);
-
-        if (Headers is not null)
-        {
-            for (int i = 0; i < effectiveHeaderCount; i++)
-            {
-                HeaderProtocol.Write(in Headers[i], ref writer);
-            }
-        }
+        // One reservation and one Advance per record instead of one interface call pair per field.
+        IBufferWriter<byte> output = writer.BufferWriter;
+        Encode(
+            output.GetSpan(encodedSize)[..encodedSize],
+            bodySize,
+            Attributes,
+            TimestampDelta,
+            OffsetDelta,
+            Key.Span,
+            IsKeyNull,
+            Value.Span,
+            IsValueNull,
+            Headers is null ? ReadOnlySpan<Header>.Empty : Headers.AsSpan(0, headerCount));
+        output.Advance(encodedSize);
+        writer.AddBytesWritten(encodedSize);
     }
 
     /// <summary>
@@ -567,6 +539,7 @@ public readonly record struct Record
         return size;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int ComputeBodySize(
         long timestampDelta,
         int offsetDelta,
@@ -584,7 +557,7 @@ public readonly record struct Record
 
         if (isKeyNull)
         {
-            size += VarIntSize(-1);
+            size += NullLengthSize;
         }
         else
         {
@@ -594,7 +567,7 @@ public readonly record struct Record
 
         if (isValueNull)
         {
-            size += VarIntSize(-1);
+            size += NullLengthSize;
         }
         else
         {
@@ -651,16 +624,32 @@ public readonly record struct Record
         bool isValueNull,
         ReadOnlySpan<Header> headers)
     {
+        Encode(destination, bodySize, attributes: 0, timestampDelta, offsetDelta, keyData, isKeyNull, valueData, isValueNull, headers);
+    }
+
+    /// <inheritdoc cref="Encode(Span{byte}, int, long, int, ReadOnlySpan{byte}, bool, ReadOnlySpan{byte}, bool, Header[], int)"/>
+    internal static void Encode(
+        Span<byte> destination,
+        int bodySize,
+        byte attributes,
+        long timestampDelta,
+        int offsetDelta,
+        ReadOnlySpan<byte> keyData,
+        bool isKeyNull,
+        ReadOnlySpan<byte> valueData,
+        bool isValueNull,
+        ReadOnlySpan<Header> headers)
+    {
         int offset = 0;
 
         WriteVarInt(destination, ref offset, bodySize);
-        destination[offset++] = 0; // record attributes
+        destination[offset++] = attributes;
         WriteVarLong(destination, ref offset, timestampDelta);
         WriteVarInt(destination, ref offset, offsetDelta);
 
         if (isKeyNull)
         {
-            WriteVarInt(destination, ref offset, -1);
+            destination[offset++] = NullLengthByte;
         }
         else
         {
@@ -671,7 +660,7 @@ public readonly record struct Record
 
         if (isValueNull)
         {
-            WriteVarInt(destination, ref offset, -1);
+            destination[offset++] = NullLengthByte;
         }
         else
         {
@@ -700,51 +689,133 @@ public readonly record struct Record
             "Record.ComputeBodySize and Record.Encode are out of sync.");
     }
 
+    /// <summary>Zigzag encoding of the -1 length that marks a null key, value or header value.</summary>
+    internal const byte NullLengthByte = 0x01;
+
+    /// <summary>Encoded size of the -1 null length.</summary>
+    internal const int NullLengthSize = 1;
+
+    private const int MaxVarIntBytes = 5;
+    private const int MaxVarLongBytes = 10;
+
+    /// <summary>
+    /// Writes a zigzag varint at <paramref name="offset"/>. Values below 64 (one byte) take a
+    /// single bounds-checked store; longer values check the remaining space once and then write
+    /// without per-byte bounds checks.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void WriteVarInt(Span<byte> destination, ref int offset, int value)
     {
         uint zigzag = (uint)((value << 1) ^ (value >> 31));
-        while (zigzag >= 0x80)
+        if (zigzag < 0x80)
         {
-            destination[offset++] = (byte)(zigzag | 0x80);
-            zigzag >>= 7;
+            destination[offset++] = (byte)zigzag;
+            return;
         }
 
-        destination[offset++] = (byte)zigzag;
+        WriteMultiByteVarUInt(destination, ref offset, zigzag);
     }
 
+    /// <inheritdoc cref="WriteVarInt(Span{byte}, ref int, int)"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void WriteVarLong(Span<byte> destination, ref int offset, long value)
     {
         ulong zigzag = (ulong)((value << 1) ^ (value >> 63));
-        while (zigzag >= 0x80)
+        if (zigzag < 0x80)
         {
-            destination[offset++] = (byte)(zigzag | 0x80);
-            zigzag >>= 7;
+            destination[offset++] = (byte)zigzag;
+            return;
         }
 
-        destination[offset++] = (byte)zigzag;
+        WriteMultiByteVarULong(destination, ref offset, zigzag);
     }
 
+    private static void WriteMultiByteVarUInt(Span<byte> destination, ref int offset, uint value)
+    {
+        int position = offset;
+        if (destination.Length - position < MaxVarIntBytes)
+        {
+            // Too close to the end for the unchecked loop: keep every store bounds-checked.
+            while (value >= 0x80)
+            {
+                destination[position++] = (byte)(value | 0x80);
+                value >>= 7;
+            }
+
+            destination[position++] = (byte)value;
+            offset = position;
+            return;
+        }
+
+        ref byte start = ref Unsafe.Add(ref MemoryMarshal.GetReference(destination), position);
+        int written = 0;
+        while (value >= 0x80)
+        {
+            Unsafe.Add(ref start, written++) = (byte)(value | 0x80);
+            value >>= 7;
+        }
+
+        Unsafe.Add(ref start, written++) = (byte)value;
+        offset = position + written;
+    }
+
+    private static void WriteMultiByteVarULong(Span<byte> destination, ref int offset, ulong value)
+    {
+        int position = offset;
+        if (destination.Length - position < MaxVarLongBytes)
+        {
+            while (value >= 0x80)
+            {
+                destination[position++] = (byte)(value | 0x80);
+                value >>= 7;
+            }
+
+            destination[position++] = (byte)value;
+            offset = position;
+            return;
+        }
+
+        ref byte start = ref Unsafe.Add(ref MemoryMarshal.GetReference(destination), position);
+        int written = 0;
+        while (value >= 0x80)
+        {
+            Unsafe.Add(ref start, written++) = (byte)(value | 0x80);
+            value >>= 7;
+        }
+
+        Unsafe.Add(ref start, written++) = (byte)value;
+        offset = position + written;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int VarIntSize(int value)
     {
         uint zigzag = (uint)((value << 1) ^ (value >> 31));
         return VarUIntSize(zigzag);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int VarLongSize(long value)
     {
         ulong zigzag = (ulong)((value << 1) ^ (value >> 63));
         return VarULongSize(zigzag);
     }
 
+    /// <summary>
+    /// Bytes in the unsigned LEB128 encoding of <paramref name="value"/>: <c>ceil(bits / 7)</c>,
+    /// computed as <c>(Log2 * 9 + 73) / 64</c> so the JIT emits a multiply and shift instead
+    /// of a division by 7.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int VarUIntSize(uint value)
     {
-        return (BitOperations.Log2(value | 1u) / 7) + 1;
+        return ((BitOperations.Log2(value | 1u) * 9) + 73) >> 6;
     }
 
+    /// <inheritdoc cref="VarUIntSize(uint)"/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int VarULongSize(ulong value)
     {
-        return (BitOperations.Log2(value | 1ul) / 7) + 1;
+        return ((BitOperations.Log2(value | 1ul) * 9) + 73) >> 6;
     }
 }

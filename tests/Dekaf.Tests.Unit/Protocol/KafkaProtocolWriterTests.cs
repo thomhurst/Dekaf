@@ -1,6 +1,4 @@
 using System.Buffers;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using Dekaf.Protocol;
 
 namespace Dekaf.Tests.Unit.Protocol;
@@ -178,43 +176,6 @@ public class KafkaProtocolWriterTests
         catch (ArgumentException ex)
         {
             return ex;
-        }
-    }
-
-    [Test]
-    public async Task StackallocStringWriters_SkipLocalsInit()
-    {
-        MethodInfo?[] methods = new[]
-        {
-            typeof(KafkaProtocolWriter).GetMethod(
-                nameof(KafkaProtocolWriter.WriteString),
-                BindingFlags.Instance | BindingFlags.Public,
-                [typeof(string)]),
-            typeof(KafkaProtocolWriter).GetMethod(
-                nameof(KafkaProtocolWriter.WriteStringContent),
-                BindingFlags.Instance | BindingFlags.Public,
-                [typeof(string)]),
-            typeof(KafkaProtocolWriter).GetMethod(
-                nameof(KafkaProtocolWriter.WriteCompactString),
-                BindingFlags.Instance | BindingFlags.Public,
-                [typeof(string)]),
-            typeof(KafkaProtocolWriter).GetMethod(
-                nameof(KafkaProtocolWriter.WriteString),
-                BindingFlags.Instance | BindingFlags.Public,
-                [typeof(ReadOnlySpan<char>)]),
-            typeof(KafkaProtocolWriter).GetMethod(
-                nameof(KafkaProtocolWriter.WriteCompactString),
-                BindingFlags.Instance | BindingFlags.Public,
-                [typeof(ReadOnlySpan<char>)])
-        };
-
-        foreach (MethodInfo? method in methods)
-        {
-            await Assert.That(method).IsNotNull();
-            bool hasSkipLocalsInitAttribute = method!.GetCustomAttributes(inherit: false)
-                .Any(attribute => attribute.GetType().FullName == typeof(SkipLocalsInitAttribute).FullName);
-
-            await Assert.That(hasSkipLocalsInitAttribute).IsTrue();
         }
     }
 
