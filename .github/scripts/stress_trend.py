@@ -118,10 +118,33 @@ def _in_clean_baseline(observation, metric):
     """
     if observation.get(f"{metric}Trend") == "regression":
         return False
+    return _shift_free_for(observation, metric)
+
+
+def _shift_free_for(observation, metric):
+    """Not environment-shifted, or shifted with this metric's level accepted (#4882)."""
     if not observation.get("environmentShiftSuspected", False):
         return True
     accepted = observation.get("baselineAccepted")
     return isinstance(accepted, dict) and metric in accepted.get("metrics", ())
+
+
+def _previous_observation(prior, metric, is_confluent):
+    """Latest prior observation that a consecutive-regression check may pair with.
+
+    For candidates, environment-shifted observations are skipped (unless a
+    maintainer accepted the metric's level on that observation), so a
+    host-shifted run cannot arm a repeated regression on the next clean run,
+    while a regression on either side of a shift still pairs with the last clean
+    verdict (#5044). A control's own regression is what marks its lane shifted,
+    so controls keep pairing with their immediate predecessor; they never gate.
+    """
+    if is_confluent:
+        return prior[-1] if prior else {}
+    return next(
+        (item for item in reversed(prior) if _shift_free_for(item, metric)),
+        {},
+    )
 
 
 def _delivered_rate_if_backlogged(result, control):
@@ -784,8 +807,8 @@ def evaluate_and_update(history, current_results, run_started_at):
         if _is_confluent(result)
     }
     family_throughput_regression = {}
-    # Dekaf baseline evaluations by lane, so a suite-wide host shift found once
-    # every observation is recorded can still downgrade the unpaired lanes.
+    # Dekaf baseline and intra-run evaluations by lane, so a suite-wide host shift
+    # found once every observation is recorded can still downgrade the unpaired lanes.
     dekaf_lane_evaluations = []
 
     for result in trend_results:
@@ -839,7 +862,7 @@ def evaluate_and_update(history, current_results, run_started_at):
                 continue
 
             trend_field = f"{metric}Trend"
-            previous_trend = prior[-1].get(trend_field) if prior else None
+            previous_trend = _previous_observation(prior, metric, is_confluent).get(trend_field)
             # Keep warned observations for consecutive-trend detection, but do not let
             # them widen the clean baseline used to judge the next run.
             history_values = [
@@ -971,7 +994,7 @@ def evaluate_and_update(history, current_results, run_started_at):
             )
             for metric, label, value, threshold, breached in threshold_metrics:
                 trend_field = f"{metric}Trend"
-                previous = prior[-1] if prior else {}
+                previous = _previous_observation(prior, metric, is_confluent)
                 previous_trend = previous.get(trend_field)
                 previous_value = previous.get(metric)
                 if (
@@ -992,7 +1015,7 @@ def evaluate_and_update(history, current_results, run_started_at):
                 failure_eligible = (
                     breached and repeated and corroborated and not is_confluent
                 )
-                evaluations.append({
+                threshold_evaluation = {
                     "scenario": _scenario_label(result),
                     "metric": metric,
                     "metricLabel": label,
@@ -1007,7 +1030,12 @@ def evaluate_and_update(history, current_results, run_started_at):
                     "thresholdBreach": breached,
                     "corroborated": corroborated,
                     "failureEligible": failure_eligible,
-                })
+                }
+                evaluations.append(threshold_evaluation)
+                if not is_confluent:
+                    dekaf_lane_evaluations.append(
+                        (_lane_identity(result), threshold_evaluation)
+                    )
                 observation[metric] = value
                 observation[trend_field] = status
 
@@ -1085,7 +1113,9 @@ def format_markdown(evaluations):
             f"> When the controls regressed in at least {SUITE_SHIFT_MIN_FRACTION:.0%} of the paired "
             f"lanes (and at least {SUITE_SHIFT_MIN_LANES}), the host pool changed: lanes "
             "without a Confluent control are excluded too, and their regressions warn "
-            "instead of failing.",
+            "instead of failing, including their intra-run steady-state and slope "
+            "breaches. Environment-shifted runs never count as the earlier half of a "
+            "repeated regression.",
         ])
 
     hosts = {}
@@ -1130,6 +1160,8 @@ def format_markdown(evaluations):
         if item.get("thresholdBreach"):
             if item.get("latencyThreshold"):
                 status = "Product bar missed (warning)"
+            elif item.get("environmentShiftSuspected"):
+                status = "Threshold breach (environment shift suspected, warning)"
             elif item.get("failureEligible"):
                 status = "Repeated threshold breach (fail)"
             elif item.get("corroborated") is False:
@@ -1170,11 +1202,12 @@ def emit_annotations(evaluations):
 
         if item.get("thresholdBreach"):
             level = "error" if item.get("failureEligible", False) else "warning"
-            prefix = (
-                "Latency product bar missed"
-                if item.get("latencyThreshold")
-                else "Intra-run threshold breach"
-            )
+            if item.get("latencyThreshold"):
+                prefix = "Latency product bar missed"
+            elif item.get("environmentShiftSuspected"):
+                prefix = "Intra-run threshold breach (environment shift suspected)"
+            else:
+                prefix = "Intra-run threshold breach"
         elif item.get("environmentShiftSuspected"):
             level = "warning"
             prefix = "Environment shift suspected"

@@ -62,8 +62,14 @@ def paired_history_run(
     **trends,
 ):
     run = history_run(index, dekaf_messages_per_second, **trends)
+    # Trend overrides describe the Dekaf observation only; copying a regression
+    # trend onto the control would mark the lane environment-shifted.
     confluent = {
-        **run["results"][0],
+        **{
+            key: value
+            for key, value in run["results"][0].items()
+            if not key.endswith("Trend")
+        },
         "client": "Confluent",
         "messagesPerSecond": confluent_messages_per_second,
     }
@@ -766,6 +772,143 @@ class StressTrendTests(unittest.TestCase):
             if item["scenario"] == "consumer-batch"
         ))
 
+    def host_shift_intra_run(self, shifted_lanes):
+        # Run 48772487105 (#5044): consumer-batch's steady state sagged under
+        # shared-host contention for a second run while the controls shifted.
+        runs = self.host_shift_runs()
+        batch = next(
+            item for item in runs[-1]["results"] if item["scenario"] == "consumer-batch"
+        )
+        batch.update({
+            "steadyStatePeakRatio": 0.7,
+            "steadyStatePeakRatioTrend": "regression",
+            "slopePercentPerMinute": -2.0,
+            "slopePercentPerMinuteTrend": "regression",
+        })
+        results = self.host_shift_results(shifted_lanes)[:-1]
+        results.append(intra_run_result(
+            steady_ratio=0.7,
+            slope=-2.5,
+            messages_per_second=1_600_000.0,
+            scenario="consumer-batch",
+            cpuMicrosPerMessage=0.73,
+        ))
+        evaluations, _, should_fail = evaluate_and_update(
+            {"version": 1, "runs": runs},
+            results,
+            "2026-11-23T08:29:33Z",
+        )
+        breaches = [
+            item for item in evaluations
+            if item["scenario"].startswith("consumer-batch") and item.get("thresholdBreach")
+        ]
+        self.assertEqual(
+            {"steadyStatePeakRatio", "slopePercentPerMinute"},
+            {item["metric"] for item in breaches},
+        )
+        self.assertTrue(all(item["repeatedRegression"] for item in breaches))
+        return evaluations, breaches, should_fail
+
+    def test_suite_wide_host_shift_downgrades_unpaired_intra_run_breach(self):
+        evaluations, breaches, should_fail = self.host_shift_intra_run(
+            self.SHIFTED_PAIRED_LANES
+        )
+
+        for item in breaches:
+            self.assertTrue(item["environmentShiftSuspected"])
+            self.assertFalse(item["failureEligible"])
+        self.assertFalse(should_fail)
+        markdown = format_markdown(evaluations)
+        self.assertIn("Threshold breach (environment shift suspected, warning)", markdown)
+        self.assertNotIn("Repeated threshold breach (fail)", markdown)
+        with redirect_stdout(StringIO()) as annotations:
+            emit_annotations(breaches)
+        self.assertNotIn("::error", annotations.getvalue())
+        self.assertIn(
+            "Intra-run threshold breach (environment shift suspected)",
+            annotations.getvalue(),
+        )
+
+    def test_lane_local_shift_keeps_unpaired_intra_run_gate(self):
+        _, breaches, should_fail = self.host_shift_intra_run(
+            self.SHIFTED_PAIRED_LANES[:2]
+        )
+
+        slope = next(item for item in breaches if item["metric"] == "slopePercentPerMinute")
+        self.assertNotIn("environmentShiftSuspected", slope)
+        self.assertTrue(slope["failureEligible"])
+        self.assertTrue(should_fail)
+
+    def test_environment_shifted_prior_run_does_not_arm_repeated_regression(self):
+        # producer / 3 brokers in #5044: an env-shifted regression (the control
+        # dropped too) followed by a clean run whose ratio regressed.
+        runs = [paired_history_run(i) for i in range(1, 4)]
+        shifted = paired_history_run(
+            4,
+            dekaf_messages_per_second=700.0,
+            confluent_messages_per_second=350.0,
+            messagesPerSecondTrend="regression",
+            steadyStatePeakRatio=0.7,
+            steadyStatePeakRatioTrend="regression",
+            slopePercentPerMinute=-2.0,
+            slopePercentPerMinuteTrend="regression",
+        )
+        shifted["results"][1]["messagesPerSecondTrend"] = "regression"
+        runs.append(shifted)
+
+        evaluations, _, should_fail = evaluate_and_update(
+            {"version": 1, "runs": runs},
+            [
+                intra_run_result(steady_ratio=0.7, slope=-2.5, messages_per_second=550.0),
+                result(client="Confluent", messages_per_second=500.0),
+            ],
+            "2026-07-01T02:00:00Z",
+        )
+
+        throughput = client_metric(evaluations, "messagesPerSecond", "Dekaf")
+        ratio = next(
+            item for item in evaluations
+            if item["metric"] == "messagesPerSecondControlRatio"
+        )
+        slope = client_metric(evaluations, "slopePercentPerMinute", "Dekaf")
+        self.assertEqual("regression", throughput["status"])
+        self.assertEqual("regression", ratio["status"])
+        self.assertFalse(throughput["repeatedRegression"])
+        self.assertFalse(throughput["failureEligible"])
+        self.assertTrue(slope["thresholdBreach"])
+        self.assertFalse(slope["repeatedRegression"])
+        self.assertFalse(slope["failureEligible"])
+        self.assertFalse(should_fail)
+        self.assertNotIn("(fail)", format_markdown(evaluations))
+
+    def test_clean_regression_before_a_shift_still_arms_repeated_regression(self):
+        runs = [paired_history_run(i) for i in range(1, 4)]
+        runs.append(paired_history_run(
+            4, dekaf_messages_per_second=550.0, messagesPerSecondTrend="regression",
+        ))
+        shifted = paired_history_run(
+            5,
+            dekaf_messages_per_second=400.0,
+            confluent_messages_per_second=350.0,
+            messagesPerSecondTrend="regression",
+        )
+        shifted["results"][1]["messagesPerSecondTrend"] = "regression"
+        runs.append(shifted)
+
+        evaluations, _, should_fail = evaluate_and_update(
+            {"version": 1, "runs": runs},
+            [
+                result(messages_per_second=550.0),
+                result(client="Confluent", messages_per_second=500.0),
+            ],
+            "2026-07-01T02:00:00Z",
+        )
+
+        throughput = client_metric(evaluations, "messagesPerSecond", "Dekaf")
+        self.assertTrue(throughput["repeatedRegression"])
+        self.assertTrue(throughput["failureEligible"])
+        self.assertTrue(should_fail)
+
     def test_pruned_run_keeps_its_recorded_suite_shift_verdict(self):
         # Two of eight controls regressed: lane-local. Pruning later drops the
         # six stable control series, leaving two regressed controls out of two;
@@ -1245,7 +1388,9 @@ class StressTrendTests(unittest.TestCase):
             if item["metric"] == "messagesPerSecondControlRatio"
         )
         self.assertEqual("regression", dekaf["status"])
-        self.assertTrue(dekaf["repeatedRegression"])
+        # The first regressed run dropped the control too, so that run is
+        # environment-shifted and cannot arm a repeated regression (#5044).
+        self.assertFalse(dekaf["repeatedRegression"])
         self.assertEqual("stable", ratio["status"])
         self.assertFalse(dekaf["failureEligible"])
         self.assertFalse(second_should_fail)
