@@ -87,7 +87,24 @@ internal abstract class ObjectPool<T> where T : class
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public T Rent()
     {
-        Reservoir.ObjectPool<T, PoolPolicy> pool = Volatile.Read(ref _pool);
+        return RentFrom(Volatile.Read(ref _pool));
+    }
+
+    /// <summary>Test seam: the pool generation that <see cref="Rent"/> would read now.</summary>
+    internal object CurrentGeneration => Volatile.Read(ref _pool);
+
+    /// <summary>
+    /// Test seam: completes a <see cref="Rent"/> that read <paramref name="generation"/> earlier, so a
+    /// test can replace the generation between the read and the rent deterministically.
+    /// </summary>
+    internal T RentFromGeneration(object generation)
+    {
+        return RentFrom((Reservoir.ObjectPool<T, PoolPolicy>)generation);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private T RentFrom(Reservoir.ObjectPool<T, PoolPolicy> pool)
+    {
         T item;
         try
         {
@@ -190,13 +207,27 @@ internal abstract class ObjectPool<T> where T : class
     /// Creates and retains fresh items up to <paramref name="count"/> without applying the
     /// return-time reset intended for previously used objects.
     /// </summary>
+    /// <remarks>
+    /// Without retained-count tracking, the target is a high-water mark of items pre-warmed since
+    /// the last <see cref="Clear"/>, not the number currently pooled: a later call creates nothing
+    /// while earlier pre-warmed items are rented out. A call that stops early gives back the count
+    /// it did not create, so a later call retries it.
+    /// </remarks>
     public void PreWarm(int count)
     {
         int missing = TakePreWarmDeficit(count);
-        for (int i = 0; i < missing; i++)
+        int created = 0;
+        try
         {
-            Volatile.Read(ref _pool).Return(Create());
-            TrackRetained(1);
+            for (; created < missing; created++)
+            {
+                Volatile.Read(ref _pool).Return(Create());
+                TrackRetained(1);
+            }
+        }
+        finally
+        {
+            ReturnPreWarmDeficit(missing - created);
         }
     }
 
@@ -228,6 +259,31 @@ internal abstract class ObjectPool<T> where T : class
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// Gives back <paramref name="unused"/> items of a <see cref="TakePreWarmDeficit"/> result that a
+    /// pre-warm did not create, so a later pre-warm creates them. Never lowers the mark below zero,
+    /// which a concurrent <see cref="Clear"/> may already have reset.
+    /// </summary>
+    internal void ReturnPreWarmDeficit(int unused)
+    {
+        if (unused <= 0 || ObjectPoolDiagnostics.TrackRetainedCount)
+        {
+            return;
+        }
+
+        int preWarmed = Volatile.Read(ref _preWarmed);
+        while (true)
+        {
+            int observed = Interlocked.CompareExchange(ref _preWarmed, Math.Max(0, preWarmed - unused), preWarmed);
+            if (observed == preWarmed)
+            {
+                return;
+            }
+
+            preWarmed = observed;
+        }
     }
 
     /// <summary>Clears retained items while leaving pool usable.</summary>

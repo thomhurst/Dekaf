@@ -1118,34 +1118,43 @@ internal sealed class BatchArena
     internal static void PreWarm(int count, int capacity)
     {
         int missing = s_pool.TakePreWarmDeficit(Math.Min(count, Volatile.Read(ref s_maxPoolSize)));
-        for (int i = 0; i < missing; i++)
+        int created = 0;
+        try
         {
-            // Same protocol as ReturnToPool: a limit reduction between reserving and pooling
-            // has already released the pool, so release again rather than keep this arena.
-            int epoch = Volatile.Read(ref s_releaseEpoch);
-            BatchArena? arena;
-            try
+            for (; created < missing; created++)
             {
-                arena = s_retainedBytes.ReserveThenCreate(capacity, static capacity => new BatchArena(capacity));
-            }
-            catch (OutOfMemoryException)
-            {
-                // Pre-warming is an optimization: a heap too full for another arena only means
-                // later batches allocate on demand (and back-pressure there).
-                return;
-            }
+                // Same protocol as ReturnToPool: a limit reduction between reserving and pooling
+                // has already released the pool, so release again rather than keep this arena.
+                int epoch = Volatile.Read(ref s_releaseEpoch);
+                BatchArena? arena;
+                try
+                {
+                    arena = s_retainedBytes.ReserveThenCreate(capacity, static capacity => new BatchArena(capacity));
+                }
+                catch (OutOfMemoryException)
+                {
+                    // Pre-warming is an optimization: a heap too full for another arena only means
+                    // later batches allocate on demand (and back-pressure there).
+                    return;
+                }
 
-            if (arena is null)
-            {
-                return;
-            }
+                if (arena is null)
+                {
+                    return;
+                }
 
-            s_pool.Return(arena);
-            if (Volatile.Read(ref s_releaseEpoch) != epoch)
-            {
-                s_pool.Clear();
-                return;
+                s_pool.Return(arena);
+                if (Volatile.Read(ref s_releaseEpoch) != epoch)
+                {
+                    s_pool.Clear();
+                    return;
+                }
             }
+        }
+        finally
+        {
+            // An early stop gives back the arenas it did not pool, so a later producer retries them.
+            s_pool.ReturnPreWarmDeficit(missing - created);
         }
     }
 

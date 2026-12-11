@@ -54,6 +54,11 @@ public class ObjectPoolMigrationBenchmarks
     public void SetupCrossThread()
     {
         Setup();
+        // BenchmarkDotNet can rerun cleanup and setup on the same instance (--memoryRandomization),
+        // so start each returner from fresh state.
+        _stop = false;
+        _published = 0;
+        _consumed = 0;
         _returner = new Thread(ReturnLoop) { IsBackground = true, Name = "object-pool-returner" };
         _returner.Start();
     }

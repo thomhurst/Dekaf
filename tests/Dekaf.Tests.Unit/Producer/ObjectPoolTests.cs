@@ -51,6 +51,36 @@ public class ObjectPoolTests
         }
     }
 
+    private sealed class FailingCreatePool(int maxPoolSize, int failAfter) : ObjectPool<TestItem>(maxPoolSize)
+    {
+        public int FailAfter
+        {
+            get; set;
+        } = failAfter;
+
+        public int CreatedCount
+        {
+            get; private set;
+        }
+
+        protected override TestItem Create()
+        {
+            if (CreatedCount >= FailAfter)
+            {
+                throw new InvalidOperationException("Create failed.");
+            }
+
+            return new()
+            {
+                Id = ++CreatedCount
+            };
+        }
+
+        protected override void Reset(TestItem item)
+        {
+        }
+    }
+
     [Test]
     public async Task Rent_WhenPoolEmpty_CreatesNewItem()
     {
@@ -361,17 +391,21 @@ public class ObjectPoolTests
         var pool = new TestPool(1);
         int stop = 0;
         int failures = 0;
+        long rents = 0;
         Exception? firstFailure = null;
+        using var started = new CountdownEvent(Renters);
 
         Task[] renters = Enumerable.Range(0, Renters).Select(_ => Task.Factory.StartNew(
             () =>
             {
+                started.Signal();
                 while (Volatile.Read(ref stop) == 0)
                 {
                     try
                     {
                         TestItem item = pool.Rent();
                         pool.Return(item);
+                        Interlocked.Increment(ref rents);
                     }
                     catch (Exception ex)
                     {
@@ -387,6 +421,7 @@ public class ObjectPoolTests
 
         try
         {
+            started.Wait(cancellationToken);
             for (int size = 2; size <= FinalSize && Volatile.Read(ref failures) == 0; size++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -401,6 +436,62 @@ public class ObjectPoolTests
 
         await Assert.That(firstFailure).IsNull();
         await Assert.That(pool.MaxPoolSize).IsEqualTo(FinalSize);
+        await Assert.That(Interlocked.Read(ref rents)).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task Rent_AfterTwoRatchetsReplacedTheGenerationItRead_RentsFromTheCurrentGeneration()
+    {
+        // Deterministic form of the race above: Rent reads the generation, then two ratchets
+        // dispose it before the rent itself runs.
+        var pool = new TestPool(1);
+        pool.PreWarm(1);
+        object readGeneration = pool.CurrentGeneration;
+        pool.RatchetMaxPoolSize(2);
+        pool.RatchetMaxPoolSize(3);
+
+        MethodInfo rentFromGeneration = readGeneration.GetType().GetMethod("Rent", Type.EmptyTypes)!;
+        Exception? direct = null;
+        try
+        {
+            rentFromGeneration.Invoke(readGeneration, null);
+        }
+        catch (TargetInvocationException ex)
+        {
+            direct = ex.InnerException;
+        }
+
+        TestItem item = pool.RentFromGeneration(readGeneration);
+
+        await Assert.That(direct).IsTypeOf<ObjectDisposedException>();
+        await Assert.That(pool.CurrentGeneration).IsNotSameReferenceAs(readGeneration);
+        // The pre-warmed item migrated through both ratchets, so the retry reuses it.
+        await Assert.That(item.Id).IsEqualTo(1);
+        await Assert.That(pool.Misses).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task PreWarm_AfterCreateThrows_LaterPreWarmCreatesTheRemainingItems()
+    {
+        var pool = new FailingCreatePool(10, failAfter: 2);
+
+        await Assert.That(() => pool.PreWarm(5)).Throws<InvalidOperationException>();
+        pool.FailAfter = int.MaxValue;
+        pool.PreWarm(5);
+
+        await Assert.That(pool.CreatedCount).IsEqualTo(5);
+        await Assert.That(CountRetained(pool)).IsEqualTo(5);
+    }
+
+    [Test]
+    public async Task ReturnPreWarmDeficit_AfterClear_DoesNotGoBelowZero()
+    {
+        var pool = new TestPool(10);
+        int taken = pool.TakePreWarmDeficit(4);
+        pool.Clear();
+        pool.ReturnPreWarmDeficit(taken);
+
+        await Assert.That(pool.TakePreWarmDeficit(4)).IsEqualTo(4);
     }
 
     [Test]
@@ -448,7 +539,7 @@ public class ObjectPoolTests
     /// Counts the items the pool holds by renting until one is created, then returns them.
     /// Reservoir does not expose a count, and <see cref="ObjectPool{T}.ApproximateCount"/> is off by default.
     /// </summary>
-    private static int CountRetained(TestPool pool)
+    private static int CountRetained(ObjectPool<TestItem> pool)
     {
         var rented = new List<TestItem>();
         long misses = pool.Misses;
