@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1786922872604,
+  "lastUpdate": 1797010217131,
   "repoUrl": "https://github.com/thomhurst/Dekaf",
   "entries": {
     "Dekaf Benchmarks": [
@@ -1133014,6 +1133014,12802 @@ window.BENCHMARK_DATA = {
             "value": 2404801.421875,
             "unit": "ns",
             "range": "± 20547.752821231385"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "github-actions[bot]",
+            "username": "github-actions[bot]",
+            "email": "41898282+github-actions[bot]@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "dfc38339be6db75dea0752c328c50e32b947acf7",
+          "message": "docs: Update stress test results (#5063)\n\nCo-authored-by: thomhurst <30480171+thomhurst@users.noreply.github.com>",
+          "timestamp": "2026-12-11T17:10:25Z",
+          "url": "https://github.com/thomhurst/Dekaf/commit/dfc38339be6db75dea0752c328c50e32b947acf7"
+        },
+        "date": 1797010194220,
+        "tool": "benchmarkdotnet",
+        "benches": [
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomPartitionerFireHotPathBenchmarks.FireBatch",
+            "value": 420.6967578125,
+            "unit": "ns",
+            "range": "± 3.564226002324126"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomPartitionerFireHotPathBenchmarks.FireRecursiveBatch",
+            "value": 404.00919677734373,
+            "unit": "ns",
+            "range": "± 2.819852251527987"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomPartitionerFireHotPathBenchmarks.NestedCallerHeaderStaging",
+            "value": 121.7765861749649,
+            "unit": "ns",
+            "range": "± 0.8634294559067652"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomPartitionerFireHotPathBenchmarks.FourCallerHeadersStaging",
+            "value": 81.14778649806976,
+            "unit": "ns",
+            "range": "± 0.7593326291095889"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomPartitionerFireHotPathBenchmarks.RemoveCallerAndStagedHeaders",
+            "value": 80.97271955013275,
+            "unit": "ns",
+            "range": "± 0.7293776841537553"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomPartitionerFireHotPathBenchmarks.ClearSerializationWorkspace",
+            "value": 53.00973838567734,
+            "unit": "ns",
+            "range": "± 0.27898649168416473"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoLargePayloadSerializationBenchmarks.SerializeLargePayload",
+            "value": 1522574.35546875,
+            "unit": "ns",
+            "range": "± 12563.36317452657"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoLargePayloadSerializationBenchmarks.SerializeLargePayloadWithRules",
+            "value": 1578759.28125,
+            "unit": "ns",
+            "range": "± 6049.460838743109"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseSynchronousBatch(RecordCount: 64, Subscribed: False)",
+            "value": 5517.99186706543,
+            "unit": "ns",
+            "range": "± 33.821296563527355"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseWarmPreparedBatch(RecordCount: 64, Subscribed: False)",
+            "value": 5718.630874633789,
+            "unit": "ns",
+            "range": "± 33.411459221271166"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseBorrowedSynchronousBatch(RecordCount: 64, Subscribed: False)",
+            "value": 3268.4210929870605,
+            "unit": "ns",
+            "range": "± 8.457860542380354"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseBorrowedWarmPreparedBatch(RecordCount: 64, Subscribed: False)",
+            "value": 3164.4671020507812,
+            "unit": "ns",
+            "range": "± 9.617177959887785"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseSynchronousBatch(RecordCount: 64, Subscribed: True)",
+            "value": 5566.482986450195,
+            "unit": "ns",
+            "range": "± 34.55479482747584"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseWarmPreparedBatch(RecordCount: 64, Subscribed: True)",
+            "value": 5708.469749450684,
+            "unit": "ns",
+            "range": "± 31.52060331952369"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseBorrowedSynchronousBatch(RecordCount: 64, Subscribed: True)",
+            "value": 3419.6489219665527,
+            "unit": "ns",
+            "range": "± 14.533245945751291"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseBorrowedWarmPreparedBatch(RecordCount: 64, Subscribed: True)",
+            "value": 3327.430784225464,
+            "unit": "ns",
+            "range": "± 10.0675606871576"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseSynchronousBatch(RecordCount: 1024, Subscribed: False)",
+            "value": 88830.31286621094,
+            "unit": "ns",
+            "range": "± 586.9286125348029"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseWarmPreparedBatch(RecordCount: 1024, Subscribed: False)",
+            "value": 82747.71374511719,
+            "unit": "ns",
+            "range": "± 246.1619462253445"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseBorrowedSynchronousBatch(RecordCount: 1024, Subscribed: False)",
+            "value": 53661.86932373047,
+            "unit": "ns",
+            "range": "± 257.49447178615014"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseBorrowedWarmPreparedBatch(RecordCount: 1024, Subscribed: False)",
+            "value": 53833.95690917969,
+            "unit": "ns",
+            "range": "± 214.44740779405038"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseSynchronousBatch(RecordCount: 1024, Subscribed: True)",
+            "value": 85542.74774169922,
+            "unit": "ns",
+            "range": "± 235.25176749572609"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseWarmPreparedBatch(RecordCount: 1024, Subscribed: True)",
+            "value": 81922.32958984375,
+            "unit": "ns",
+            "range": "± 371.5822511107759"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseBorrowedSynchronousBatch(RecordCount: 1024, Subscribed: True)",
+            "value": 55772.66979980469,
+            "unit": "ns",
+            "range": "± 128.31024653253172"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryParsingBenchmarks.ParseBorrowedWarmPreparedBatch(RecordCount: 1024, Subscribed: True)",
+            "value": 54211.743408203125,
+            "unit": "ns",
+            "range": "± 206.96329976262066"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerRetryWaitBenchmarks.TimedPoll",
+            "value": 1080265.9013671875,
+            "unit": "ns",
+            "range": "± 5815.639756182166"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerRetryWaitBenchmarks.SignaledWait",
+            "value": 5.9964343793690205,
+            "unit": "ns",
+            "range": "± 0.005169640576883497"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareFetch(Hosted: False, Telemetry: Unsubscribed)",
+            "value": 906.8133220672607,
+            "unit": "ns",
+            "range": "± 1.758356362007156"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareAcknowledge(Hosted: False, Telemetry: Unsubscribed)",
+            "value": 1190.331693649292,
+            "unit": "ns",
+            "range": "± 5.619173462891364"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareFetch(Hosted: False, Telemetry: Subscribed)",
+            "value": 1045.013027191162,
+            "unit": "ns",
+            "range": "± 2.5200287663551455"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareAcknowledge(Hosted: False, Telemetry: Subscribed)",
+            "value": 1260.1876316070557,
+            "unit": "ns",
+            "range": "± 14.18148444999594"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareFetch(Hosted: False, Telemetry: Disabled)",
+            "value": 897.3277339935303,
+            "unit": "ns",
+            "range": "± 2.18186282737174"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareAcknowledge(Hosted: False, Telemetry: Disabled)",
+            "value": 1205.3485202789307,
+            "unit": "ns",
+            "range": "± 4.5056427082253645"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareFetch(Hosted: True, Telemetry: Unsubscribed)",
+            "value": 907.2532567977905,
+            "unit": "ns",
+            "range": "± 3.789633297601753"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareAcknowledge(Hosted: True, Telemetry: Unsubscribed)",
+            "value": 1186.7813396453857,
+            "unit": "ns",
+            "range": "± 12.640840165151376"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareFetch(Hosted: True, Telemetry: Subscribed)",
+            "value": 1050.6104145050049,
+            "unit": "ns",
+            "range": "± 3.451224506614016"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareAcknowledge(Hosted: True, Telemetry: Subscribed)",
+            "value": 1282.5523719787598,
+            "unit": "ns",
+            "range": "± 6.231836659630583"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareFetch(Hosted: True, Telemetry: Disabled)",
+            "value": 911.8111534118652,
+            "unit": "ns",
+            "range": "± 3.729886973483073"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryRequestBenchmarks.ShareAcknowledge(Hosted: True, Telemetry: Disabled)",
+            "value": 1259.7145957946777,
+            "unit": "ns",
+            "range": "± 7.550857209685447"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardConsumerTelemetryBenchmarks.BufferedAssignment(Subscribed: False)",
+            "value": 16.279363572597504,
+            "unit": "ns",
+            "range": "± 0.03355580602270628"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardConsumerTelemetryBenchmarks.BufferedAssignment(Subscribed: True)",
+            "value": 16.23876155912876,
+            "unit": "ns",
+            "range": "± 0.06605332356825318"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxDrainBenchmarks.DrainBacklog(Buckets: 1, RowsPerBucket: 1, Poisoned: False)",
+            "value": 998394116,
+            "unit": "ns",
+            "range": "± 1374192.5610788874"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxDrainBenchmarks.DrainBacklog(Buckets: 1, RowsPerBucket: 1, Poisoned: True)",
+            "value": 263.5108222961426,
+            "unit": "ns",
+            "range": "± 0.5378346540692996"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxDrainBenchmarks.DrainBacklog(Buckets: 1, RowsPerBucket: 64, Poisoned: False)",
+            "value": 997835995,
+            "unit": "ns",
+            "range": "± 1476511.7336734128"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxDrainBenchmarks.DrainBacklog(Buckets: 1, RowsPerBucket: 64, Poisoned: True)",
+            "value": 583.5083208084106,
+            "unit": "ns",
+            "range": "± 2.3947609840860897"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxDrainBenchmarks.DrainBacklog(Buckets: 8, RowsPerBucket: 1, Poisoned: False)",
+            "value": 998227719,
+            "unit": "ns",
+            "range": "± 1304261.3851996846"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxDrainBenchmarks.DrainBacklog(Buckets: 8, RowsPerBucket: 1, Poisoned: True)",
+            "value": 1069.3284149169922,
+            "unit": "ns",
+            "range": "± 2.0258096451690917"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxDrainBenchmarks.DrainBacklog(Buckets: 8, RowsPerBucket: 64, Poisoned: False)",
+            "value": 2045.0491638183594,
+            "unit": "ns",
+            "range": "± 1.6220181802110143"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxDrainBenchmarks.DrainBacklog(Buckets: 8, RowsPerBucket: 64, Poisoned: True)",
+            "value": 2193.99955368042,
+            "unit": "ns",
+            "range": "± 3.1427836951752823"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.MpscFetchBufferTimeoutBenchmarks.TimeoutAsync(Mode: None)",
+            "value": 1093358.6719298246,
+            "unit": "ns",
+            "range": "± 1594.1623853530602"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.MpscFetchBufferTimeoutBenchmarks.TimeoutAsync(Mode: Stable)",
+            "value": 1100876.5394736843,
+            "unit": "ns",
+            "range": "± 4489.1188916452065"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.MpscFetchBufferTimeoutBenchmarks.TimeoutAsync(Mode: ResetBetweenWaits)",
+            "value": 1093604.0932017544,
+            "unit": "ns",
+            "range": "± 1844.3879156018947"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchBufferMemoryPoolBenchmarks.ReserveAndRelease",
+            "value": 63.05430543422699,
+            "unit": "ns",
+            "range": "± 0.1755836400216504"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchBufferMemoryPoolBenchmarks.DisposeFetchWithChargedBatches",
+            "value": 2768.942008972168,
+            "unit": "ns",
+            "range": "± 23.278517404215687"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedSynchronousBatch(RecordCount: 64, HeaderCount: 0)",
+            "value": 3419.343250274658,
+            "unit": "ns",
+            "range": "± 16.247267667764696"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedWarmPreparedBatch(RecordCount: 64, HeaderCount: 0)",
+            "value": 3399.6599655151367,
+            "unit": "ns",
+            "range": "± 5.7818431269230075"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedColdPreparedBatch(RecordCount: 64, HeaderCount: 0)",
+            "value": 8681.365768432617,
+            "unit": "ns",
+            "range": "± 122.21128808953422"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedColdKeyPreparedBatch(RecordCount: 64, HeaderCount: 0)",
+            "value": 7990.21418762207,
+            "unit": "ns",
+            "range": "± 132.8841477642454"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedSynchronousBatch(RecordCount: 64, HeaderCount: 2)",
+            "value": 4808.866416931152,
+            "unit": "ns",
+            "range": "± 10.25025606427181"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedWarmPreparedBatch(RecordCount: 64, HeaderCount: 2)",
+            "value": 4750.778625488281,
+            "unit": "ns",
+            "range": "± 14.74714720019708"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedColdPreparedBatch(RecordCount: 64, HeaderCount: 2)",
+            "value": 11089.045806884766,
+            "unit": "ns",
+            "range": "± 176.1378198968951"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedColdKeyPreparedBatch(RecordCount: 64, HeaderCount: 2)",
+            "value": 11238.660400390625,
+            "unit": "ns",
+            "range": "± 163.70632866379643"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedSynchronousBatch(RecordCount: 1024, HeaderCount: 0)",
+            "value": 55484.33459472656,
+            "unit": "ns",
+            "range": "± 82.42097898259672"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedWarmPreparedBatch(RecordCount: 1024, HeaderCount: 0)",
+            "value": 76569.09265136719,
+            "unit": "ns",
+            "range": "± 205.57657039043002"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedColdPreparedBatch(RecordCount: 1024, HeaderCount: 0)",
+            "value": 62385.289001464844,
+            "unit": "ns",
+            "range": "± 1728.0370047119304"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedColdKeyPreparedBatch(RecordCount: 1024, HeaderCount: 0)",
+            "value": 65448.26055908203,
+            "unit": "ns",
+            "range": "± 1798.4973413434864"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedSynchronousBatch(RecordCount: 1024, HeaderCount: 2)",
+            "value": 79010.43469238281,
+            "unit": "ns",
+            "range": "± 184.49479109719985"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedWarmPreparedBatch(RecordCount: 1024, HeaderCount: 2)",
+            "value": 95554.6455078125,
+            "unit": "ns",
+            "range": "± 126.78356550744721"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedColdPreparedBatch(RecordCount: 1024, HeaderCount: 2)",
+            "value": 83125.17102050781,
+            "unit": "ns",
+            "range": "± 1458.417955350616"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBorrowedParsingBenchmarks.ParseBorrowedColdKeyPreparedBatch(RecordCount: 1024, HeaderCount: 2)",
+            "value": 86420.09252929688,
+            "unit": "ns",
+            "range": "± 1910.8647927535508"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerAssignmentRefreshBenchmarks.AssignmentRefreshThenPollWindow(PartitionCount: 1, Overflow: False)",
+            "value": 13410.46647644043,
+            "unit": "ns",
+            "range": "± 66.22806404029764"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerAssignmentRefreshBenchmarks.AssignmentRefreshThenPollWindow(PartitionCount: 1, Overflow: True)",
+            "value": 2059.7063217163086,
+            "unit": "ns",
+            "range": "± 6.85346855067427"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerAssignmentRefreshBenchmarks.AssignmentRefreshThenPollWindow(PartitionCount: 64, Overflow: False)",
+            "value": 812439.6098632812,
+            "unit": "ns",
+            "range": "± 1609.3258850894852"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerAssignmentRefreshBenchmarks.AssignmentRefreshThenPollWindow(PartitionCount: 64, Overflow: True)",
+            "value": 4904.306121826172,
+            "unit": "ns",
+            "range": "± 23.194360146121376"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementCommitCallbackBenchmarks.PooledOffsetViewCallback(RecordCount: 1)",
+            "value": 67.00347137451172,
+            "unit": "ns",
+            "range": "± 0.8057069663956066"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementCommitCallbackBenchmarks.PreviousMaterializedCallback(RecordCount: 1)",
+            "value": 47.97862124443054,
+            "unit": "ns",
+            "range": "± 0.27526570965881564"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementCommitCallbackBenchmarks.PooledOffsetViewCallback(RecordCount: 1000)",
+            "value": 719.7184381484985,
+            "unit": "ns",
+            "range": "± 3.916955323344676"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementCommitCallbackBenchmarks.PreviousMaterializedCallback(RecordCount: 1000)",
+            "value": 1321.429271697998,
+            "unit": "ns",
+            "range": "± 18.63395525979439"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 0, PartitionCount: 1, TracingEnabled: False, UsePreparedSerializer: False)",
+            "value": 200.1221487426758,
+            "unit": "ns",
+            "range": "± 0.23547943579894978"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 0, PartitionCount: 1, TracingEnabled: False, UsePreparedSerializer: True)",
+            "value": 241.85131103515624,
+            "unit": "ns",
+            "range": "± 0.23830271064397554"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 0, PartitionCount: 1, TracingEnabled: True, UsePreparedSerializer: False)",
+            "value": 858.9901147460937,
+            "unit": "ns",
+            "range": "± 0.5579454575480233"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 0, PartitionCount: 1, TracingEnabled: True, UsePreparedSerializer: True)",
+            "value": 956.4396911621094,
+            "unit": "ns",
+            "range": "± 7.039357518731949"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 0, PartitionCount: 12, TracingEnabled: False, UsePreparedSerializer: False)",
+            "value": 211.2819546508789,
+            "unit": "ns",
+            "range": "± 0.44183189721009486"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 0, PartitionCount: 12, TracingEnabled: False, UsePreparedSerializer: True)",
+            "value": 248.08160034179687,
+            "unit": "ns",
+            "range": "± 0.20181630620147042"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 0, PartitionCount: 12, TracingEnabled: True, UsePreparedSerializer: False)",
+            "value": 908.0671875,
+            "unit": "ns",
+            "range": "± 7.615301843455247"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 0, PartitionCount: 12, TracingEnabled: True, UsePreparedSerializer: True)",
+            "value": 950.6885559082032,
+            "unit": "ns",
+            "range": "± 7.913691084350803"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 10, PartitionCount: 1, TracingEnabled: False, UsePreparedSerializer: False)",
+            "value": 197.9313641357422,
+            "unit": "ns",
+            "range": "± 0.3652365007701166"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 10, PartitionCount: 1, TracingEnabled: False, UsePreparedSerializer: True)",
+            "value": 244.80687286376954,
+            "unit": "ns",
+            "range": "± 0.38043484095407915"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 10, PartitionCount: 1, TracingEnabled: True, UsePreparedSerializer: False)",
+            "value": 891.3959936523438,
+            "unit": "ns",
+            "range": "± 8.073238383964984"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 10, PartitionCount: 1, TracingEnabled: True, UsePreparedSerializer: True)",
+            "value": 956.9917443847656,
+            "unit": "ns",
+            "range": "± 1.7037914567853047"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 10, PartitionCount: 12, TracingEnabled: False, UsePreparedSerializer: False)",
+            "value": 217.52366943359374,
+            "unit": "ns",
+            "range": "± 0.015353172815751631"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 10, PartitionCount: 12, TracingEnabled: False, UsePreparedSerializer: True)",
+            "value": 262.006247253418,
+            "unit": "ns",
+            "range": "± 0.07578099052721624"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 10, PartitionCount: 12, TracingEnabled: True, UsePreparedSerializer: False)",
+            "value": 926.3640649414062,
+            "unit": "ns",
+            "range": "± 2.895952605187781"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerFireHotPathBenchmarks.FireBatch(MessageSize: 1000, DeliveryLatencyTargetMs: 10, PartitionCount: 12, TracingEnabled: True, UsePreparedSerializer: True)",
+            "value": 962.0321154785156,
+            "unit": "ns",
+            "range": "± 12.031908908356089"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 1, KeyLength: 8, UnrelatedHeader: False, FullCache: False)",
+            "value": 274.6413722038269,
+            "unit": "ns",
+            "range": "± 0.6900702800911345"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 1, KeyLength: 8, UnrelatedHeader: False, FullCache: True)",
+            "value": 280.54551792144775,
+            "unit": "ns",
+            "range": "± 0.7151890408053141"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 1, KeyLength: 8, UnrelatedHeader: True, FullCache: False)",
+            "value": 288.83087968826294,
+            "unit": "ns",
+            "range": "± 0.7881839713323"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 1, KeyLength: 8, UnrelatedHeader: True, FullCache: True)",
+            "value": 319.54327487945557,
+            "unit": "ns",
+            "range": "± 0.4636200323655658"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 1, KeyLength: 512, UnrelatedHeader: False, FullCache: False)",
+            "value": 307.77656841278076,
+            "unit": "ns",
+            "range": "± 0.5332560083344802"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 1, KeyLength: 512, UnrelatedHeader: False, FullCache: True)",
+            "value": 308.0747056007385,
+            "unit": "ns",
+            "range": "± 0.5068975702716554"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 1, KeyLength: 512, UnrelatedHeader: True, FullCache: False)",
+            "value": 327.5235335826874,
+            "unit": "ns",
+            "range": "± 0.49682993258481634"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 1, KeyLength: 512, UnrelatedHeader: True, FullCache: True)",
+            "value": 351.9841732978821,
+            "unit": "ns",
+            "range": "± 0.6860721164237844"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 64, KeyLength: 8, UnrelatedHeader: False, FullCache: False)",
+            "value": 6702.710067749023,
+            "unit": "ns",
+            "range": "± 44.821353776966156"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 64, KeyLength: 8, UnrelatedHeader: False, FullCache: True)",
+            "value": 7273.726982116699,
+            "unit": "ns",
+            "range": "± 24.16439519296911"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 64, KeyLength: 8, UnrelatedHeader: True, FullCache: False)",
+            "value": 7685.77815246582,
+            "unit": "ns",
+            "range": "± 14.820303586332837"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 64, KeyLength: 8, UnrelatedHeader: True, FullCache: True)",
+            "value": 8820.372467041016,
+            "unit": "ns",
+            "range": "± 25.27980585088959"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 64, KeyLength: 512, UnrelatedHeader: False, FullCache: False)",
+            "value": 9478.062629699707,
+            "unit": "ns",
+            "range": "± 43.02660484149631"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 64, KeyLength: 512, UnrelatedHeader: False, FullCache: True)",
+            "value": 9461.430389404297,
+            "unit": "ns",
+            "range": "± 19.215945151529926"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 64, KeyLength: 512, UnrelatedHeader: True, FullCache: False)",
+            "value": 10274.365104675293,
+            "unit": "ns",
+            "range": "± 13.582301185032474"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderRoutingBenchmarks.ParseBatch(RecordCount: 64, KeyLength: 512, UnrelatedHeader: True, FullCache: True)",
+            "value": 12062.87190246582,
+            "unit": "ns",
+            "range": "± 60.50200411906248"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedShareGroupOffsetBenchmarks.Mutate(Count: 1, Delete: False)",
+            "value": 691.6742258071899,
+            "unit": "ns",
+            "range": "± 10.315452770715657"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedShareGroupOffsetBenchmarks.Mutate(Count: 1, Delete: True)",
+            "value": 662.7889113426208,
+            "unit": "ns",
+            "range": "± 5.929833670353531"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedShareGroupOffsetBenchmarks.Mutate(Count: 16, Delete: False)",
+            "value": 3307.4345703125,
+            "unit": "ns",
+            "range": "± 30.642326666332597"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedShareGroupOffsetBenchmarks.Mutate(Count: 16, Delete: True)",
+            "value": 2123.7588329315186,
+            "unit": "ns",
+            "range": "± 14.659405928199604"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSubscriptionBenchmarks.StablePoll(RecordCount: 1, Batch: False)",
+            "value": 1665.4187984466553,
+            "unit": "ns",
+            "range": "± 13.56541633504904"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSubscriptionBenchmarks.EquivalentSubscriptionAndPoll(RecordCount: 1, Batch: False)",
+            "value": 1718.854019165039,
+            "unit": "ns",
+            "range": "± 7.126049982755702"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSubscriptionBenchmarks.StablePoll(RecordCount: 1, Batch: True)",
+            "value": 1717.627082824707,
+            "unit": "ns",
+            "range": "± 8.801538395951347"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSubscriptionBenchmarks.EquivalentSubscriptionAndPoll(RecordCount: 1, Batch: True)",
+            "value": 1799.989107131958,
+            "unit": "ns",
+            "range": "± 7.21235051033422"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSubscriptionBenchmarks.StablePoll(RecordCount: 1024, Batch: False)",
+            "value": 132350.79516601562,
+            "unit": "ns",
+            "range": "± 343.8908057869182"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSubscriptionBenchmarks.EquivalentSubscriptionAndPoll(RecordCount: 1024, Batch: False)",
+            "value": 129843.16723632812,
+            "unit": "ns",
+            "range": "± 864.3220239179623"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSubscriptionBenchmarks.StablePoll(RecordCount: 1024, Batch: True)",
+            "value": 101264.22741699219,
+            "unit": "ns",
+            "range": "± 204.73867202896372"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSubscriptionBenchmarks.EquivalentSubscriptionAndPoll(RecordCount: 1024, Batch: True)",
+            "value": 100677.67883300781,
+            "unit": "ns",
+            "range": "± 313.35709704437676"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.SuccessfulFetch(Prefetch: False)",
+            "value": 492.0496654510498,
+            "unit": "ns",
+            "range": "± 0.6459080937455226"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.SuccessfulFetchWithRecords(Prefetch: False)",
+            "value": 661.9117259979248,
+            "unit": "ns",
+            "range": "± 2.5980842875793293"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.FollowerError(Prefetch: False)",
+            "value": 512.4955396652222,
+            "unit": "ns",
+            "range": "± 0.45077817440669427"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.FollowerErrorThenLeaderSuccess(Prefetch: False)",
+            "value": 1044.339614868164,
+            "unit": "ns",
+            "range": "± 2.210646380553701"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.LeaderError(Prefetch: False)",
+            "value": 712.1837463378906,
+            "unit": "ns",
+            "range": "± 7.2582232767486685"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.ResponsePoolControl(Prefetch: False)",
+            "value": 83.66475450992584,
+            "unit": "ns",
+            "range": "± 0.09577079560541167"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.SuccessfulFetch(Prefetch: True)",
+            "value": 488.3194670677185,
+            "unit": "ns",
+            "range": "± 2.0487010982945235"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.SuccessfulFetchWithRecords(Prefetch: True)",
+            "value": 832.8215184211731,
+            "unit": "ns",
+            "range": "± 1.0036516788874341"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.FollowerError(Prefetch: True)",
+            "value": 512.6015319824219,
+            "unit": "ns",
+            "range": "± 1.1121995667820874"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.FollowerErrorThenLeaderSuccess(Prefetch: True)",
+            "value": 1017.9703769683838,
+            "unit": "ns",
+            "range": "± 1.4098138760132295"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.LeaderError(Prefetch: True)",
+            "value": 712.8096923828125,
+            "unit": "ns",
+            "range": "± 1.9599354743664457"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFollowerOffsetRetryBenchmarks.ResponsePoolControl(Prefetch: True)",
+            "value": 82.76430773735046,
+            "unit": "ns",
+            "range": "± 0.2787664481438434"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CCombineBenchmarks.Combine(SuffixSize: 40)",
+            "value": 3.745876267552376,
+            "unit": "ns",
+            "range": "± 0.009670959688027518"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CCombineBenchmarks.Combine(SuffixSize: 512)",
+            "value": 2.4932791776955128,
+            "unit": "ns",
+            "range": "± 0.007097188322192131"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CCombineBenchmarks.Combine(SuffixSize: 4096)",
+            "value": 2.493829660117626,
+            "unit": "ns",
+            "range": "± 0.014691451033986537"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CCombineBenchmarks.Combine(SuffixSize: 65536)",
+            "value": 2.5085674449801445,
+            "unit": "ns",
+            "range": "± 0.010068997871750246"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CCombineBenchmarks.Combine(SuffixSize: 850000)",
+            "value": 18.703696340322495,
+            "unit": "ns",
+            "range": "± 0.004263432449618172"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CCombineBenchmarks.Combine(SuffixSize: 1048576)",
+            "value": 2.4971985705196857,
+            "unit": "ns",
+            "range": "± 0.002111762265843564"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchChunkedRenewalBenchmarks.AcquireRenewAndDrainChunks(RecordCount: 256, ReplayChunkSize: 1)",
+            "value": 329322.44873046875,
+            "unit": "ns",
+            "range": "± 3784.843906205293"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchChunkedRenewalBenchmarks.AcquireRenewAndDrainChunks(RecordCount: 256, ReplayChunkSize: 64)",
+            "value": 42923.18878173828,
+            "unit": "ns",
+            "range": "± 90.7295259024555"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchChunkedRenewalBenchmarks.AcquireRenewAndDrainChunks(RecordCount: 1024, ReplayChunkSize: 1)",
+            "value": 1292033.1904296875,
+            "unit": "ns",
+            "range": "± 6386.320565503208"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchChunkedRenewalBenchmarks.AcquireRenewAndDrainChunks(RecordCount: 1024, ReplayChunkSize: 64)",
+            "value": 163975.2139892578,
+            "unit": "ns",
+            "range": "± 503.5324014015229"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchChunkedRenewalBenchmarks.AcquireRenewAndDrainChunks(RecordCount: 4096, ReplayChunkSize: 1)",
+            "value": 5130841.0625,
+            "unit": "ns",
+            "range": "± 125352.20350845442"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchChunkedRenewalBenchmarks.AcquireRenewAndDrainChunks(RecordCount: 4096, ReplayChunkSize: 64)",
+            "value": 651407.205078125,
+            "unit": "ns",
+            "range": "± 2147.1673318636545"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectCacheBenchmarks.CachedRegistration",
+            "value": 14.498599216341972,
+            "unit": "ns",
+            "range": "± 0.11417375627541074"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectCacheBenchmarks.CachedGetOrRegister",
+            "value": 14.633695267140865,
+            "unit": "ns",
+            "range": "± 0.021483468060178697"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectCacheBenchmarks.CachedSubjectIdentity",
+            "value": 9.363056346774101,
+            "unit": "ns",
+            "range": "± 0.10121657313449708"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectCacheBenchmarks.CachedGlobalIdentity",
+            "value": 1.9930755719542503,
+            "unit": "ns",
+            "range": "± 0.0020265445962699036"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsTopologyBenchmarks.WhereSelectToTopic",
+            "value": 72.5084320306778,
+            "unit": "ns",
+            "range": "± 0.27276372888837214"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsTopologyBenchmarks.GroupByKeyCount",
+            "value": 159.79081869125366,
+            "unit": "ns",
+            "range": "± 0.49493418924131305"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsTopologyBenchmarks.SchemaRegistryToTopic",
+            "value": 94.16814315319061,
+            "unit": "ns",
+            "range": "± 1.9833007567423593"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsTopologyBenchmarks.RoutedSchemaRegistryToTopic",
+            "value": 119.29827308654785,
+            "unit": "ns",
+            "range": "± 0.04625214362402951"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsTopologyBenchmarks.PreparedSerdeReduce",
+            "value": 265.2989149093628,
+            "unit": "ns",
+            "range": "± 0.1834860225621668"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerUnackedByteBudgetBenchmarks.ReserveAndRelease",
+            "value": 17.680573181152344,
+            "unit": "ns",
+            "range": "± 0.04469289144045112"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerUnackedByteBudgetBenchmarks.RecordAcknowledgements",
+            "value": 16.520864166259766,
+            "unit": "ns",
+            "range": "± 0.35935389265398704"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerUnackedByteBudgetBenchmarks.RecordAcknowledgementPasses",
+            "value": 19.553740081787108,
+            "unit": "ns",
+            "range": "± 0.024318508060505305"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceResponseParsingBenchmarks.ParseLegacyV8",
+            "value": 49.727260649204254,
+            "unit": "ns",
+            "range": "± 0.29888022221096505"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceResponseParsingBenchmarks.ParseFlexibleV9",
+            "value": 58.96744513511658,
+            "unit": "ns",
+            "range": "± 0.21451380105448073"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedConsumerDiscardBenchmarks.Before_DiscardWithoutExplicitStore",
+            "value": 1083.710163116455,
+            "unit": "ns",
+            "range": "± 9.507668626472922"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedConsumerDiscardBenchmarks.After_StrictManualDiscardWithStore",
+            "value": 1111.4655418395996,
+            "unit": "ns",
+            "range": "± 9.402090676381995"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareCommitContinuationBenchmarks.Commit(Hosted: False, PartitionCount: 1)",
+            "value": 1542.1054286956787,
+            "unit": "ns",
+            "range": "± 12.17782798735854"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareCommitContinuationBenchmarks.Commit(Hosted: False, PartitionCount: 16)",
+            "value": 4931.23832321167,
+            "unit": "ns",
+            "range": "± 48.80750440511677"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareCommitContinuationBenchmarks.Commit(Hosted: True, PartitionCount: 1)",
+            "value": 1919.1977615356445,
+            "unit": "ns",
+            "range": "± 11.651640928546792"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareCommitContinuationBenchmarks.Commit(Hosted: True, PartitionCount: 16)",
+            "value": 6904.01057434082,
+            "unit": "ns",
+            "range": "± 48.791735978453346"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.WriteInt32_Thousand",
+            "value": 1161.9020280838013,
+            "unit": "ns",
+            "range": "± 1.5122458538322798"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.WriteString_Hundred",
+            "value": 948.6452322006226,
+            "unit": "ns",
+            "range": "± 2.121743905801518"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.WriteString_Long",
+            "value": 1386.6418294906616,
+            "unit": "ns",
+            "range": "± 6.647993140508355"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.WriteStringSpan_Long",
+            "value": 1361.6332607269287,
+            "unit": "ns",
+            "range": "± 6.334588452452137"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.WriteCompactString_Hundred",
+            "value": 958.1857280731201,
+            "unit": "ns",
+            "range": "± 5.8796254242150985"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.WriteCompactString_Long",
+            "value": 2227.5800170898438,
+            "unit": "ns",
+            "range": "± 13.529895043721673"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.WriteCompactStringSpan_Long",
+            "value": 2225.521936416626,
+            "unit": "ns",
+            "range": "± 9.199845305962572"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.WriteVarInt_Thousand",
+            "value": 1875.4468355178833,
+            "unit": "ns",
+            "range": "± 5.019395380166285"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.ReadInt32_Thousand",
+            "value": 578.8150758743286,
+            "unit": "ns",
+            "range": "± 1.1807364652302257"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.ReadVarInt_Thousand",
+            "value": 1383.209493637085,
+            "unit": "ns",
+            "range": "± 1.9980126173050066"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.WriteRecordBatch",
+            "value": 313.4551033973694,
+            "unit": "ns",
+            "range": "± 1.0428439812007444"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.WriteRecordBatchPreSerialized",
+            "value": 322.9331302642822,
+            "unit": "ns",
+            "range": "± 0.6961197358936215"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.ReadRecordBatch",
+            "value": 92.93483740091324,
+            "unit": "ns",
+            "range": "± 0.14596309093268842"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.ReadCompressedRecordBatch",
+            "value": 862.9488611221313,
+            "unit": "ns",
+            "range": "± 3.7781663435133592"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.ReadAndIterateRecordBatch",
+            "value": 494.24125576019287,
+            "unit": "ns",
+            "range": "± 0.24334646283871003"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.ReadAndIterateLargeRecordBatch",
+            "value": 78080.08526611328,
+            "unit": "ns",
+            "range": "± 101.31850196606919"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.ReadAndIterateLargeRecordBatchWithHeaders",
+            "value": 339887.1628417969,
+            "unit": "ns",
+            "range": "± 4167.334516951095"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.ReadRecordsFromMemoryReader",
+            "value": 22303.334350585938,
+            "unit": "ns",
+            "range": "± 34.71914671149192"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtocolBenchmarks.ReadRecordsFromSpanReader",
+            "value": 130467.61376953125,
+            "unit": "ns",
+            "range": "± 4068.2350056570976"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.VarIntReadBenchmarks.ReadMaxWidthVarInt_Contiguous",
+            "value": 7516.542984008789,
+            "unit": "ns",
+            "range": "± 12.741318867200052"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.VarIntReadBenchmarks.ReadThreeByteVarInt_Contiguous",
+            "value": 2352.745018005371,
+            "unit": "ns",
+            "range": "± 5.178579093598261"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.VarIntReadBenchmarks.ReadMaxWidthVarLong_Contiguous",
+            "value": 10027.017288208008,
+            "unit": "ns",
+            "range": "± 10.663140045971714"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.VarIntReadBenchmarks.ReadMaxWidthVarInt_Segmented",
+            "value": 10053.699478149414,
+            "unit": "ns",
+            "range": "± 25.696317249046544"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.VarIntReadBenchmarks.ReadMaxWidthVarLong_Segmented",
+            "value": 18135.04751586914,
+            "unit": "ns",
+            "range": "± 60.90125784723075"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaConnectionConcurrentWriteBenchmarks.ConcurrentFireAndForgetWrites(Writers: 1, PayloadBytes: 256)",
+            "value": 11350.18521118164,
+            "unit": "ns",
+            "range": "± 826.4491364638646"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaConnectionConcurrentWriteBenchmarks.ConcurrentFireAndForgetWrites(Writers: 1, PayloadBytes: 16384)",
+            "value": 13257.216293334961,
+            "unit": "ns",
+            "range": "± 495.17410341981815"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaConnectionConcurrentWriteBenchmarks.ConcurrentFireAndForgetWrites(Writers: 4, PayloadBytes: 256)",
+            "value": 5691.398338317871,
+            "unit": "ns",
+            "range": "± 42.33301945561403"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaConnectionConcurrentWriteBenchmarks.ConcurrentFireAndForgetWrites(Writers: 4, PayloadBytes: 16384)",
+            "value": 9892.58854675293,
+            "unit": "ns",
+            "range": "± 113.08756241593142"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ParsedRecordSlabLifecycleBenchmarks.ConsumeFetch",
+            "value": 62595.89227294922,
+            "unit": "ns",
+            "range": "± 199.71640945243874"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ParsedRecordSlabLifecycleBenchmarks.ConsumeFetchWithHeaders",
+            "value": 312247.73193359375,
+            "unit": "ns",
+            "range": "± 3572.3907751256925"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerRecordFilterBenchmarks.PassAll",
+            "value": 77.81547448730468,
+            "unit": "ns",
+            "range": "± 0.29388911134817236"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerRecordFilterBenchmarks.RejectAll",
+            "value": 25.858387847900392,
+            "unit": "ns",
+            "range": "± 0.0364678354562386"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerRecordFilterBenchmarks.Mixed",
+            "value": 50.96353588867188,
+            "unit": "ns",
+            "range": "± 0.05091569812806663"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DeferredLingerSweepBenchmarks.ExpiredBatchBlockedByPipelineBatch",
+            "value": 3.358044773340225,
+            "unit": "ns",
+            "range": "± 0.01768998809488651"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DeferredLingerSweepBenchmarks.ReactivatedBatchSealsAfterPredecessorExit",
+            "value": 1060.1488494873047,
+            "unit": "ns",
+            "range": "± 9.34476285760281"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseSynchronousBatch(RecordCount: 64, HeaderCount: 0)",
+            "value": 7725.300521850586,
+            "unit": "ns",
+            "range": "± 30.171732107714437"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseWarmPreparedBatch(RecordCount: 64, HeaderCount: 0)",
+            "value": 8117.434501647949,
+            "unit": "ns",
+            "range": "± 36.53301380025338"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.TraverseRetainedBatch(RecordCount: 64, HeaderCount: 0)",
+            "value": 170.21987318992615,
+            "unit": "ns",
+            "range": "± 0.398553876925439"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseColdPreparedBatch(RecordCount: 64, HeaderCount: 0)",
+            "value": 12493.723556518555,
+            "unit": "ns",
+            "range": "± 106.49857410039174"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseSynchronousBatch(RecordCount: 64, HeaderCount: 2)",
+            "value": 26358.660736083984,
+            "unit": "ns",
+            "range": "± 97.39875681027029"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseWarmPreparedBatch(RecordCount: 64, HeaderCount: 2)",
+            "value": 26817.416595458984,
+            "unit": "ns",
+            "range": "± 147.89446807707714"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.TraverseRetainedBatch(RecordCount: 64, HeaderCount: 2)",
+            "value": 657.297158241272,
+            "unit": "ns",
+            "range": "± 1.1849142686259286"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseColdPreparedBatch(RecordCount: 64, HeaderCount: 2)",
+            "value": 33065.52951049805,
+            "unit": "ns",
+            "range": "± 256.7754491252298"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseSynchronousBatch(RecordCount: 1024, HeaderCount: 0)",
+            "value": 112284.96118164062,
+            "unit": "ns",
+            "range": "± 280.79043263731626"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseWarmPreparedBatch(RecordCount: 1024, HeaderCount: 0)",
+            "value": 116565.68444824219,
+            "unit": "ns",
+            "range": "± 273.59100150364236"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.TraverseRetainedBatch(RecordCount: 1024, HeaderCount: 0)",
+            "value": 2877.2743225097656,
+            "unit": "ns",
+            "range": "± 1.0997087654804723"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseColdPreparedBatch(RecordCount: 1024, HeaderCount: 0)",
+            "value": 115618.79406738281,
+            "unit": "ns",
+            "range": "± 1474.537651735497"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseSynchronousBatch(RecordCount: 1024, HeaderCount: 2)",
+            "value": 515486.2236328125,
+            "unit": "ns",
+            "range": "± 1592.5825963816121"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseWarmPreparedBatch(RecordCount: 1024, HeaderCount: 2)",
+            "value": 503706.57421875,
+            "unit": "ns",
+            "range": "± 3588.4820464391705"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.TraverseRetainedBatch(RecordCount: 1024, HeaderCount: 2)",
+            "value": 9482.180519104004,
+            "unit": "ns",
+            "range": "± 33.46144790896954"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerParsingBenchmarks.ParseColdPreparedBatch(RecordCount: 1024, HeaderCount: 2)",
+            "value": 507563.7978515625,
+            "unit": "ns",
+            "range": "± 6996.615897840003"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DescribeTransactionsProtocolBenchmarks.WriteRequest(Version: 0)",
+            "value": 998.5071907043457,
+            "unit": "ns",
+            "range": "± 1.755743139121037"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DescribeTransactionsProtocolBenchmarks.WriteRequest(Version: 1)",
+            "value": 997.9526214599609,
+            "unit": "ns",
+            "range": "± 1.6888199067534442"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMemberRemovalBenchmarks.Remove(Members: 1, Mode: \"LegacyStatic\")",
+            "value": 403.532865524292,
+            "unit": "ns",
+            "range": "± 7.284534717772713"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMemberRemovalBenchmarks.Remove(Members: 1, Mode: \"RemoveAllMixed\")",
+            "value": 1201.3317623138428,
+            "unit": "ns",
+            "range": "± 19.253916854955488"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMemberRemovalBenchmarks.Remove(Members: 1, Mode: \"SelectedDynamic\")",
+            "value": 483.87770652770996,
+            "unit": "ns",
+            "range": "± 3.9566491113160307"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMemberRemovalBenchmarks.Remove(Members: 1, Mode: \"SelectedStatic\")",
+            "value": 501.21830463409424,
+            "unit": "ns",
+            "range": "± 6.281746095926387"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMemberRemovalBenchmarks.Remove(Members: 32, Mode: \"LegacyStatic\")",
+            "value": 1810.909963607788,
+            "unit": "ns",
+            "range": "± 47.665044179212614"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMemberRemovalBenchmarks.Remove(Members: 32, Mode: \"RemoveAllMixed\")",
+            "value": 6369.600891113281,
+            "unit": "ns",
+            "range": "± 83.19368576778898"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMemberRemovalBenchmarks.Remove(Members: 32, Mode: \"SelectedDynamic\")",
+            "value": 4217.10391998291,
+            "unit": "ns",
+            "range": "± 63.58640819239019"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMemberRemovalBenchmarks.Remove(Members: 32, Mode: \"SelectedStatic\")",
+            "value": 4288.234504699707,
+            "unit": "ns",
+            "range": "± 94.20328742215332"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareSessionEpochBenchmarks.ReadAndAdvanceEveryBroker(BrokerCount: 1)",
+            "value": 9.694553151726723,
+            "unit": "ns",
+            "range": "± 0.01703759457707072"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareSessionEpochBenchmarks.ReadEveryBroker(BrokerCount: 1)",
+            "value": 4.711258806288242,
+            "unit": "ns",
+            "range": "± 0.010556688846673818"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareSessionEpochBenchmarks.ReadAndAdvanceEveryBroker(BrokerCount: 8)",
+            "value": 62.937331438064575,
+            "unit": "ns",
+            "range": "± 0.1377597224116694"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareSessionEpochBenchmarks.ReadEveryBroker(BrokerCount: 8)",
+            "value": 26.789134621620178,
+            "unit": "ns",
+            "range": "± 0.023401698382529"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoTimeSpanSerializationBenchmarks.SerializeTimeSpan",
+            "value": 36.41772973537445,
+            "unit": "ns",
+            "range": "± 0.2208103136941946"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryTombstoneDeserializerBenchmarks.AvroNonNull",
+            "value": 112.46939098834991,
+            "unit": "ns",
+            "range": "± 0.44006216846541213"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryTombstoneDeserializerBenchmarks.ProtobufNonNull",
+            "value": 59.73720908164978,
+            "unit": "ns",
+            "range": "± 0.215573132391455"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryTombstoneDeserializerBenchmarks.JsonNonNull",
+            "value": 80.02045452594757,
+            "unit": "ns",
+            "range": "± 0.11297072196360718"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryTombstoneDeserializerBenchmarks.GenericNonNull",
+            "value": 7.7555051147937775,
+            "unit": "ns",
+            "range": "± 0.015536613792766638"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryTombstoneDeserializerBenchmarks.AvroTombstone",
+            "value": 4.701322801411152,
+            "unit": "ns",
+            "range": "± 0.005281947529227049"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryTombstoneDeserializerBenchmarks.ProtobufTombstone",
+            "value": 7.067884024232626,
+            "unit": "ns",
+            "range": "± 0.009150391293993143"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryTombstoneDeserializerBenchmarks.JsonTombstone",
+            "value": 5.485716037452221,
+            "unit": "ns",
+            "range": "± 0.013382440858927477"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryTombstoneDeserializerBenchmarks.GenericTombstone",
+            "value": 5.585517778992653,
+            "unit": "ns",
+            "range": "± 0.006996355454201294"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoZeroWidthSkipBenchmarks.SkipMillionZeroWidthItems",
+            "value": 8.402014076709747,
+            "unit": "ns",
+            "range": "± 0.08563312092542613"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeResultConstructionBenchmarks.SynchronousDeserializers",
+            "value": 40.99447925,
+            "unit": "ns",
+            "range": "± 0.9971063316972762"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeResultConstructionBenchmarks.NullDeserializers",
+            "value": 15.474337,
+            "unit": "ns",
+            "range": "± 0.1460338042371408"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeResultConstructionBenchmarks.AlreadyDeserializedConstructor",
+            "value": 1.5489225,
+            "unit": "ns",
+            "range": "± 0.03489623689434"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeResultConstructionBenchmarks.PartitionEof",
+            "value": 1.3868016,
+            "unit": "ns",
+            "range": "± 0.03756092525343548"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RetryTopicHeaderBenchmarks.ReadDueTimestamp(Timestamp: -62135596800000)",
+            "value": 31.585738480091095,
+            "unit": "ns",
+            "range": "± 0.06643248418622165"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RetryTopicHeaderBenchmarks.ReadDueTimestamp(Timestamp: 1700000000000)",
+            "value": 29.477916687726974,
+            "unit": "ns",
+            "range": "± 0.1138976038944425"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RetryTopicHeaderBenchmarks.ReadDueTimestamp(Timestamp: 253402300799999)",
+            "value": 32.07437342405319,
+            "unit": "ns",
+            "range": "± 0.06972141866721465"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxNotificationBenchmarks.NotifyAndConsume",
+            "value": 39.49966782331467,
+            "unit": "ns",
+            "range": "± 0.13711113283480894"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedSecurityBenchmarks.Mutate(Scenario: \"acl-1\")",
+            "value": 359.298761844635,
+            "unit": "ns",
+            "range": "± 4.369941086319902"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedSecurityBenchmarks.Mutate(Scenario: \"acl-32\")",
+            "value": 2228.8723526000977,
+            "unit": "ns",
+            "range": "± 15.25997470476213"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedSecurityBenchmarks.Mutate(Scenario: \"acl-mixed-32\")",
+            "value": 2268.2199001312256,
+            "unit": "ns",
+            "range": "± 13.231357671928212"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedSecurityBenchmarks.Mutate(Scenario: \"scram-delete-1\")",
+            "value": 657.538083076477,
+            "unit": "ns",
+            "range": "± 4.663138819093635"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedSecurityBenchmarks.Mutate(Scenario: \"scram-delete-32\")",
+            "value": 8419.703659057617,
+            "unit": "ns",
+            "range": "± 76.50968821482715"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedSecurityBenchmarks.Mutate(Scenario: \"scram-upsert-1\")",
+            "value": 585976.98046875,
+            "unit": "ns",
+            "range": "± 936.0766342269505"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollCompatibilityBatch(RecordCount: 1, BatchCount: 1, AsynchronousResponse: False)",
+            "value": 1510.3786764144897,
+            "unit": "ns",
+            "range": "± 7.026842745260956"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollBorrowedBatch(RecordCount: 1, BatchCount: 1, AsynchronousResponse: False)",
+            "value": 1600.0868091583252,
+            "unit": "ns",
+            "range": "± 15.240871213085454"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollCompatibilityBatch(RecordCount: 1, BatchCount: 1, AsynchronousResponse: True)",
+            "value": 2251.370693206787,
+            "unit": "ns",
+            "range": "± 26.276894702372108"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollBorrowedBatch(RecordCount: 1, BatchCount: 1, AsynchronousResponse: True)",
+            "value": 2250.442222595215,
+            "unit": "ns",
+            "range": "± 25.374734408387752"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollCompatibilityBatch(RecordCount: 1, BatchCount: 16, AsynchronousResponse: False)",
+            "value": 5697.094581604004,
+            "unit": "ns",
+            "range": "± 24.382480617153124"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollBorrowedBatch(RecordCount: 1, BatchCount: 16, AsynchronousResponse: False)",
+            "value": 8334.302947998047,
+            "unit": "ns",
+            "range": "± 35.280389502008276"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollCompatibilityBatch(RecordCount: 1, BatchCount: 16, AsynchronousResponse: True)",
+            "value": 6441.506587982178,
+            "unit": "ns",
+            "range": "± 21.28257835519043"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollBorrowedBatch(RecordCount: 1, BatchCount: 16, AsynchronousResponse: True)",
+            "value": 9504.083084106445,
+            "unit": "ns",
+            "range": "± 24.007272603603525"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollCompatibilityBatch(RecordCount: 1024, BatchCount: 1, AsynchronousResponse: False)",
+            "value": 118979.26947021484,
+            "unit": "ns",
+            "range": "± 307.85890250161015"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollBorrowedBatch(RecordCount: 1024, BatchCount: 1, AsynchronousResponse: False)",
+            "value": 86502.25305175781,
+            "unit": "ns",
+            "range": "± 219.5355944327471"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollCompatibilityBatch(RecordCount: 1024, BatchCount: 1, AsynchronousResponse: True)",
+            "value": 117573.66479492188,
+            "unit": "ns",
+            "range": "± 419.6933387653867"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollBorrowedBatch(RecordCount: 1024, BatchCount: 1, AsynchronousResponse: True)",
+            "value": 88029.86486816406,
+            "unit": "ns",
+            "range": "± 218.52575765553684"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollCompatibilityBatch(RecordCount: 1024, BatchCount: 16, AsynchronousResponse: False)",
+            "value": 2591680.34765625,
+            "unit": "ns",
+            "range": "± 6961.784902604277"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollBorrowedBatch(RecordCount: 1024, BatchCount: 16, AsynchronousResponse: False)",
+            "value": 1383017.5986328125,
+            "unit": "ns",
+            "range": "± 2668.2318205712586"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollCompatibilityBatch(RecordCount: 1024, BatchCount: 16, AsynchronousResponse: True)",
+            "value": 2569375.17578125,
+            "unit": "ns",
+            "range": "± 5836.363899234476"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBenchmarks.PollBorrowedBatch(RecordCount: 1024, BatchCount: 16, AsynchronousResponse: True)",
+            "value": 1401599.943359375,
+            "unit": "ns",
+            "range": "± 3081.457719562082"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ControllerMetadataRefreshBenchmarks.Refresh",
+            "value": 292.67506217956543,
+            "unit": "ns",
+            "range": "± 7.06445131586217"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalBenchmarks.AcknowledgeExistingRenewal(Hosted: False)",
+            "value": 36.11248594522476,
+            "unit": "ns",
+            "range": "± 0.9392821250251674"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalBenchmarks.CreateRenewalState(Hosted: False)",
+            "value": 87.56935489177704,
+            "unit": "ns",
+            "range": "± 0.7278642781605329"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalBenchmarks.AcknowledgeExistingRenewal(Hosted: True)",
+            "value": 33.79183715581894,
+            "unit": "ns",
+            "range": "± 0.5525091960095161"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalBenchmarks.CreateRenewalState(Hosted: True)",
+            "value": 71.04846429824829,
+            "unit": "ns",
+            "range": "± 0.6454980044099125"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 1, Overflow: False, CommitCallback: False, SerializeRequests: False)",
+            "value": 13475.789031982422,
+            "unit": "ns",
+            "range": "± 47.51324557759635"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 1, Overflow: False, CommitCallback: False, SerializeRequests: True)",
+            "value": 13873.797691345215,
+            "unit": "ns",
+            "range": "± 19.502629402613888"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 1, Overflow: False, CommitCallback: True, SerializeRequests: False)",
+            "value": 13974.389099121094,
+            "unit": "ns",
+            "range": "± 41.38651638122667"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 1, Overflow: False, CommitCallback: True, SerializeRequests: True)",
+            "value": 13884.547637939453,
+            "unit": "ns",
+            "range": "± 43.131223624151474"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 1, Overflow: True, CommitCallback: False, SerializeRequests: False)",
+            "value": 3233.5705795288086,
+            "unit": "ns",
+            "range": "± 12.253467090628055"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 1, Overflow: True, CommitCallback: False, SerializeRequests: True)",
+            "value": 3419.779960632324,
+            "unit": "ns",
+            "range": "± 14.111568282345655"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 1, Overflow: True, CommitCallback: True, SerializeRequests: False)",
+            "value": 3434.5099029541016,
+            "unit": "ns",
+            "range": "± 9.62773908274071"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 1, Overflow: True, CommitCallback: True, SerializeRequests: True)",
+            "value": 3547.4463958740234,
+            "unit": "ns",
+            "range": "± 28.636628144006497"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 64, Overflow: False, CommitCallback: False, SerializeRequests: False)",
+            "value": 797248.34375,
+            "unit": "ns",
+            "range": "± 1393.620423884243"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 64, Overflow: False, CommitCallback: False, SerializeRequests: True)",
+            "value": 809696.767578125,
+            "unit": "ns",
+            "range": "± 2358.8050258926414"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 64, Overflow: False, CommitCallback: True, SerializeRequests: False)",
+            "value": 816483.7841796875,
+            "unit": "ns",
+            "range": "± 2922.771006522468"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 64, Overflow: False, CommitCallback: True, SerializeRequests: True)",
+            "value": 811232.3735351562,
+            "unit": "ns",
+            "range": "± 2065.0161524332025"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 64, Overflow: True, CommitCallback: False, SerializeRequests: False)",
+            "value": 17974.470932006836,
+            "unit": "ns",
+            "range": "± 53.02246224775989"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 64, Overflow: True, CommitCallback: False, SerializeRequests: True)",
+            "value": 20809.274703979492,
+            "unit": "ns",
+            "range": "± 115.38018400296968"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 64, Overflow: True, CommitCallback: True, SerializeRequests: False)",
+            "value": 20894.50506591797,
+            "unit": "ns",
+            "range": "± 225.26173866228294"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerResubscribeBenchmarks.ResubscribeThenPollWindow(PartitionCount: 64, Overflow: True, CommitCallback: True, SerializeRequests: True)",
+            "value": 23290.951293945312,
+            "unit": "ns",
+            "range": "± 91.73026614155471"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.SerializeValidationDisabled",
+            "value": 141.11562299728394,
+            "unit": "ns",
+            "range": "± 0.3708240674076559"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.SerializeValidationEnabled",
+            "value": 383.49952125549316,
+            "unit": "ns",
+            "range": "± 5.444231207039975"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.SerializeInlineRulesEnabled",
+            "value": 1505.1758918762207,
+            "unit": "ns",
+            "range": "± 0.6059282349853271"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.SerializePreparedInlineRulesEnabled",
+            "value": 1500.1698760986328,
+            "unit": "ns",
+            "range": "± 0.08197046631756486"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.DeserializeValidationDisabled",
+            "value": 301.5132837295532,
+            "unit": "ns",
+            "range": "± 0.02894602767532055"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.DeserializeValidationEnabled",
+            "value": 552.9522199630737,
+            "unit": "ns",
+            "range": "± 0.9903417875509147"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.DeserializeInlineRulesEnabled",
+            "value": 1714.0614051818848,
+            "unit": "ns",
+            "range": "± 17.04675399997986"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateInlineRules",
+            "value": 1188.1631984710693,
+            "unit": "ns",
+            "range": "± 1.8081730086847392"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateInlineRulesFailFast",
+            "value": 1264.6958312988281,
+            "unit": "ns",
+            "range": "± 0.8074039817358452"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateNestedInlineRules",
+            "value": 1409.9879341125488,
+            "unit": "ns",
+            "range": "± 5.472609433674062"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateNestedCompositionInlineRules",
+            "value": 11373.309829711914,
+            "unit": "ns",
+            "range": "± 18.928563426935405"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateShallowCompositionInlineRules",
+            "value": 685.1646661758423,
+            "unit": "ns",
+            "range": "± 1.3014753550463152"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateNestedAllOfInlineRules",
+            "value": 2559.988945007324,
+            "unit": "ns",
+            "range": "± 3.0204829102469035"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateRuleBearingAllOfChain",
+            "value": 22402.819702148438,
+            "unit": "ns",
+            "range": "± 20.605497033226346"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateSizeRuleBearingAllOfChain",
+            "value": 22735.46905517578,
+            "unit": "ns",
+            "range": "± 167.5505482619318"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateStructuralEquality",
+            "value": 2792.803779602051,
+            "unit": "ns",
+            "range": "± 5.108269340879879"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateDeepStructuralEquality",
+            "value": 16670.376190185547,
+            "unit": "ns",
+            "range": "± 12.73173216715595"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateRepeatedStructuralEquality",
+            "value": 20241.18701171875,
+            "unit": "ns",
+            "range": "± 27.017459342171424"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateLayeredStructuralEquality",
+            "value": 11819.891906738281,
+            "unit": "ns",
+            "range": "± 20.46182749022053"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateSiblingInlineRules",
+            "value": 2004.6464347839355,
+            "unit": "ns",
+            "range": "± 2.877937143522562"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateRepeatedLongStringInlineRules",
+            "value": 2323.0430793762207,
+            "unit": "ns",
+            "range": "± 12.433385942138154"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateNestedMemberInlineRules",
+            "value": 2116.923168182373,
+            "unit": "ns",
+            "range": "± 2.4978179075599787"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateDuplicateNestedMemberInlineRules",
+            "value": 2891.4750213623047,
+            "unit": "ns",
+            "range": "± 20.29285049418111"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateManyDuplicateNestedMemberInlineRules",
+            "value": 26945.774536132812,
+            "unit": "ns",
+            "range": "± 9.385058232743104"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateManyDistinctDuplicateInlineRules",
+            "value": 16620.33917236328,
+            "unit": "ns",
+            "range": "± 6.180523324923058"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateDuplicatePropertyFailFastInlineRules",
+            "value": 838.7058973312378,
+            "unit": "ns",
+            "range": "± 3.5057919975811873"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateDuplicateCompositionInlineRules",
+            "value": 845.2620887756348,
+            "unit": "ns",
+            "range": "± 0.21704548995912853"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateDecimalMinNegationInlineRules",
+            "value": 1253.5938034057617,
+            "unit": "ns",
+            "range": "± 1.38105686275335"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateDuplicateMapSizeInlineRules",
+            "value": 648.2708044052124,
+            "unit": "ns",
+            "range": "± 1.4136079972258602"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateEscapedMapKeyInlineRules",
+            "value": 394.70076084136963,
+            "unit": "ns",
+            "range": "± 1.4571413958934818"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateSiblingMapSizeInlineRules",
+            "value": 2663.367919921875,
+            "unit": "ns",
+            "range": "± 3.551661575350939"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.ValidateTerminalPrefixInlineRules",
+            "value": 7907.568450927734,
+            "unit": "ns",
+            "range": "± 20.350679168526973"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.DeserializeValidationEnabledAlternatingSchemas",
+            "value": 554.4698171615601,
+            "unit": "ns",
+            "range": "± 3.7904827571103357"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.JsonSchemaValidationBenchmarks.GetCachedValidator",
+            "value": 11.149582788348198,
+            "unit": "ns",
+            "range": "± 0.003240773709037343"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedShutdownBenchmarks.DrainFullQueue",
+            "value": 173291.5,
+            "unit": "ns",
+            "range": "± 22775.80658976857"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerPrefetchSchedulerBenchmarks.TaskWhenAny_PendingCancellable",
+            "value": 11485,
+            "unit": "ns",
+            "range": "± 3728.22227520481"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerPrefetchSchedulerBenchmarks.SingleTask_PendingCancellable",
+            "value": 21011,
+            "unit": "ns",
+            "range": "± 10428.60203159241"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSparseDrainBenchmarks.CommitAndDrain(Buckets: 1)",
+            "value": 210.2846680879593,
+            "unit": "ns",
+            "range": "± 0.24293476055599283"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSparseDrainBenchmarks.CommitAndDrain(Buckets: 8)",
+            "value": 211.08300614356995,
+            "unit": "ns",
+            "range": "± 0.24435893953974275"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConnectionPoolLeaseBenchmarks.LeaseByIndex(ConnectionsPerBroker: 1)",
+            "value": 10.997448787093163,
+            "unit": "ns",
+            "range": "± 0.03223403737223519"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConnectionPoolLeaseBenchmarks.LeaseByBroker(ConnectionsPerBroker: 1)",
+            "value": 10.672025576233864,
+            "unit": "ns",
+            "range": "± 0.1482905594297119"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConnectionPoolLeaseBenchmarks.GetByIndex(ConnectionsPerBroker: 1)",
+            "value": 12.335477374494076,
+            "unit": "ns",
+            "range": "± 0.047712393402812296"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConnectionPoolLeaseBenchmarks.LeaseByIndex(ConnectionsPerBroker: 2)",
+            "value": 10.590535625815392,
+            "unit": "ns",
+            "range": "± 0.040161552302374885"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConnectionPoolLeaseBenchmarks.LeaseByBroker(ConnectionsPerBroker: 2)",
+            "value": 14.352136068046093,
+            "unit": "ns",
+            "range": "± 0.04627689762312207"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConnectionPoolLeaseBenchmarks.GetByIndex(ConnectionsPerBroker: 2)",
+            "value": 9.713769942522049,
+            "unit": "ns",
+            "range": "± 0.02757057390344079"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedConsumerLoopBenchmarks.ConsumeLoop",
+            "value": 38.852019250392914,
+            "unit": "ns",
+            "range": "± 0.28701381893103833"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumeAsyncOwnershipBenchmarks.ConsumeNormalProofPath",
+            "value": 13480.365844726562,
+            "unit": "ns",
+            "range": "± 180.39715008722462"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumeAsyncOwnershipBenchmarks.ConsumeHeaderProofPath",
+            "value": 13769.292175292969,
+            "unit": "ns",
+            "range": "± 184.78203564900736"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumeAsyncOwnershipBenchmarks.ConsumeSharedWaiterPath",
+            "value": 35357.5,
+            "unit": "ns",
+            "range": "± 99344.18126770183"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ControlPlaneProtocolBenchmarks.ReadDescribeGroupsV5",
+            "value": 350.5530335903168,
+            "unit": "ns",
+            "range": "± 3.612311258634621"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ControlPlaneProtocolBenchmarks.WriteFindCoordinatorV6",
+            "value": 17.757366716861725,
+            "unit": "ns",
+            "range": "± 0.18131873770777296"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ControlPlaneProtocolBenchmarks.WriteDescribeGroupsV6",
+            "value": 34.025267481803894,
+            "unit": "ns",
+            "range": "± 0.0803363194901564"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ControlPlaneProtocolBenchmarks.WriteListConfigResourcesV1",
+            "value": 15.496386781334877,
+            "unit": "ns",
+            "range": "± 0.01782443006585861"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerCarryOverBenchmarks.EnqueueAndDrainReadyRetries",
+            "value": 35.58384123444557,
+            "unit": "ns",
+            "range": "± 0.07333166696278949"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerCarryOverBenchmarks.DispatchConnectionBuckets",
+            "value": 78.1573257446289,
+            "unit": "ns",
+            "range": "± 0.44573470297346485"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.StartPublishActivity(Sampling: -1, StoredContext: False)",
+            "value": 11.560541488230228,
+            "unit": "ns",
+            "range": "± 0.04211265296365331"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.ProduceAllFromFields(Sampling: -1, StoredContext: False)",
+            "value": 1962.098533630371,
+            "unit": "ns",
+            "range": "± 61.097780790099584"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.StartPublishActivity(Sampling: -1, StoredContext: True)",
+            "value": 35.28254395723343,
+            "unit": "ns",
+            "range": "± 0.2554770395424452"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.ProduceAllFromFields(Sampling: -1, StoredContext: True)",
+            "value": 2008.4442329406738,
+            "unit": "ns",
+            "range": "± 121.63450961980078"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.StartPublishActivity(Sampling: 0, StoredContext: False)",
+            "value": 48.85556751489639,
+            "unit": "ns",
+            "range": "± 0.15381151777102217"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.ProduceAllFromFields(Sampling: 0, StoredContext: False)",
+            "value": 1775.2557439804077,
+            "unit": "ns",
+            "range": "± 127.57691952329384"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.StartPublishActivity(Sampling: 0, StoredContext: True)",
+            "value": 71.89406090974808,
+            "unit": "ns",
+            "range": "± 0.29537511883179246"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.ProduceAllFromFields(Sampling: 0, StoredContext: True)",
+            "value": 2097.4723320007324,
+            "unit": "ns",
+            "range": "± 65.09604142531605"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.StartPublishActivity(Sampling: 1, StoredContext: False)",
+            "value": 238.6496295928955,
+            "unit": "ns",
+            "range": "± 1.2601006278467524"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.ProduceAllFromFields(Sampling: 1, StoredContext: False)",
+            "value": 2642.6848487854004,
+            "unit": "ns",
+            "range": "± 70.0725627718086"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.StartPublishActivity(Sampling: 1, StoredContext: True)",
+            "value": 319.458713054657,
+            "unit": "ns",
+            "range": "± 2.1831676910166298"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.ProduceAllFromFields(Sampling: 1, StoredContext: True)",
+            "value": 2834.6290588378906,
+            "unit": "ns",
+            "range": "± 99.04606268228798"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.StartPublishActivity(Sampling: 3, StoredContext: False)",
+            "value": 421.19757556915283,
+            "unit": "ns",
+            "range": "± 6.426163001558385"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.ProduceAllFromFields(Sampling: 3, StoredContext: False)",
+            "value": 3078.8168811798096,
+            "unit": "ns",
+            "range": "± 123.48086065802651"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.StartPublishActivity(Sampling: 3, StoredContext: True)",
+            "value": 506.94349670410156,
+            "unit": "ns",
+            "range": "± 8.123211516804552"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerActivityDisabledBenchmarks.ProduceAllFromFields(Sampling: 3, StoredContext: True)",
+            "value": 2932.069980621338,
+            "unit": "ns",
+            "range": "± 19.99311054772548"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.Records(BatchSize: 65)",
+            "value": 96.50964241322701,
+            "unit": "ns",
+            "range": "± 0.6717969071252795"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.BufferedBatches(BatchSize: 65)",
+            "value": 114.93680581613509,
+            "unit": "ns",
+            "range": "± 0.7737920314585766"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.InterceptedBufferedBatches(BatchSize: 65)",
+            "value": 142.14217952626643,
+            "unit": "ns",
+            "range": "± 2.0260427781718593"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.BuiltInBatches(BatchSize: 65)",
+            "value": 55.173368345450285,
+            "unit": "ns",
+            "range": "± 0.3960569687163954"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.BuiltInRawBatches(BatchSize: 65)",
+            "value": 12.508608935272045,
+            "unit": "ns",
+            "range": "± 0.0373591983629452"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.SingleRecordFetches(BatchSize: 65)",
+            "value": 548.218584060669,
+            "unit": "ns",
+            "range": "± 2.161947343606884"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.SingleRecordFetchBatches(BatchSize: 65)",
+            "value": 589.3520841598511,
+            "unit": "ns",
+            "range": "± 3.6301777465983496"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.SingleRecordFetchRawBatches(BatchSize: 65)",
+            "value": 521.5258474349976,
+            "unit": "ns",
+            "range": "± 2.387123184530924"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.Records(BatchSize: 1025)",
+            "value": 96.41215267354596,
+            "unit": "ns",
+            "range": "± 0.42160186257649496"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.BufferedBatches(BatchSize: 1025)",
+            "value": 129.50105417448404,
+            "unit": "ns",
+            "range": "± 1.5572845127924144"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.InterceptedBufferedBatches(BatchSize: 1025)",
+            "value": 155.94167507035647,
+            "unit": "ns",
+            "range": "± 1.1223440267204046"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.BuiltInBatches(BatchSize: 1025)",
+            "value": 52.06519740853659,
+            "unit": "ns",
+            "range": "± 0.36814622279378323"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.BuiltInRawBatches(BatchSize: 1025)",
+            "value": 12.78436337652439,
+            "unit": "ns",
+            "range": "± 0.06507831147340817"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.SingleRecordFetches(BatchSize: 1025)",
+            "value": 506.62647771835327,
+            "unit": "ns",
+            "range": "± 5.572356993431897"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.SingleRecordFetchBatches(BatchSize: 1025)",
+            "value": 589.5499973297119,
+            "unit": "ns",
+            "range": "± 4.705902026122259"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBufferedBatchBenchmarks.SingleRecordFetchRawBatches(BatchSize: 1025)",
+            "value": 510.38830184936523,
+            "unit": "ns",
+            "range": "± 1.7997608153561577"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndEnumerate(RecordCount: 64, Sparse: False, BatchCount: 1)",
+            "value": 39.06885349750519,
+            "unit": "ns",
+            "range": "± 0.07664456840966585"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndIndex(RecordCount: 64, Sparse: False, BatchCount: 1)",
+            "value": 93.81198418140411,
+            "unit": "ns",
+            "range": "± 0.6409149204546138"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndEnumerate(RecordCount: 64, Sparse: False, BatchCount: 4)",
+            "value": 44.46600753068924,
+            "unit": "ns",
+            "range": "± 0.03513383870789476"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndIndex(RecordCount: 64, Sparse: False, BatchCount: 4)",
+            "value": 162.55671501159668,
+            "unit": "ns",
+            "range": "± 1.061610637622932"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndEnumerate(RecordCount: 64, Sparse: True, BatchCount: 1)",
+            "value": 57.14593702554703,
+            "unit": "ns",
+            "range": "± 0.3017293982031592"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndIndex(RecordCount: 64, Sparse: True, BatchCount: 1)",
+            "value": 448.7969779968262,
+            "unit": "ns",
+            "range": "± 0.6002987985774605"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndEnumerate(RecordCount: 64, Sparse: True, BatchCount: 4)",
+            "value": 131.19531989097595,
+            "unit": "ns",
+            "range": "± 0.3788661748548384"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndIndex(RecordCount: 64, Sparse: True, BatchCount: 4)",
+            "value": 592.7703266143799,
+            "unit": "ns",
+            "range": "± 6.631108495188641"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndEnumerate(RecordCount: 1024, Sparse: False, BatchCount: 1)",
+            "value": 635.0487461090088,
+            "unit": "ns",
+            "range": "± 5.024694288559773"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndIndex(RecordCount: 1024, Sparse: False, BatchCount: 1)",
+            "value": 1362.1104860305786,
+            "unit": "ns",
+            "range": "± 1.3314046969403204"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndEnumerate(RecordCount: 1024, Sparse: False, BatchCount: 4)",
+            "value": 769.6956853866577,
+            "unit": "ns",
+            "range": "± 1.6292600255963399"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndIndex(RecordCount: 1024, Sparse: False, BatchCount: 4)",
+            "value": 2468.537353515625,
+            "unit": "ns",
+            "range": "± 17.638158304848552"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndEnumerate(RecordCount: 1024, Sparse: True, BatchCount: 1)",
+            "value": 1026.7798519134521,
+            "unit": "ns",
+            "range": "± 3.6256219888727963"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndIndex(RecordCount: 1024, Sparse: True, BatchCount: 1)",
+            "value": 21765.05191040039,
+            "unit": "ns",
+            "range": "± 31.902720678014422"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndEnumerate(RecordCount: 1024, Sparse: True, BatchCount: 4)",
+            "value": 909.2006826400757,
+            "unit": "ns",
+            "range": "± 3.6248702024058317"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsBenchmarks.CreateAndIndex(RecordCount: 1024, Sparse: True, BatchCount: 4)",
+            "value": 22059.083724975586,
+            "unit": "ns",
+            "range": "± 54.23498277776767"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMultiGroupOffsetQueryBenchmarks.Query(Groups: 1, UnstableFirstResponse: False)",
+            "value": 1322.3206624984741,
+            "unit": "ns",
+            "range": "± 7.632109498436643"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMultiGroupOffsetQueryBenchmarks.Query(Groups: 1, UnstableFirstResponse: True)",
+            "value": 565024.9912109375,
+            "unit": "ns",
+            "range": "± 11989.077337446468"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMultiGroupOffsetQueryBenchmarks.Query(Groups: 16, UnstableFirstResponse: False)",
+            "value": 8913.673286437988,
+            "unit": "ns",
+            "range": "± 29.443906024302077"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminMultiGroupOffsetQueryBenchmarks.Query(Groups: 16, UnstableFirstResponse: True)",
+            "value": 574971.7392578125,
+            "unit": "ns",
+            "range": "± 19384.08831872317"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerPrefetchSchedulerDrainBenchmarks.Original_MultiBrokerDrain",
+            "value": 50.18841552734375,
+            "unit": "ns",
+            "range": "± 9.073392167995522"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerPrefetchSchedulerDrainBenchmarks.Current_MultiBrokerDrain",
+            "value": 44.6009521484375,
+            "unit": "ns",
+            "range": "± 1.988400801925318"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AsyncAutoResetSignalBenchmarks.SignalThenWait",
+            "value": 15.055992752313614,
+            "unit": "ns",
+            "range": "± 0.042609939801826285"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AsyncAutoResetSignalBenchmarks.InfiniteWaitThenSignal",
+            "value": 35.31791430711746,
+            "unit": "ns",
+            "range": "± 0.031457823626641235"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AsyncAutoResetSignalBenchmarks.FiniteWaitThenSignal",
+            "value": 99.80042397975922,
+            "unit": "ns",
+            "range": "± 0.14346367676951055"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Gzip_Compress_1KB",
+            "value": 12918,
+            "unit": "ns",
+            "range": "± 2166.342190276054"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Snappy_Compress_1KB",
+            "value": 2289,
+            "unit": "ns",
+            "range": "± 725.9259304931988"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Lz4_Compress_1KB",
+            "value": 1810,
+            "unit": "ns",
+            "range": "± 491.34456272113994"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Zstd_Compress_1KB",
+            "value": 12724,
+            "unit": "ns",
+            "range": "± 1983.8175033500272"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Brotli_Compress_1KB",
+            "value": 11494,
+            "unit": "ns",
+            "range": "± 3088.249379469286"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Gzip_Compress_1MB",
+            "value": 194410.5,
+            "unit": "ns",
+            "range": "± 7474.939307720584"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Snappy_Compress_1MB",
+            "value": 76023,
+            "unit": "ns",
+            "range": "± 16425.58716839878"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Lz4_Compress_1MB",
+            "value": 61016,
+            "unit": "ns",
+            "range": "± 741.2220764836046"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Zstd_Compress_1MB",
+            "value": 131175,
+            "unit": "ns",
+            "range": "± 4471.9478881860305"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Brotli_Compress_1MB",
+            "value": 121918.5,
+            "unit": "ns",
+            "range": "± 16664.07833802955"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Gzip_Compress_64KB",
+            "value": 15318.5,
+            "unit": "ns",
+            "range": "± 548.5506640324601"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Snappy_Compress_64KB",
+            "value": 5813,
+            "unit": "ns",
+            "range": "± 976.2302088424813"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Lz4_Compress_64KB",
+            "value": 6040,
+            "unit": "ns",
+            "range": "± 1270.0686734040698"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Zstd_Compress_64KB",
+            "value": 12000,
+            "unit": "ns",
+            "range": "± 1853.134715352776"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Brotli_Compress_64KB",
+            "value": 24501,
+            "unit": "ns",
+            "range": "± 6947.852974302178"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Gzip_Decompress_1KB",
+            "value": 3308,
+            "unit": "ns",
+            "range": "± 1950.3294206580206"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Snappy_Decompress_1KB",
+            "value": 1203,
+            "unit": "ns",
+            "range": "± 1020.8863307764977"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Lz4_Decompress_1KB",
+            "value": 588,
+            "unit": "ns",
+            "range": "± 316.26834290779703"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Zstd_Decompress_1KB",
+            "value": 5316,
+            "unit": "ns",
+            "range": "± 1162.3110535339765"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Brotli_Decompress_1KB",
+            "value": 8702,
+            "unit": "ns",
+            "range": "± 4127.1830582540815"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Gzip_Decompress_1MB",
+            "value": 64818.5,
+            "unit": "ns",
+            "range": "± 9361.871748504918"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Snappy_Decompress_1MB",
+            "value": 66697.5,
+            "unit": "ns",
+            "range": "± 9567.419784071204"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Lz4_Decompress_1MB",
+            "value": 61858,
+            "unit": "ns",
+            "range": "± 987.14609367429"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Zstd_Decompress_1MB",
+            "value": 64409.5,
+            "unit": "ns",
+            "range": "± 693.3975953770862"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Brotli_Decompress_1MB",
+            "value": 587691,
+            "unit": "ns",
+            "range": "± 9521.076302203493"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Gzip_Decompress_64KB",
+            "value": 8643,
+            "unit": "ns",
+            "range": "± 3912.787990409746"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Snappy_Decompress_64KB",
+            "value": 5847.5,
+            "unit": "ns",
+            "range": "± 728.7518939145289"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Lz4_Decompress_64KB",
+            "value": 5347,
+            "unit": "ns",
+            "range": "± 664.1029237241537"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Zstd_Decompress_64KB",
+            "value": 8137,
+            "unit": "ns",
+            "range": "± 840.6313802629651"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionCodecComparisonBenchmarks.Brotli_Decompress_64KB",
+            "value": 56287,
+            "unit": "ns",
+            "range": "± 972.0802436013192"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateRules",
+            "value": 4809.48397064209,
+            "unit": "ns",
+            "range": "± 6.561454837976239"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateMergedMapMessageValue",
+            "value": 5701.74333190918,
+            "unit": "ns",
+            "range": "± 38.69235622245882"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateSemanticMessageEquality",
+            "value": 1115.8439846038818,
+            "unit": "ns",
+            "range": "± 9.133970684767439"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateFloatingSemanticMessageEquality",
+            "value": 630.415265083313,
+            "unit": "ns",
+            "range": "± 1.4856207404330828"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateUnknownFieldSemanticEquality",
+            "value": 1574.507619857788,
+            "unit": "ns",
+            "range": "± 1.5096896573260081"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateMapMessageEquality",
+            "value": 2529.4822425842285,
+            "unit": "ns",
+            "range": "± 4.5079080422680144"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateCollectionEquality",
+            "value": 7522.958267211914,
+            "unit": "ns",
+            "range": "± 8.20032794432014"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateAbsentWrapper",
+            "value": 1051.1201477050781,
+            "unit": "ns",
+            "range": "± 0.7609066493434272"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateMessageRootSize",
+            "value": 726.3877763748169,
+            "unit": "ns",
+            "range": "± 1.5195121149603166"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateSInt32",
+            "value": 288.001455783844,
+            "unit": "ns",
+            "range": "± 0.786701648577901"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateSimpleLargePayload",
+            "value": 308.8530430793762,
+            "unit": "ns",
+            "range": "± 2.6340080466760147"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateEditionClosedEnum",
+            "value": 448.12366104125977,
+            "unit": "ns",
+            "range": "± 0.28171907701251475"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateAlternatingRegisteredSchemas",
+            "value": 4778.986831665039,
+            "unit": "ns",
+            "range": "± 12.04406374664489"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateFloatingLiteralComparison",
+            "value": 93.89372837543488,
+            "unit": "ns",
+            "range": "± 0.147501238083825"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.ValidateMixedNumericComparison",
+            "value": 85.55276691913605,
+            "unit": "ns",
+            "range": "± 0.2501213102807355"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.SerializeValidated",
+            "value": 5259.073402404785,
+            "unit": "ns",
+            "range": "± 2.724790605700443"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufInlineValidationBenchmarks.SerializeWithoutValidation",
+            "value": 271.41680908203125,
+            "unit": "ns",
+            "range": "± 0.32221354850546763"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.WaveCoalesceTailBenchmarks.FixedTail",
+            "value": 1.306345378048718,
+            "unit": "ns",
+            "range": "± 0.0028844994828871647"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.WaveCoalesceTailBenchmarks.AdaptiveTail",
+            "value": 1.8673725463449955,
+            "unit": "ns",
+            "range": "± 0.0005958616190536025"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TraceContextExtractionBenchmarks.Valid",
+            "value": 75.09808653593063,
+            "unit": "ns",
+            "range": "± 0.28578536128923976"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TraceContextExtractionBenchmarks.WithTracestate",
+            "value": 91.33086150884628,
+            "unit": "ns",
+            "range": "± 0.26637587391018713"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TraceContextExtractionBenchmarks.InvalidVersion",
+            "value": 14.443251378834248,
+            "unit": "ns",
+            "range": "± 0.015896914649570496"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TraceContextExtractionBenchmarks.NoHeaders",
+            "value": 1.4997561918571591,
+            "unit": "ns",
+            "range": "± 0.0031283697810740555"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TraceContextExtractionBenchmarks.NoListenerGuard",
+            "value": 3.3432961106300354,
+            "unit": "ns",
+            "range": "± 0.0033950954333724533"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementShrinkBenchmarks.ReleaseAndFlush(PeakPartitionCount: 1)",
+            "value": 111.00347983837128,
+            "unit": "ns",
+            "range": "± 0.6357498760309238"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementShrinkBenchmarks.ReleaseAndFlush(PeakPartitionCount: 4096)",
+            "value": 109.94915390014648,
+            "unit": "ns",
+            "range": "± 0.5991642196876206"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.MessageFailureContextBenchmarks.Create",
+            "value": 18.888174772262573,
+            "unit": "ns",
+            "range": "± 0.07605357204667555"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.ByteArray(KeySize: 8, MaxConcurrentHandlers: 1)",
+            "value": 351.06740045547485,
+            "unit": "ns",
+            "range": "± 14.62277716877056"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.RawMemory(KeySize: 8, MaxConcurrentHandlers: 1)",
+            "value": 331.67943000793457,
+            "unit": "ns",
+            "range": "± 13.452237953756205"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.ByteArray(KeySize: 8, MaxConcurrentHandlers: 2)",
+            "value": 333.85650634765625,
+            "unit": "ns",
+            "range": "± 13.811431524039525"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.RawMemory(KeySize: 8, MaxConcurrentHandlers: 2)",
+            "value": 360.3245301246643,
+            "unit": "ns",
+            "range": "± 13.512126679322643"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.ByteArray(KeySize: 1024, MaxConcurrentHandlers: 1)",
+            "value": 343.4693925380707,
+            "unit": "ns",
+            "range": "± 9.339467969915358"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.RawMemory(KeySize: 1024, MaxConcurrentHandlers: 1)",
+            "value": 362.7283043861389,
+            "unit": "ns",
+            "range": "± 15.441469807632796"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.ByteArray(KeySize: 1024, MaxConcurrentHandlers: 2)",
+            "value": 357.50812816619873,
+            "unit": "ns",
+            "range": "± 14.061811956455674"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.RawMemory(KeySize: 1024, MaxConcurrentHandlers: 2)",
+            "value": 371.59412574768066,
+            "unit": "ns",
+            "range": "± 11.03225537701262"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.ByteArray(KeySize: 65536, MaxConcurrentHandlers: 1)",
+            "value": 360.9616651535034,
+            "unit": "ns",
+            "range": "± 9.31108447111813"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.RawMemory(KeySize: 65536, MaxConcurrentHandlers: 1)",
+            "value": 330.416690826416,
+            "unit": "ns",
+            "range": "± 14.901595483707446"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.ByteArray(KeySize: 65536, MaxConcurrentHandlers: 2)",
+            "value": 364.80847787857056,
+            "unit": "ns",
+            "range": "± 10.297323974771794"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DistinctBinaryKeyDispatchBenchmarks.RawMemory(KeySize: 65536, MaxConcurrentHandlers: 2)",
+            "value": 369.95436239242554,
+            "unit": "ns",
+            "range": "± 12.02549851357866"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PendingAppendDrainCycleBenchmarks.DrainCycle",
+            "value": 395.010290145874,
+            "unit": "ns",
+            "range": "± 0.2834430996997665"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: False, Scenario: PartitionRecords)",
+            "value": 131.42526531219482,
+            "unit": "ns",
+            "range": "± 0.8661198527151156"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: False, Scenario: PartitionBatches)",
+            "value": 145.72603917121887,
+            "unit": "ns",
+            "range": "± 0.40626287883495965"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: False, Scenario: KeyRecordsRepeated)",
+            "value": 229.97207283973694,
+            "unit": "ns",
+            "range": "± 0.9458951157049345"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: False, Scenario: KeyRecordsDistinct)",
+            "value": 228.9193091392517,
+            "unit": "ns",
+            "range": "± 1.059504823641552"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: False, Scenario: KeyBatchesRepeated)",
+            "value": 226.38717126846313,
+            "unit": "ns",
+            "range": "± 1.7790614970612593"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: False, Scenario: KeyBatchesDistinct)",
+            "value": 227.6829228401184,
+            "unit": "ns",
+            "range": "± 0.9595107266245008"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: True, Scenario: PartitionRecords)",
+            "value": 132.35676550865173,
+            "unit": "ns",
+            "range": "± 0.5798017711293894"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: True, Scenario: PartitionBatches)",
+            "value": 148.5479257106781,
+            "unit": "ns",
+            "range": "± 0.8156509003212303"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: True, Scenario: KeyRecordsRepeated)",
+            "value": 219.97396326065063,
+            "unit": "ns",
+            "range": "± 2.0013427073827623"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: True, Scenario: KeyRecordsDistinct)",
+            "value": 218.61581683158875,
+            "unit": "ns",
+            "range": "± 1.4157326223630895"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: True, Scenario: KeyBatchesRepeated)",
+            "value": 191.73872327804565,
+            "unit": "ns",
+            "range": "± 1.7100081407068315"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedDispatchBenchmarks.Dispatch(SuspendFirstHandler: True, Scenario: KeyBatchesDistinct)",
+            "value": 235.47265827655792,
+            "unit": "ns",
+            "range": "± 0.35794280642557535"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ApiVersionNegotiationBenchmarks.CreateCapabilitySnapshot",
+            "value": 71.10387146472931,
+            "unit": "ns",
+            "range": "± 0.2800472211790317"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ApiVersionNegotiationBenchmarks.ConnectionSnapshotLookup",
+            "value": 1.1354693956673145,
+            "unit": "ns",
+            "range": "± 0.008024027489091298"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ApiVersionNegotiationBenchmarks.ProducerConnectionSelection",
+            "value": 1.7490964848548174,
+            "unit": "ns",
+            "range": "± 0.03404211778685866"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ApiVersionNegotiationBenchmarks.VolatileProducerCache",
+            "value": 0.9281725669279695,
+            "unit": "ns",
+            "range": "± 0.010229178628332463"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ApiVersionNegotiationBenchmarks.ConcurrentDictionaryCache",
+            "value": 1.6051966585218906,
+            "unit": "ns",
+            "range": "± 0.0529709660156985"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetCompletionBenchmarks.Ordered(Records: 64, OffsetStep: 1)",
+            "value": 5241.295463562012,
+            "unit": "ns",
+            "range": "± 20.413758297341136"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetCompletionBenchmarks.ReverseBatch(Records: 64, OffsetStep: 1)",
+            "value": 5340.667709350586,
+            "unit": "ns",
+            "range": "± 26.186219403323957"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetCompletionBenchmarks.Ordered(Records: 64, OffsetStep: 2)",
+            "value": 5244.99210357666,
+            "unit": "ns",
+            "range": "± 29.996534460285748"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetCompletionBenchmarks.ReverseBatch(Records: 64, OffsetStep: 2)",
+            "value": 5356.413108825684,
+            "unit": "ns",
+            "range": "± 10.609266187526897"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetCompletionBenchmarks.Ordered(Records: 1024, OffsetStep: 1)",
+            "value": 85962.91674804688,
+            "unit": "ns",
+            "range": "± 385.94685049364494"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetCompletionBenchmarks.ReverseBatch(Records: 1024, OffsetStep: 1)",
+            "value": 83844.52783203125,
+            "unit": "ns",
+            "range": "± 155.05308863092512"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetCompletionBenchmarks.Ordered(Records: 1024, OffsetStep: 2)",
+            "value": 80393.94091796875,
+            "unit": "ns",
+            "range": "± 117.48212039649879"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetCompletionBenchmarks.ReverseBatch(Records: 1024, OffsetStep: 2)",
+            "value": 84297.44921875,
+            "unit": "ns",
+            "range": "± 283.90125163693136"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConfigBenchmarks.Alter(Scenario: \"mixed-32\", Incremental: False)",
+            "value": 11732.683395385742,
+            "unit": "ns",
+            "range": "± 227.7280945130858"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConfigBenchmarks.Alter(Scenario: \"mixed-32\", Incremental: True)",
+            "value": 12290.906929016113,
+            "unit": "ns",
+            "range": "± 122.48851384453758"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConfigBenchmarks.Alter(Scenario: \"routed-3\", Incremental: False)",
+            "value": 2516.9234352111816,
+            "unit": "ns",
+            "range": "± 25.51876388505055"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConfigBenchmarks.Alter(Scenario: \"routed-3\", Incremental: True)",
+            "value": 2452.765914916992,
+            "unit": "ns",
+            "range": "± 52.658332719321145"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConfigBenchmarks.Alter(Scenario: \"topic-1\", Incremental: False)",
+            "value": 1066.1972904205322,
+            "unit": "ns",
+            "range": "± 17.098673717426102"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConfigBenchmarks.Alter(Scenario: \"topic-1\", Incremental: True)",
+            "value": 1098.7174453735352,
+            "unit": "ns",
+            "range": "± 23.014134905584427"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConfigBenchmarks.Alter(Scenario: \"topic-32\", Incremental: False)",
+            "value": 11728.294021606445,
+            "unit": "ns",
+            "range": "± 223.33793304420905"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConfigBenchmarks.Alter(Scenario: \"topic-32\", Incremental: True)",
+            "value": 11957.73713684082,
+            "unit": "ns",
+            "range": "± 100.11461196340284"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PipelinedResponseAllocationBenchmarks.SharedObservedControlRequest",
+            "value": 49683.53253173828,
+            "unit": "ns",
+            "range": "± 180.1619289591651"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PipelinedResponseAllocationBenchmarks.SharedPipelinedControlRequest",
+            "value": 45744.596740722656,
+            "unit": "ns",
+            "range": "± 592.4726513071395"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PipelinedResponseAllocationBenchmarks.OrdinaryRequest",
+            "value": 49203.425842285156,
+            "unit": "ns",
+            "range": "± 228.24048609803987"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PipelinedResponseAllocationBenchmarks.OrdinaryRequestReusableInput",
+            "value": 49636.09851074219,
+            "unit": "ns",
+            "range": "± 140.9634081337602"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PipelinedResponseAllocationBenchmarks.OrdinaryRequestCancelableToken",
+            "value": 49517.722900390625,
+            "unit": "ns",
+            "range": "± 1235.037817552901"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PipelinedResponseAllocationBenchmarks.ObservedRequest",
+            "value": 51445.132751464844,
+            "unit": "ns",
+            "range": "± 3249.5608196327116"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PipelinedResponseAllocationBenchmarks.ObservedAfterWriteRequest",
+            "value": 51577.26062011719,
+            "unit": "ns",
+            "range": "± 631.4161829476208"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PipelinedResponseAllocationBenchmarks.PublicTaskAdapter",
+            "value": 45360.773864746094,
+            "unit": "ns",
+            "range": "± 363.5988260168954"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PipelinedResponseAllocationBenchmarks.PooledProducerPath",
+            "value": 45417.420654296875,
+            "unit": "ns",
+            "range": "± 577.2821461692398"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PipelinedResponseAllocationBenchmarks.PooledProducerPathCancelableToken",
+            "value": 57150.005615234375,
+            "unit": "ns",
+            "range": "± 1256.5190439342844"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseArrayBoundsBenchmarks.ReadCompactArray_Unbounded",
+            "value": 251.28065633773804,
+            "unit": "ns",
+            "range": "± 0.7720580721211329"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseArrayBoundsBenchmarks.ReadCompactArray_MinimumSizeBound",
+            "value": 225.0148093700409,
+            "unit": "ns",
+            "range": "± 1.1445357608491122"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseArrayBoundsBenchmarks.ReadCompactNullableArray_Unbounded",
+            "value": 244.58414602279663,
+            "unit": "ns",
+            "range": "± 2.5965015385476096"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseArrayBoundsBenchmarks.ReadCompactNullableArray_MinimumSizeBound",
+            "value": 228.7658727169037,
+            "unit": "ns",
+            "range": "± 1.152344376862416"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseArrayBoundsBenchmarks.ReadDescribeGroupsResponse",
+            "value": 3266.4986896514893,
+            "unit": "ns",
+            "range": "± 13.91423671045632"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseArrayBoundsBenchmarks.ReadConsumerGroupDescribeResponse",
+            "value": 3213.4453926086426,
+            "unit": "ns",
+            "range": "± 14.933822982273487"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializationCacheOwnershipBenchmarks.PlainJson",
+            "value": 88.8517592549324,
+            "unit": "ns",
+            "range": "± 0.16875566037867698"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializationCacheOwnershipBenchmarks.CustomRegistry",
+            "value": 27.071233958005905,
+            "unit": "ns",
+            "range": "± 0.04161853516803736"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializationCacheOwnershipBenchmarks.CustomRegistryPrepared",
+            "value": 28.218550443649292,
+            "unit": "ns",
+            "range": "± 0.013950114959553356"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializationCacheOwnershipBenchmarks.CustomRegistryPreparedReference",
+            "value": 25.610535129904747,
+            "unit": "ns",
+            "range": "± 0.03181541131309541"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializationCacheOwnershipBenchmarks.JsonRegistry",
+            "value": 108.3679850101471,
+            "unit": "ns",
+            "range": "± 0.18959946453752877"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializationCacheOwnershipBenchmarks.JsonRegistryPrepared",
+            "value": 121.90280401706696,
+            "unit": "ns",
+            "range": "± 0.2191658928968449"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.RegisterResponse(RecordCount: 64, AcquisitionShape: Contiguous)",
+            "value": 16870.798248291016,
+            "unit": "ns",
+            "range": "± 145.14684729906054"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.ReplayInChunks(RecordCount: 64, AcquisitionShape: Contiguous)",
+            "value": 4414.754264831543,
+            "unit": "ns",
+            "range": "± 51.99303064585687"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.RegisterResponse(RecordCount: 64, AcquisitionShape: SparseRanges)",
+            "value": 8028.185691833496,
+            "unit": "ns",
+            "range": "± 197.20560388971114"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.ReplayInChunks(RecordCount: 64, AcquisitionShape: SparseRanges)",
+            "value": 3060.302604675293,
+            "unit": "ns",
+            "range": "± 7.102005840642126"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.RegisterResponse(RecordCount: 64, AcquisitionShape: InterleavedRanges)",
+            "value": 8562.812469482422,
+            "unit": "ns",
+            "range": "± 57.62902439707601"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.ReplayInChunks(RecordCount: 64, AcquisitionShape: InterleavedRanges)",
+            "value": 3893.2648391723633,
+            "unit": "ns",
+            "range": "± 58.42911630569743"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.RegisterResponse(RecordCount: 1024, AcquisitionShape: Contiguous)",
+            "value": 454179.51904296875,
+            "unit": "ns",
+            "range": "± 2830.233965666294"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.ReplayInChunks(RecordCount: 1024, AcquisitionShape: Contiguous)",
+            "value": 62479.2001953125,
+            "unit": "ns",
+            "range": "± 1086.7196583257273"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.RegisterResponse(RecordCount: 1024, AcquisitionShape: SparseRanges)",
+            "value": 270048.5339355469,
+            "unit": "ns",
+            "range": "± 3137.01139407609"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.ReplayInChunks(RecordCount: 1024, AcquisitionShape: SparseRanges)",
+            "value": 42534.99151611328,
+            "unit": "ns",
+            "range": "± 1111.6056131379764"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.RegisterResponse(RecordCount: 1024, AcquisitionShape: InterleavedRanges)",
+            "value": 297750.10400390625,
+            "unit": "ns",
+            "range": "± 3381.298500421851"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchScalingBenchmarks.ReplayInChunks(RecordCount: 1024, AcquisitionShape: InterleavedRanges)",
+            "value": 56224.71063232422,
+            "unit": "ns",
+            "range": "± 1570.271790021128"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareConsumerLoopBenchmarks.PollLoop",
+            "value": 54.61236625909805,
+            "unit": "ns",
+            "range": "± 0.030585399699241657"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeResultOffsetStoreBenchmarks.StoreOffset",
+            "value": 36.09729450941086,
+            "unit": "ns",
+            "range": "± 0.012664770343771526"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeResultOffsetStoreBenchmarks.StoreFetchedOffset",
+            "value": 27.379399985074997,
+            "unit": "ns",
+            "range": "± 0.07375803782576323"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeResultOffsetStoreBenchmarks.StoreConstructedOffsetGroupManaged",
+            "value": 45.663595616817474,
+            "unit": "ns",
+            "range": "± 0.48561648397599244"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryDetailedClientQuotaBenchmarks.Alter(EntityCount: 1)",
+            "value": 782.4247884750366,
+            "unit": "ns",
+            "range": "± 12.812612655885212"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryDetailedClientQuotaBenchmarks.ContendedAlter(EntityCount: 1)",
+            "value": 4172.909164428711,
+            "unit": "ns",
+            "range": "± 84.3333691143781"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryDetailedClientQuotaBenchmarks.Alter(EntityCount: 32)",
+            "value": 20003.370361328125,
+            "unit": "ns",
+            "range": "± 333.4852432729653"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryDetailedClientQuotaBenchmarks.ContendedAlter(EntityCount: 32)",
+            "value": 60594.87957763672,
+            "unit": "ns",
+            "range": "± 636.9114946231562"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializePoco",
+            "value": 40.557464838027954,
+            "unit": "ns",
+            "range": "± 0.10270393026744117"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.PrepareThenDeserializePoco",
+            "value": 38.5317667722702,
+            "unit": "ns",
+            "range": "± 0.12110651415720042"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeValuePocoWithPreparedRules",
+            "value": 30.544424951076508,
+            "unit": "ns",
+            "range": "± 0.09985081325765864"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeValuePocoWithCachedRules",
+            "value": 33.38679465651512,
+            "unit": "ns",
+            "range": "± 0.012640909577586719"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeSpecificRecord",
+            "value": 148.3775053024292,
+            "unit": "ns",
+            "range": "± 0.502594711716522"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeGenericRecord",
+            "value": 145.63342571258545,
+            "unit": "ns",
+            "range": "± 0.5586071060999176"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeRuleFreeGenericWithValidationEnabled",
+            "value": 151.0586016178131,
+            "unit": "ns",
+            "range": "± 0.6843168031262552"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeRuleFreePocoWithValidationEnabled",
+            "value": 42.56789541244507,
+            "unit": "ns",
+            "range": "± 0.1751591271117621"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeDecimalPoco",
+            "value": 51.65910339355469,
+            "unit": "ns",
+            "range": "± 0.14993446928381016"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeWriterUnionPoco",
+            "value": 22.23162916302681,
+            "unit": "ns",
+            "range": "± 0.058236766939495074"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeWriterUnionPocoUseLatest",
+            "value": 54.004293382167816,
+            "unit": "ns",
+            "range": "± 0.1670098420941405"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeCollectionPoco",
+            "value": 35.43840903043747,
+            "unit": "ns",
+            "range": "± 0.13153734752690263"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeReferenceCollectionPoco",
+            "value": 85.55364102125168,
+            "unit": "ns",
+            "range": "± 0.3482390927757113"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeSkippedRecordPoco",
+            "value": 30.748296350240707,
+            "unit": "ns",
+            "range": "± 0.0693422232323555"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeSkippedCollectionPoco",
+            "value": 37.430282294750214,
+            "unit": "ns",
+            "range": "± 0.21675690019307145"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeSkippedEnumPoco",
+            "value": 26.602726727724075,
+            "unit": "ns",
+            "range": "± 0.12260190675468859"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryDeserializationBenchmarks.DeserializeTimeSpanPoco",
+            "value": 24.339754790067673,
+            "unit": "ns",
+            "range": "± 0.122179990229228"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DnsPreferenceCacheBenchmarks.MarkSuccessful(HostCount: 32)",
+            "value": 23.349703773856163,
+            "unit": "ns",
+            "range": "± 0.34243472650239104"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DnsPreferenceCacheBenchmarks.Resolve(HostCount: 32)",
+            "value": 89.56669545173645,
+            "unit": "ns",
+            "range": "± 1.6761241596471417"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DnsPreferenceCacheBenchmarks.MarkSuccessful(HostCount: 8192)",
+            "value": 27.334215849637985,
+            "unit": "ns",
+            "range": "± 0.1551954958397156"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DnsPreferenceCacheBenchmarks.Resolve(HostCount: 8192)",
+            "value": 84.34333729743958,
+            "unit": "ns",
+            "range": "± 1.8035153511295006"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerWatermarkWriteSequenceBenchmarks.CaptureWriteSequence",
+            "value": 4.91629046946764,
+            "unit": "ns",
+            "range": "± 0.018105091087411478"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsProducerCollectorBenchmarks.SendBatch",
+            "value": 161.52961303710939,
+            "unit": "ns",
+            "range": "± 1.3682331368564704"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsProducerCollectorBenchmarks.SendBatchWithSinkSerializerHeaders(hasInputHeaders: False)",
+            "value": 291.9764056396484,
+            "unit": "ns",
+            "range": "± 3.3435419802892166"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsProducerCollectorBenchmarks.SendBatchWithSinkSerializerHeaders(hasInputHeaders: True)",
+            "value": 331.13015014648437,
+            "unit": "ns",
+            "range": "± 2.8711916602182397"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeAsyncStagingSerdeBenchmarks.Raw_ManualCommit",
+            "value": 90.45088178488179,
+            "unit": "ns",
+            "range": "± 0.2028925576313974"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeAsyncStagingSerdeBenchmarks.Raw_AutoCommitAtLeastOnce",
+            "value": 91.40241125541127,
+            "unit": "ns",
+            "range": "± 5.339038797117124"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeAsyncStagingSerdeBenchmarks.Raw_AutoCommitAtMostOnce",
+            "value": 94.09890975690976,
+            "unit": "ns",
+            "range": "± 0.18989709082156736"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeAsyncStagingSerdeBenchmarks.ConstantStringValue_AutoCommit",
+            "value": 128.5180855810856,
+            "unit": "ns",
+            "range": "± 0.2613934436038723"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeAsyncStagingSerdeBenchmarks.StringValue_AutoCommit",
+            "value": 323.47242857142857,
+            "unit": "ns",
+            "range": "± 7.17540795269639"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeAsyncStagingSerdeBenchmarks.StressShape_AutoCommit",
+            "value": 415.6791714951715,
+            "unit": "ns",
+            "range": "± 9.848274567722495"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeAsyncStagingSerdeBenchmarks.Utf8Decode_Control",
+            "value": 170.68656876456876,
+            "unit": "ns",
+            "range": "± 8.19278647643028"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.Collect(ResourceLabels: False)",
+            "value": 224.61505699157715,
+            "unit": "ns",
+            "range": "± 2.3731457227143817"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.MetricObject(ResourceLabels: False)",
+            "value": 4.031922772526741,
+            "unit": "ns",
+            "range": "± 0.13606138397185963"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.Encode(ResourceLabels: False)",
+            "value": 839.9805388450623,
+            "unit": "ns",
+            "range": "± 22.82516388338708"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.Collect(ResourceLabels: True)",
+            "value": 222.59999358654022,
+            "unit": "ns",
+            "range": "± 2.087316856615913"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.MetricObject(ResourceLabels: True)",
+            "value": 4.0196298733353615,
+            "unit": "ns",
+            "range": "± 0.052701049000149804"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.Encode(ResourceLabels: True)",
+            "value": 986.611967086792,
+            "unit": "ns",
+            "range": "± 16.57784561539168"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneZeroTimeoutBenchmarks.PollOne",
+            "value": 13.750759854912758,
+            "unit": "ns",
+            "range": "± 0.03839448507520799"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BatchMemoryAllocationBenchmarks.Append(MessageSize: 100, AllocationStrategy: Full)",
+            "value": 22.09477714538574,
+            "unit": "ns",
+            "range": "± 0.13092828517216715"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BatchMemoryAllocationBenchmarks.Append(MessageSize: 100, AllocationStrategy: Incremental)",
+            "value": 24.641354942321776,
+            "unit": "ns",
+            "range": "± 0.12644822629418703"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BatchMemoryAllocationBenchmarks.Append(MessageSize: 1000, AllocationStrategy: Full)",
+            "value": 57.535590171813965,
+            "unit": "ns",
+            "range": "± 0.2382427928758673"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BatchMemoryAllocationBenchmarks.Append(MessageSize: 1000, AllocationStrategy: Incremental)",
+            "value": 63.53414390563965,
+            "unit": "ns",
+            "range": "± 0.35138986481092443"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPrefetchPublicationBenchmarks.PublishAndDrain(RecordsPerResponse: 1, OverlapPercent: 0)",
+            "value": 534.7300434112549,
+            "unit": "ns",
+            "range": "± 12.24928821550221"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPrefetchPublicationBenchmarks.PublishAndDrain(RecordsPerResponse: 1, OverlapPercent: 1)",
+            "value": 542.9870672225952,
+            "unit": "ns",
+            "range": "± 6.915824412694384"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPrefetchPublicationBenchmarks.PublishAndDrain(RecordsPerResponse: 1, OverlapPercent: 50)",
+            "value": 538.0130662918091,
+            "unit": "ns",
+            "range": "± 4.721712640913922"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPrefetchPublicationBenchmarks.PublishAndDrain(RecordsPerResponse: 1, OverlapPercent: 100)",
+            "value": 465.84557056427,
+            "unit": "ns",
+            "range": "± 5.695693688474618"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPrefetchPublicationBenchmarks.PublishAndDrain(RecordsPerResponse: 1024, OverlapPercent: 0)",
+            "value": 1538.6369695663452,
+            "unit": "ns",
+            "range": "± 20.38721432865471"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPrefetchPublicationBenchmarks.PublishAndDrain(RecordsPerResponse: 1024, OverlapPercent: 1)",
+            "value": 1547.8252811431885,
+            "unit": "ns",
+            "range": "± 16.37716546874582"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPrefetchPublicationBenchmarks.PublishAndDrain(RecordsPerResponse: 1024, OverlapPercent: 50)",
+            "value": 1293.6887912750244,
+            "unit": "ns",
+            "range": "± 9.160909843030048"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPrefetchPublicationBenchmarks.PublishAndDrain(RecordsPerResponse: 1024, OverlapPercent: 100)",
+            "value": 960.7604999542236,
+            "unit": "ns",
+            "range": "± 13.30358332402607"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeadersRemovalBenchmarks.RemoveReplacementKeysOneByOne",
+            "value": 298.34341192245483,
+            "unit": "ns",
+            "range": "± 0.6714043176685254"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeadersRemovalBenchmarks.RemoveAllReplacementKeys",
+            "value": 234.1939959526062,
+            "unit": "ns",
+            "range": "± 2.7686696886483704"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneStringSerdeBenchmarks.String_Grouped_AutoCommit(MessageSize: 100)",
+            "value": 188.425005625,
+            "unit": "ns",
+            "range": "± 0.5599892805793861"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneStringSerdeBenchmarks.String_NoGroup_ManualCommit(MessageSize: 100)",
+            "value": 147.37263625,
+            "unit": "ns",
+            "range": "± 1.0150931188794161"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneStringSerdeBenchmarks.RawBytes_NoGroup_Control(MessageSize: 100)",
+            "value": 49.362835000000004,
+            "unit": "ns",
+            "range": "± 0.12593820261480232"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneStringSerdeBenchmarks.String_Grouped_AutoCommit(MessageSize: 1000)",
+            "value": 385.823955,
+            "unit": "ns",
+            "range": "± 5.567531175995102"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneStringSerdeBenchmarks.String_NoGroup_ManualCommit(MessageSize: 1000)",
+            "value": 342.25225125,
+            "unit": "ns",
+            "range": "± 5.147015187901323"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneStringSerdeBenchmarks.RawBytes_NoGroup_Control(MessageSize: 1000)",
+            "value": 54.049085,
+            "unit": "ns",
+            "range": "± 0.1798292391376557"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DenseDeliveryIndexTrackingBenchmarks.AppendDenseCompletions",
+            "value": 40.178330421447754,
+            "unit": "ns",
+            "range": "± 0.4037154342497104"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetTopicIdProtocolBenchmarks.WriteOffsetCommitRequest(Version: 9)",
+            "value": 88.56399810314178,
+            "unit": "ns",
+            "range": "± 0.2044624057464544"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetTopicIdProtocolBenchmarks.WriteOffsetFetchRequest(Version: 9)",
+            "value": 82.19148600101471,
+            "unit": "ns",
+            "range": "± 0.19915262178422288"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetTopicIdProtocolBenchmarks.WriteOffsetCommitRequest(Version: 10)",
+            "value": 86.86650609970093,
+            "unit": "ns",
+            "range": "± 0.5885307490565687"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetTopicIdProtocolBenchmarks.WriteOffsetFetchRequest(Version: 10)",
+            "value": 79.97972398996353,
+            "unit": "ns",
+            "range": "± 0.17373541070673804"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerHotPathBenchmarks.ConsumeRawBatch_Enumerate",
+            "value": 6.570746810913086,
+            "unit": "ns",
+            "range": "± 0.008458364125962237"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerHotPathBenchmarks.ConsumeRawBatch_EnumerateWithHeaders",
+            "value": 7.264453475952148,
+            "unit": "ns",
+            "range": "± 0.08247673969982629"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerHotPathBenchmarks.ConsumeRawBatch_GuardedEnumerate",
+            "value": 6.331276481628418,
+            "unit": "ns",
+            "range": "± 0.025166772454093187"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerHotPathBenchmarks.ConsumeBatch_RawBytes_Enumerate",
+            "value": 21.335635040283204,
+            "unit": "ns",
+            "range": "± 0.018941717796953715"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerHotPathBenchmarks.ConsumeBatch_RawBytes_GuardedEnumerate",
+            "value": 22.026132720947267,
+            "unit": "ns",
+            "range": "± 0.051194613923905355"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerHotPathBenchmarks.ConsumeBatch_String_Deserialize",
+            "value": 60.22346276855469,
+            "unit": "ns",
+            "range": "± 0.20756059168275756"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerHotPathBenchmarks.ConsumeBatch_String_CachedDeserializeUniqueValues",
+            "value": 94.59017834472657,
+            "unit": "ns",
+            "range": "± 0.26703381638697793"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerHotPathBenchmarks.ConsumeBatch_Repeated1KbString_Deserialize",
+            "value": 182.77601318359376,
+            "unit": "ns",
+            "range": "± 0.5915702995130876"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerHotPathBenchmarks.ConsumeBatch_Repeated1KbString_CachedDeserialize",
+            "value": 141.22808935546874,
+            "unit": "ns",
+            "range": "± 1.2918547101247904"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerHotPathBenchmarks.SnapshotBound_SkipPostBoundBatch",
+            "value": 105.82414782047272,
+            "unit": "ns",
+            "range": "± 1.4531451710951155"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryBenchmarks.SerializePoco",
+            "value": 49.900968074798584,
+            "unit": "ns",
+            "range": "± 0.06768370929509628"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryBenchmarks.SerializePocoWithGuidHeader",
+            "value": 74.71468728780746,
+            "unit": "ns",
+            "range": "± 0.11709671438180602"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryBenchmarks.SerializeSpecificRecord",
+            "value": 55.49474415183067,
+            "unit": "ns",
+            "range": "± 0.1399315536055883"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoSchemaRegistryBenchmarks.SerializeGenericRecord",
+            "value": 64.52937799692154,
+            "unit": "ns",
+            "range": "± 0.38330545526265714"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedEofRoutingBenchmarks.RouteEofBatch",
+            "value": 12.639968238770962,
+            "unit": "ns",
+            "range": "± 0.013302005324739985"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMissingLeaderBenchmarks.RecoverLeader(Batch: False, MetadataDelayMs: 1, AsynchronousMetadata: False)",
+            "value": 1091058.2265625,
+            "unit": "ns",
+            "range": "± 9104.4988454914"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMissingLeaderBenchmarks.RecoverLeader(Batch: False, MetadataDelayMs: 1, AsynchronousMetadata: True)",
+            "value": 1096402.265625,
+            "unit": "ns",
+            "range": "± 5431.06646342475"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMissingLeaderBenchmarks.RecoverLeader(Batch: False, MetadataDelayMs: 10, AsynchronousMetadata: False)",
+            "value": 10177826.765625,
+            "unit": "ns",
+            "range": "± 16032.554659505764"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMissingLeaderBenchmarks.RecoverLeader(Batch: False, MetadataDelayMs: 10, AsynchronousMetadata: True)",
+            "value": 10200763.109375,
+            "unit": "ns",
+            "range": "± 29874.74983861242"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMissingLeaderBenchmarks.RecoverLeader(Batch: True, MetadataDelayMs: 1, AsynchronousMetadata: False)",
+            "value": 1083885.09375,
+            "unit": "ns",
+            "range": "± 8137.108091048514"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMissingLeaderBenchmarks.RecoverLeader(Batch: True, MetadataDelayMs: 1, AsynchronousMetadata: True)",
+            "value": 1086125.07421875,
+            "unit": "ns",
+            "range": "± 8085.883187581071"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMissingLeaderBenchmarks.RecoverLeader(Batch: True, MetadataDelayMs: 10, AsynchronousMetadata: False)",
+            "value": 10201197.6875,
+            "unit": "ns",
+            "range": "± 19212.420085392478"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMissingLeaderBenchmarks.RecoverLeader(Batch: True, MetadataDelayMs: 10, AsynchronousMetadata: True)",
+            "value": 10226665.09375,
+            "unit": "ns",
+            "range": "± 40967.05959550514"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTransactionalParsingBenchmarks.ParseBorrowedPoll(BatchCount: 1)",
+            "value": 1348.9553689956665,
+            "unit": "ns",
+            "range": "± 8.546062437692429"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTransactionalParsingBenchmarks.ParsePreparedBorrowedPoll(BatchCount: 1)",
+            "value": 1308.9316005706787,
+            "unit": "ns",
+            "range": "± 12.399614602234946"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTransactionalParsingBenchmarks.ParseBorrowedPoll(BatchCount: 256)",
+            "value": 240953.88305664062,
+            "unit": "ns",
+            "range": "± 888.94406665764"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTransactionalParsingBenchmarks.ParsePreparedBorrowedPoll(BatchCount: 256)",
+            "value": 239298.49536132812,
+            "unit": "ns",
+            "range": "± 677.3907412224908"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PendingRequestTableBenchmarks.ConcurrentDictionary_AddGetRemove(InFlight: 5)",
+            "value": 56.01917846679687,
+            "unit": "ns",
+            "range": "± 0.3680113977779808"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PendingRequestTableBenchmarks.StripedDictionary_AddGetRemove(InFlight: 5)",
+            "value": 47.102508422851564,
+            "unit": "ns",
+            "range": "± 0.5265670857858209"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PendingRequestTableBenchmarks.Connection_ReserveRegisterLookupRemove(InFlight: 5)",
+            "value": 47.7389633178711,
+            "unit": "ns",
+            "range": "± 0.2571288720476241"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PendingRequestTableBenchmarks.ConcurrentDictionary_AddGetRemove(InFlight: 64)",
+            "value": 59.19165618896484,
+            "unit": "ns",
+            "range": "± 0.3392788291040388"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PendingRequestTableBenchmarks.StripedDictionary_AddGetRemove(InFlight: 64)",
+            "value": 47.22288494873047,
+            "unit": "ns",
+            "range": "± 0.025798134547913017"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PendingRequestTableBenchmarks.Connection_ReserveRegisterLookupRemove(InFlight: 64)",
+            "value": 55.9047348022461,
+            "unit": "ns",
+            "range": "± 0.07943541883541344"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchInterceptorBenchmarks.Enumerate(InterceptorCount: 0, ReplaceResult: False)",
+            "value": 13.19769554901123,
+            "unit": "ns",
+            "range": "± 0.07497315840622351"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchInterceptorBenchmarks.Enumerate(InterceptorCount: 0, ReplaceResult: True)",
+            "value": 12.388153419494628,
+            "unit": "ns",
+            "range": "± 0.04570507509999745"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchInterceptorBenchmarks.Enumerate(InterceptorCount: 1, ReplaceResult: False)",
+            "value": 74.73643286132813,
+            "unit": "ns",
+            "range": "± 0.7066168475078807"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchInterceptorBenchmarks.Enumerate(InterceptorCount: 1, ReplaceResult: True)",
+            "value": 58.846020263671875,
+            "unit": "ns",
+            "range": "± 0.6930524939206419"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchInterceptorBenchmarks.Enumerate(InterceptorCount: 3, ReplaceResult: False)",
+            "value": 101.41034997558594,
+            "unit": "ns",
+            "range": "± 0.9084104758113314"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchInterceptorBenchmarks.Enumerate(InterceptorCount: 3, ReplaceResult: True)",
+            "value": 68.97695690917969,
+            "unit": "ns",
+            "range": "± 0.569395785638978"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderSendPathBenchmarks.SendAndAnswer(BatchCount: 1, ApiVersion: 9)",
+            "value": 410.7690553665161,
+            "unit": "ns",
+            "range": "± 4.551599138384275"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderSendPathBenchmarks.SendAndAnswer(BatchCount: 1, ApiVersion: 13)",
+            "value": 393.79294061660767,
+            "unit": "ns",
+            "range": "± 6.5325867805381375"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderSendPathBenchmarks.SendAndAnswer(BatchCount: 8, ApiVersion: 9)",
+            "value": 1687.5868015289307,
+            "unit": "ns",
+            "range": "± 24.88057621263986"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderSendPathBenchmarks.SendAndAnswer(BatchCount: 8, ApiVersion: 13)",
+            "value": 1720.9430885314941,
+            "unit": "ns",
+            "range": "± 40.96180089053295"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderTraversalBenchmarks.Traverse(HeaderCount: 0, KeyLength: 4)",
+            "value": 2.8728437535464764,
+            "unit": "ns",
+            "range": "± 0.020365883905918036"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderTraversalBenchmarks.Traverse(HeaderCount: 0, KeyLength: 256)",
+            "value": 2.9307351391762495,
+            "unit": "ns",
+            "range": "± 0.003649106647566077"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderTraversalBenchmarks.Traverse(HeaderCount: 2, KeyLength: 4)",
+            "value": 15.084229320287704,
+            "unit": "ns",
+            "range": "± 0.20901186439000055"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderTraversalBenchmarks.Traverse(HeaderCount: 2, KeyLength: 256)",
+            "value": 21.009589970111847,
+            "unit": "ns",
+            "range": "± 0.049235019274205365"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderTraversalBenchmarks.Traverse(HeaderCount: 16, KeyLength: 4)",
+            "value": 116.69085890054703,
+            "unit": "ns",
+            "range": "± 0.35724091667829166"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchHeaderTraversalBenchmarks.Traverse(HeaderCount: 16, KeyLength: 256)",
+            "value": 159.14819931983948,
+            "unit": "ns",
+            "range": "± 0.34094269180200676"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.LinearMatched(HeaderCount: 1)",
+            "value": 15.38080245256424,
+            "unit": "ns",
+            "range": "± 0.01320976340609978"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Matched(HeaderCount: 1)",
+            "value": 40.76115792989731,
+            "unit": "ns",
+            "range": "± 0.09150166245308457"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Fallback(HeaderCount: 1)",
+            "value": 35.730014860630035,
+            "unit": "ns",
+            "range": "± 0.12794217152527357"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Null(HeaderCount: 1)",
+            "value": 13.783752650022507,
+            "unit": "ns",
+            "range": "± 0.008800824758787677"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.LateAttachedNested(HeaderCount: 1)",
+            "value": 12.54210615158081,
+            "unit": "ns",
+            "range": "± 0.004574169365958712"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.RecordBatchLateAttachedNested(HeaderCount: 1)",
+            "value": 12.580694660544395,
+            "unit": "ns",
+            "range": "± 0.033910943632147875"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.LinearMatched(HeaderCount: 8)",
+            "value": 22.471495866775513,
+            "unit": "ns",
+            "range": "± 0.46752586496686954"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Matched(HeaderCount: 8)",
+            "value": 40.107735991477966,
+            "unit": "ns",
+            "range": "± 0.07742302465088745"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Fallback(HeaderCount: 8)",
+            "value": 35.86640751361847,
+            "unit": "ns",
+            "range": "± 0.12612290861096043"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Null(HeaderCount: 8)",
+            "value": 14.110384061932564,
+            "unit": "ns",
+            "range": "± 0.011815935953536265"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.LateAttachedNested(HeaderCount: 8)",
+            "value": 17.49863749742508,
+            "unit": "ns",
+            "range": "± 0.04006884293972683"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.RecordBatchLateAttachedNested(HeaderCount: 8)",
+            "value": 17.57202833890915,
+            "unit": "ns",
+            "range": "± 0.07840963618751713"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.LinearMatched(HeaderCount: 64)",
+            "value": 80.5706295967102,
+            "unit": "ns",
+            "range": "± 0.5918067911984481"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Matched(HeaderCount: 64)",
+            "value": 40.326734244823456,
+            "unit": "ns",
+            "range": "± 1.8379107160417079"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Fallback(HeaderCount: 64)",
+            "value": 36.16987586021423,
+            "unit": "ns",
+            "range": "± 0.082449424834846"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Null(HeaderCount: 64)",
+            "value": 14.077779486775398,
+            "unit": "ns",
+            "range": "± 0.004598406411554587"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.LateAttachedNested(HeaderCount: 64)",
+            "value": 12.575987741351128,
+            "unit": "ns",
+            "range": "± 0.04213822996264354"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.RecordBatchLateAttachedNested(HeaderCount: 64)",
+            "value": 12.593236297369003,
+            "unit": "ns",
+            "range": "± 0.05060280420475085"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.LinearMatched(HeaderCount: 1024)",
+            "value": 1145.2517910003662,
+            "unit": "ns",
+            "range": "± 0.04333705011389003"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Matched(HeaderCount: 1024)",
+            "value": 40.95574194192886,
+            "unit": "ns",
+            "range": "± 0.05845506641434026"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Fallback(HeaderCount: 1024)",
+            "value": 36.006735026836395,
+            "unit": "ns",
+            "range": "± 0.03664647521807608"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.Null(HeaderCount: 1024)",
+            "value": 14.129705131053925,
+            "unit": "ns",
+            "range": "± 0.044523765525015344"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.LateAttachedNested(HeaderCount: 1024)",
+            "value": 12.514250949025154,
+            "unit": "ns",
+            "range": "± 0.015969120986150342"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingLookupBenchmarks.RecordBatchLateAttachedNested(HeaderCount: 1024)",
+            "value": 12.738840490579605,
+            "unit": "ns",
+            "range": "± 0.006543156351275178"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerProduceAllBenchmarks.ProduceAllAsync(MessageCount: 1, Source: Array)",
+            "value": 47.08156114816666,
+            "unit": "ns",
+            "range": "± 0.3278210760145022"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerProduceAllBenchmarks.ProduceAllAsync(MessageCount: 1, Source: Enumerable)",
+            "value": 51.871542513370514,
+            "unit": "ns",
+            "range": "± 0.09790721123278115"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerProduceAllBenchmarks.ProduceAllAsync(MessageCount: 100, Source: Array)",
+            "value": 1940.6276321411133,
+            "unit": "ns",
+            "range": "± 21.622188751324384"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerProduceAllBenchmarks.ProduceAllAsync(MessageCount: 100, Source: Enumerable)",
+            "value": 2050.9595699310303,
+            "unit": "ns",
+            "range": "± 9.457885193796647"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceTopicCorrelationBenchmarks.CorrelateV12Name",
+            "value": 57.48226809501648,
+            "unit": "ns",
+            "range": "± 0.07628227032466771"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceTopicCorrelationBenchmarks.CorrelateV13TopicId",
+            "value": 27.80861669778824,
+            "unit": "ns",
+            "range": "± 0.36814090241964037"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryMemberRegistrationBenchmarks.RegisterAndRemove(Members: 32, Static: False)",
+            "value": 39102.32653808594,
+            "unit": "ns",
+            "range": "± 326.43374951969076"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryMemberRegistrationBenchmarks.RegisterAndRemove(Members: 32, Static: True)",
+            "value": 43365.743713378906,
+            "unit": "ns",
+            "range": "± 311.5368224836103"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryMemberRegistrationBenchmarks.RegisterAndRemove(Members: 1024, Static: False)",
+            "value": 27854957.6875,
+            "unit": "ns",
+            "range": "± 455406.47401394416"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryMemberRegistrationBenchmarks.RegisterAndRemove(Members: 1024, Static: True)",
+            "value": 29028566.9375,
+            "unit": "ns",
+            "range": "± 547632.9045932995"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Repeated, BatchSize: 1, RecordCount: 128)",
+            "value": 21001.05047607422,
+            "unit": "ns",
+            "range": "± 197.12204145024714"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Repeated, BatchSize: 1, RecordCount: 262144)",
+            "value": 36736864,
+            "unit": "ns",
+            "range": "± 296424.36949415936"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Repeated, BatchSize: 16, RecordCount: 128)",
+            "value": 20188.3865814209,
+            "unit": "ns",
+            "range": "± 422.39487653815416"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Repeated, BatchSize: 16, RecordCount: 262144)",
+            "value": 37493880.21428572,
+            "unit": "ns",
+            "range": "± 419871.9007541351"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Distinct, BatchSize: 1, RecordCount: 128)",
+            "value": 20472.155303955078,
+            "unit": "ns",
+            "range": "± 225.9546312016496"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Distinct, BatchSize: 1, RecordCount: 262144)",
+            "value": 37208771.428571425,
+            "unit": "ns",
+            "range": "± 629985.3519831963"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Distinct, BatchSize: 16, RecordCount: 128)",
+            "value": 20236.474365234375,
+            "unit": "ns",
+            "range": "± 553.2473325426802"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Distinct, BatchSize: 16, RecordCount: 262144)",
+            "value": 36238432.71428572,
+            "unit": "ns",
+            "range": "± 167832.5437079191"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: PendingPairs, BatchSize: 1, RecordCount: 128)",
+            "value": 21150.13348388672,
+            "unit": "ns",
+            "range": "± 299.0704828646537"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: PendingPairs, BatchSize: 1, RecordCount: 262144)",
+            "value": 38110239.96428572,
+            "unit": "ns",
+            "range": "± 340040.8028133436"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: PendingPairs, BatchSize: 16, RecordCount: 128)",
+            "value": 19489.557342529297,
+            "unit": "ns",
+            "range": "± 284.30202158780776"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: PendingPairs, BatchSize: 16, RecordCount: 262144)",
+            "value": 31508194.3125,
+            "unit": "ns",
+            "range": "± 251670.9679359378"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryIdentityCacheBenchmarks.LookupByIntegerId",
+            "value": 2.851176118478179,
+            "unit": "ns",
+            "range": "± 0.00597040211983425"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryIdentityCacheBenchmarks.LookupByGuid",
+            "value": 17.115773171186447,
+            "unit": "ns",
+            "range": "± 0.18355270566394133"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryIdentityCacheBenchmarks.LookupByGuidWithEmptyFormat",
+            "value": 10.681385397911072,
+            "unit": "ns",
+            "range": "± 0.014820665262860964"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollClassic(RecordCount: 1, Subscribed: False, AsynchronousResponse: False)",
+            "value": 1675.6543197631836,
+            "unit": "ns",
+            "range": "± 7.063538051820524"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollBorrowed(RecordCount: 1, Subscribed: False, AsynchronousResponse: False)",
+            "value": 1713.485580444336,
+            "unit": "ns",
+            "range": "± 8.67006096986946"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollClassic(RecordCount: 1, Subscribed: False, AsynchronousResponse: True)",
+            "value": 2413.781913757324,
+            "unit": "ns",
+            "range": "± 7.195742005530388"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollBorrowed(RecordCount: 1, Subscribed: False, AsynchronousResponse: True)",
+            "value": 2461.911880493164,
+            "unit": "ns",
+            "range": "± 16.870469194851385"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollClassic(RecordCount: 1, Subscribed: True, AsynchronousResponse: False)",
+            "value": 1935.8503017425537,
+            "unit": "ns",
+            "range": "± 10.324175645728367"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollBorrowed(RecordCount: 1, Subscribed: True, AsynchronousResponse: False)",
+            "value": 2004.4510116577148,
+            "unit": "ns",
+            "range": "± 9.842700607897557"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollClassic(RecordCount: 1, Subscribed: True, AsynchronousResponse: True)",
+            "value": 2586.958179473877,
+            "unit": "ns",
+            "range": "± 8.45102331631556"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollBorrowed(RecordCount: 1, Subscribed: True, AsynchronousResponse: True)",
+            "value": 2755.738838195801,
+            "unit": "ns",
+            "range": "± 13.306413692308176"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollClassic(RecordCount: 1024, Subscribed: False, AsynchronousResponse: False)",
+            "value": 130451.8974609375,
+            "unit": "ns",
+            "range": "± 740.9422627010431"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollBorrowed(RecordCount: 1024, Subscribed: False, AsynchronousResponse: False)",
+            "value": 101471.9765625,
+            "unit": "ns",
+            "range": "± 475.8810733890495"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollClassic(RecordCount: 1024, Subscribed: False, AsynchronousResponse: True)",
+            "value": 134763.1865234375,
+            "unit": "ns",
+            "range": "± 538.2329482860154"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollBorrowed(RecordCount: 1024, Subscribed: False, AsynchronousResponse: True)",
+            "value": 102367.15966796875,
+            "unit": "ns",
+            "range": "± 357.2356563243555"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollClassic(RecordCount: 1024, Subscribed: True, AsynchronousResponse: False)",
+            "value": 131815.625,
+            "unit": "ns",
+            "range": "± 577.8358739125025"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollBorrowed(RecordCount: 1024, Subscribed: True, AsynchronousResponse: False)",
+            "value": 104567.35614013672,
+            "unit": "ns",
+            "range": "± 399.9174500564705"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollClassic(RecordCount: 1024, Subscribed: True, AsynchronousResponse: True)",
+            "value": 133271.93286132812,
+            "unit": "ns",
+            "range": "± 547.4029512425205"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryPollBenchmarks.PollBorrowed(RecordCount: 1024, Subscribed: True, AsynchronousResponse: True)",
+            "value": 106138.73760986328,
+            "unit": "ns",
+            "range": "± 363.4365946128989"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBufferedTelemetryBenchmarks.PollWindow(PartitionCount: 1, Prepared: False, Subscribed: False)",
+            "value": 2435.457363128662,
+            "unit": "ns",
+            "range": "± 5.746466691499194"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBufferedTelemetryBenchmarks.PollWindow(PartitionCount: 1, Prepared: False, Subscribed: True)",
+            "value": 2716.874729156494,
+            "unit": "ns",
+            "range": "± 13.576793050407236"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBufferedTelemetryBenchmarks.PollWindow(PartitionCount: 1, Prepared: True, Subscribed: False)",
+            "value": 2398.1316261291504,
+            "unit": "ns",
+            "range": "± 7.866113988502826"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBufferedTelemetryBenchmarks.PollWindow(PartitionCount: 1, Prepared: True, Subscribed: True)",
+            "value": 2528.666172027588,
+            "unit": "ns",
+            "range": "± 11.311031912249039"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBufferedTelemetryBenchmarks.PollWindow(PartitionCount: 64, Prepared: False, Subscribed: False)",
+            "value": 2358.954948425293,
+            "unit": "ns",
+            "range": "± 8.94276610560905"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBufferedTelemetryBenchmarks.PollWindow(PartitionCount: 64, Prepared: False, Subscribed: True)",
+            "value": 2541.947525024414,
+            "unit": "ns",
+            "range": "± 8.041779502550845"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBufferedTelemetryBenchmarks.PollWindow(PartitionCount: 64, Prepared: True, Subscribed: False)",
+            "value": 2245.8415489196777,
+            "unit": "ns",
+            "range": "± 8.50246211253953"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerBufferedTelemetryBenchmarks.PollWindow(PartitionCount: 64, Prepared: True, Subscribed: True)",
+            "value": 2462.071403503418,
+            "unit": "ns",
+            "range": "± 6.589270073938246"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryJsonataRuleBenchmarks.NoJsonataRule",
+            "value": 2.9961723554879427,
+            "unit": "ns",
+            "range": "± 0.0046230540025350665"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryJsonataRuleBenchmarks.DisabledJsonataRule",
+            "value": 14.258491307497025,
+            "unit": "ns",
+            "range": "± 0.03839283837180793"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryJsonataRuleBenchmarks.ActiveJsonataRule",
+            "value": 2095.170051574707,
+            "unit": "ns",
+            "range": "± 11.24102595927724"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryJsonataRuleBenchmarks.IdentityJsonataReadRule",
+            "value": 462.90230536460876,
+            "unit": "ns",
+            "range": "± 1.3998884237015017"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareConsumerProcessingBenchmarks.ProcessBatch(RoutingConfigured: False, HandlerSuspends: False)",
+            "value": 194.7096016407013,
+            "unit": "ns",
+            "range": "± 0.24024533776718388"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareConsumerProcessingBenchmarks.ProcessSingleRecord(RoutingConfigured: False, HandlerSuspends: False)",
+            "value": 437.0820665359497,
+            "unit": "ns",
+            "range": "± 0.6287577815740024"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareConsumerProcessingBenchmarks.ProcessBatch(RoutingConfigured: False, HandlerSuspends: True)",
+            "value": 651.992386341095,
+            "unit": "ns",
+            "range": "± 0.9219681716466076"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareConsumerProcessingBenchmarks.ProcessSingleRecord(RoutingConfigured: False, HandlerSuspends: True)",
+            "value": 915.2720365524292,
+            "unit": "ns",
+            "range": "± 1.9532354795401647"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareConsumerProcessingBenchmarks.ProcessBatch(RoutingConfigured: True, HandlerSuspends: False)",
+            "value": 193.86003232002258,
+            "unit": "ns",
+            "range": "± 0.15870278268105856"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareConsumerProcessingBenchmarks.ProcessSingleRecord(RoutingConfigured: True, HandlerSuspends: False)",
+            "value": 493.0165047645569,
+            "unit": "ns",
+            "range": "± 0.9103549238238173"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareConsumerProcessingBenchmarks.ProcessBatch(RoutingConfigured: True, HandlerSuspends: True)",
+            "value": 596.4297456741333,
+            "unit": "ns",
+            "range": "± 1.545111539504295"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareConsumerProcessingBenchmarks.ProcessSingleRecord(RoutingConfigured: True, HandlerSuspends: True)",
+            "value": 944.5905647277832,
+            "unit": "ns",
+            "range": "± 1.9573062115939366"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetFragmentationBenchmarks.AlternatingCompletion",
+            "value": 453335.96728515625,
+            "unit": "ns",
+            "range": "± 6334.980962551677"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TransactionResponseArrayBoundsBenchmarks.ReadDeleteRecordsResponse",
+            "value": 1504.1585483551025,
+            "unit": "ns",
+            "range": "± 9.103126536555965"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TransactionResponseArrayBoundsBenchmarks.ReadFetchResponseNodeEndpoints",
+            "value": 2679.796133041382,
+            "unit": "ns",
+            "range": "± 12.208847311388848"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFetchWatermarkBenchmarks.UpdateFromFetchResponse(IsolationLevel: ReadUncommitted)",
+            "value": 24.48695096373558,
+            "unit": "ns",
+            "range": "± 0.08993603848311901"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFetchWatermarkBenchmarks.UpdateDivergentFromFetchResponse(IsolationLevel: ReadUncommitted)",
+            "value": 44.1178994178772,
+            "unit": "ns",
+            "range": "± 0.1187780916271009"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFetchWatermarkBenchmarks.UpdateFromFetchResponse(IsolationLevel: ReadCommitted)",
+            "value": 24.831399381160736,
+            "unit": "ns",
+            "range": "± 0.12243768680407886"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerFetchWatermarkBenchmarks.UpdateDivergentFromFetchResponse(IsolationLevel: ReadCommitted)",
+            "value": 43.069023966789246,
+            "unit": "ns",
+            "range": "± 0.1966533499962463"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchEofDrainBenchmarks.Drain(PartitionCount: 1, Raw: False, SkipHalf: False)",
+            "value": 1043.2316761016846,
+            "unit": "ns",
+            "range": "± 4.797705907074371"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchEofDrainBenchmarks.Drain(PartitionCount: 1, Raw: False, SkipHalf: True)",
+            "value": 1066.2172775268555,
+            "unit": "ns",
+            "range": "± 7.066726093617887"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchEofDrainBenchmarks.Drain(PartitionCount: 1, Raw: True, SkipHalf: False)",
+            "value": 797.0591487884521,
+            "unit": "ns",
+            "range": "± 5.108551626524347"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchEofDrainBenchmarks.Drain(PartitionCount: 1, Raw: True, SkipHalf: True)",
+            "value": 775.735677242279,
+            "unit": "ns",
+            "range": "± 8.416513960967444"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchEofDrainBenchmarks.Drain(PartitionCount: 64, Raw: False, SkipHalf: False)",
+            "value": 49305.561279296875,
+            "unit": "ns",
+            "range": "± 114.86586183772938"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchEofDrainBenchmarks.Drain(PartitionCount: 64, Raw: False, SkipHalf: True)",
+            "value": 44077.16958618164,
+            "unit": "ns",
+            "range": "± 152.26697866626537"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchEofDrainBenchmarks.Drain(PartitionCount: 64, Raw: True, SkipHalf: False)",
+            "value": 32892.216796875,
+            "unit": "ns",
+            "range": "± 107.57845244026765"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchEofDrainBenchmarks.Drain(PartitionCount: 64, Raw: True, SkipHalf: True)",
+            "value": 32469.508178710938,
+            "unit": "ns",
+            "range": "± 98.73852327763106"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConsumerGroupMutationBenchmarks.Mutate(Count: 1, Operation: \"alter\")",
+            "value": 500.6145296096802,
+            "unit": "ns",
+            "range": "± 10.630324441022747"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConsumerGroupMutationBenchmarks.Mutate(Count: 1, Operation: \"alter-topic-ids\")",
+            "value": 606.2535862922668,
+            "unit": "ns",
+            "range": "± 18.798761883015036"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConsumerGroupMutationBenchmarks.Mutate(Count: 1, Operation: \"delete\")",
+            "value": 525.3503561019897,
+            "unit": "ns",
+            "range": "± 5.0925605582896"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConsumerGroupMutationBenchmarks.Mutate(Count: 1, Operation: \"groups\")",
+            "value": 504.4551181793213,
+            "unit": "ns",
+            "range": "± 5.356301756563579"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConsumerGroupMutationBenchmarks.Mutate(Count: 16, Operation: \"alter\")",
+            "value": 3278.2791023254395,
+            "unit": "ns",
+            "range": "± 14.586825825431058"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConsumerGroupMutationBenchmarks.Mutate(Count: 16, Operation: \"alter-topic-ids\")",
+            "value": 3949.490135192871,
+            "unit": "ns",
+            "range": "± 31.192821466551532"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConsumerGroupMutationBenchmarks.Mutate(Count: 16, Operation: \"delete\")",
+            "value": 2529.245071411133,
+            "unit": "ns",
+            "range": "± 30.06297905482084"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedConsumerGroupMutationBenchmarks.Mutate(Count: 16, Operation: \"groups\")",
+            "value": 2319.0003395080566,
+            "unit": "ns",
+            "range": "± 14.361044351278101"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerIdleAssignmentBenchmarks.AssignmentArrival(ConsumerCount: 1, Batch: False)",
+            "value": 3669.5939407348633,
+            "unit": "ns",
+            "range": "± 65.68786958267557"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerIdleAssignmentBenchmarks.UnchangedEmptyHeartbeat(ConsumerCount: 1, Batch: False)",
+            "value": 2.880653789266944,
+            "unit": "ns",
+            "range": "± 0.010317997365332138"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerIdleAssignmentBenchmarks.AssignmentArrival(ConsumerCount: 1, Batch: True)",
+            "value": 2388.38484954834,
+            "unit": "ns",
+            "range": "± 18.36994236370738"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerIdleAssignmentBenchmarks.UnchangedEmptyHeartbeat(ConsumerCount: 1, Batch: True)",
+            "value": 2.902260724455118,
+            "unit": "ns",
+            "range": "± 0.009330344103290936"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerIdleAssignmentBenchmarks.AssignmentArrival(ConsumerCount: 64, Batch: False)",
+            "value": 158264.88842773438,
+            "unit": "ns",
+            "range": "± 1499.9004206476868"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerIdleAssignmentBenchmarks.UnchangedEmptyHeartbeat(ConsumerCount: 64, Batch: False)",
+            "value": 178.21960997581482,
+            "unit": "ns",
+            "range": "± 1.292713862964682"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerIdleAssignmentBenchmarks.AssignmentArrival(ConsumerCount: 64, Batch: True)",
+            "value": 140478.51538085938,
+            "unit": "ns",
+            "range": "± 3254.8803268706206"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerIdleAssignmentBenchmarks.UnchangedEmptyHeartbeat(ConsumerCount: 64, Batch: True)",
+            "value": 171.7953587770462,
+            "unit": "ns",
+            "range": "± 0.3210304278681482"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeResultEpochBenchmarks.ConstructBatch",
+            "value": 1.967777892947197,
+            "unit": "ns",
+            "range": "± 0.0014035893469245774"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeResultEpochBenchmarks.ReadRetainedBatch",
+            "value": 1.0416301600635052,
+            "unit": "ns",
+            "range": "± 0.002559739768825011"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.WaveCoalesceProbeBenchmarks.DeadlineFirst",
+            "value": 24.851431757211685,
+            "unit": "ns",
+            "range": "± 0.0797766020722981"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.WaveCoalesceProbeBenchmarks.ProbeFirst",
+            "value": 37.97680467367172,
+            "unit": "ns",
+            "range": "± 0.055251977599481306"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionBatchRotationBenchmarks.Rotate(BatchSize: 16384, AllocationStrategy: Full)",
+            "value": 344.6154595947266,
+            "unit": "ns",
+            "range": "± 0.05286624929303008"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionBatchRotationBenchmarks.RecycleReadyBatch(BatchSize: 16384, AllocationStrategy: Full)",
+            "value": 124.52601669311524,
+            "unit": "ns",
+            "range": "± 0.1559807390455323"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionBatchRotationBenchmarks.Rotate(BatchSize: 16384, AllocationStrategy: Incremental)",
+            "value": 403.47754760742185,
+            "unit": "ns",
+            "range": "± 0.6204811629177056"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionBatchRotationBenchmarks.RecycleReadyBatch(BatchSize: 16384, AllocationStrategy: Incremental)",
+            "value": 126.06026290893554,
+            "unit": "ns",
+            "range": "± 0.1676747210195229"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionBatchRotationBenchmarks.Rotate(BatchSize: 1048576, AllocationStrategy: Full)",
+            "value": 343.64809753417967,
+            "unit": "ns",
+            "range": "± 0.5514245633209033"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionBatchRotationBenchmarks.RecycleReadyBatch(BatchSize: 1048576, AllocationStrategy: Full)",
+            "value": 123.71028030395507,
+            "unit": "ns",
+            "range": "± 0.20660138191839447"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionBatchRotationBenchmarks.Rotate(BatchSize: 1048576, AllocationStrategy: Incremental)",
+            "value": 399.3744165039063,
+            "unit": "ns",
+            "range": "± 0.7863404704779959"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionBatchRotationBenchmarks.RecycleReadyBatch(BatchSize: 1048576, AllocationStrategy: Incremental)",
+            "value": 122.7145458984375,
+            "unit": "ns",
+            "range": "± 0.2093714302435441"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FlushCheckpointBenchmarks.BatchLifecycle",
+            "value": 517.4412250518799,
+            "unit": "ns",
+            "range": "± 0.49061246074520765"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FlushCheckpointBenchmarks.FlushWithDelivery",
+            "value": 9796.639389038086,
+            "unit": "ns",
+            "range": "± 54.8366827900385"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FlushCheckpointBenchmarks.AppendWorkerHandoff",
+            "value": 1102.230697631836,
+            "unit": "ns",
+            "range": "± 28.561189481891113"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FlushCheckpointBenchmarks.MixedAppendWorkerHandoff",
+            "value": 3536.3829612731934,
+            "unit": "ns",
+            "range": "± 68.32781333214895"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedStorageLifetimeBenchmarks.QueueAndComplete",
+            "value": 59.9489312171936,
+            "unit": "ns",
+            "range": "± 0.08647762383744274"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedStorageLifetimeBenchmarks.QueueAndCompleteConcurrent",
+            "value": 233.11481189727783,
+            "unit": "ns",
+            "range": "± 0.39380008593787474"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedStorageLifetimeBenchmarks.CreateKeyDispatcher",
+            "value": 971.8107404708862,
+            "unit": "ns",
+            "range": "± 33.73772541869446"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedStorageLifetimeBenchmarks.FetchLifecycle",
+            "value": 37.938041150569916,
+            "unit": "ns",
+            "range": "± 0.16417500435247534"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AwaitedLingerAppendBenchmarks.AppendAwaitedSinglePartition",
+            "value": 71.45489044189453,
+            "unit": "ns",
+            "range": "± 0.4750763839090597"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AwaitedLingerAppendBenchmarks.AppendAwaitedMultiPartition",
+            "value": 72.32126037597656,
+            "unit": "ns",
+            "range": "± 0.6854995684745945"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AzureKeyVaultKmsProviderBenchmarks.WrapVersionlessKey",
+            "value": 640.3330783843994,
+            "unit": "ns",
+            "range": "± 3.2275318375839657"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AzureKeyVaultKmsProviderBenchmarks.WrapVersionedKey",
+            "value": 1359.2719688415527,
+            "unit": "ns",
+            "range": "± 4.145327679966387"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AzureKeyVaultKmsProviderBenchmarks.UnwrapVersionlessKey",
+            "value": 622.3843622207642,
+            "unit": "ns",
+            "range": "± 1.4154904219958622"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AzureKeyVaultKmsProviderBenchmarks.UnwrapVersionedKey",
+            "value": 1041.145679473877,
+            "unit": "ns",
+            "range": "± 3.89476721166275"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryShareOffsetDescriptionBenchmarks.Describe(Groups: 1)",
+            "value": 223.54470705986023,
+            "unit": "ns",
+            "range": "± 3.6321094894315644"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryShareOffsetDescriptionBenchmarks.Describe(Groups: 32)",
+            "value": 7470.766414642334,
+            "unit": "ns",
+            "range": "± 41.075908518934504"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerSlowPathPoolingBenchmarks.FinishProduceAsync",
+            "value": 505.37695837020874,
+            "unit": "ns",
+            "range": "± 10.576615276511246"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerSlowPathPoolingBenchmarks.FinishProduceAsyncWithCallback",
+            "value": 506.5767869949341,
+            "unit": "ns",
+            "range": "± 8.171941148342217"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AssociatedNameStrategyBenchmarks.TopicName",
+            "value": 6.112063370645046,
+            "unit": "ns",
+            "range": "± 0.02496255847914965"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AssociatedNameStrategyBenchmarks.AssociatedNameCached",
+            "value": 21.06213515996933,
+            "unit": "ns",
+            "range": "± 0.20195676045803151"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AssociatedNameStrategyBenchmarks.SerializerAssociatedNameCached",
+            "value": 5.187997750937939,
+            "unit": "ns",
+            "range": "± 0.003445765689480051"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AssociatedNameStrategyBenchmarks.JsonSerializerAssociatedNameCached",
+            "value": 74.42867040634155,
+            "unit": "ns",
+            "range": "± 0.0848768159041428"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AssociatedNameStrategyBenchmarks.JsonSerializerAdmittedCached",
+            "value": 44.65295588970184,
+            "unit": "ns",
+            "range": "± 0.17963978666972621"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AssociatedNameStrategyBenchmarks.JsonSerializerAlternatingOptions",
+            "value": 77.94005703926086,
+            "unit": "ns",
+            "range": "± 0.10006362945467838"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AssociatedNameStrategyBenchmarks.JsonSerializerAdmittedAlternatingOptions",
+            "value": 51.005636513233185,
+            "unit": "ns",
+            "range": "± 0.17034647818495344"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AssociatedNameStrategyBenchmarks.DeserializerAssociatedNameCached",
+            "value": 12.008859515190125,
+            "unit": "ns",
+            "range": "± 0.06696802589457904"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AssociatedNameStrategyBenchmarks.JsonGuidDeserializerPrepared",
+            "value": 141.8703155517578,
+            "unit": "ns",
+            "range": "± 0.3845319066912262"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAdmissionAppendBenchmarks.AppendBatch(Shape: \"1T\", AdmissionEnabled: False)",
+            "value": 181.58621411132813,
+            "unit": "ns",
+            "range": "± 7.20017338047814"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAdmissionAppendBenchmarks.AppendBatch(Shape: \"1T\", AdmissionEnabled: True)",
+            "value": 176.07194604492187,
+            "unit": "ns",
+            "range": "± 4.099824265205197"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAdmissionAppendBenchmarks.AppendBatch(Shape: \"4T-same\", AdmissionEnabled: False)",
+            "value": 265.4769951171875,
+            "unit": "ns",
+            "range": "± 1.826684825254355"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAdmissionAppendBenchmarks.AppendBatch(Shape: \"4T-same\", AdmissionEnabled: True)",
+            "value": 267.36917333984377,
+            "unit": "ns",
+            "range": "± 0.9865739977163724"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAdmissionAppendBenchmarks.AppendBatch(Shape: \"4T-split\", AdmissionEnabled: False)",
+            "value": 84.22627014160156,
+            "unit": "ns",
+            "range": "± 1.760533003201311"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAdmissionAppendBenchmarks.AppendBatch(Shape: \"4T-split\", AdmissionEnabled: True)",
+            "value": 86.50491186523438,
+            "unit": "ns",
+            "range": "± 9.641864532024956"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ExponentialBackoffRetryPolicyBenchmarks.NextDelay(Attempt: 2, Jitter: False)",
+            "value": 1.2658151928335428,
+            "unit": "ns",
+            "range": "± 0.0042430365425333684"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ExponentialBackoffRetryPolicyBenchmarks.NextDelay(Attempt: 2, Jitter: True)",
+            "value": 3.980965919792652,
+            "unit": "ns",
+            "range": "± 0.0057807071327791"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ExponentialBackoffRetryPolicyBenchmarks.NextDelay(Attempt: 6, Jitter: False)",
+            "value": 1.2352812131866813,
+            "unit": "ns",
+            "range": "± 0.006534101284697125"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ExponentialBackoffRetryPolicyBenchmarks.NextDelay(Attempt: 6, Jitter: True)",
+            "value": 3.884791001677513,
+            "unit": "ns",
+            "range": "± 0.0198756840037827"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ExponentialBackoffRetryPolicyBenchmarks.NextDelay(Attempt: 65, Jitter: False)",
+            "value": 1.2417813539505005,
+            "unit": "ns",
+            "range": "± 0.007725035559661535"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ExponentialBackoffRetryPolicyBenchmarks.NextDelay(Attempt: 65, Jitter: True)",
+            "value": 3.930422581732273,
+            "unit": "ns",
+            "range": "± 0.0192112533110228"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.ConcurrentStack(Capacity: 32)",
+            "value": 17.171782076358795,
+            "unit": "ns",
+            "range": "± 0.21991947029510112"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.Reservoir(Capacity: 32)",
+            "value": 14.480469956994057,
+            "unit": "ns",
+            "range": "± 0.031155352898666857"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.DekafTrackedPool(Capacity: 32)",
+            "value": 14.249653771519661,
+            "unit": "ns",
+            "range": "± 0.15113468951010137"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.DekafPoolCrossThread(Capacity: 32)",
+            "value": 99.12608182430267,
+            "unit": "ns",
+            "range": "± 0.1546971123731843"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.ConcurrentStack(Capacity: 128)",
+            "value": 17.7631334066391,
+            "unit": "ns",
+            "range": "± 0.08358696747011607"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.Reservoir(Capacity: 128)",
+            "value": 16.137924134731293,
+            "unit": "ns",
+            "range": "± 0.1920929572825656"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.DekafTrackedPool(Capacity: 128)",
+            "value": 16.187759071588516,
+            "unit": "ns",
+            "range": "± 0.23975460381915345"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.DekafPoolCrossThread(Capacity: 128)",
+            "value": 91.69040560722351,
+            "unit": "ns",
+            "range": "± 0.15631637841288998"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.ConcurrentStack(Capacity: 256)",
+            "value": 16.140096113085747,
+            "unit": "ns",
+            "range": "± 0.19085635924613742"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.Reservoir(Capacity: 256)",
+            "value": 16.408923536539078,
+            "unit": "ns",
+            "range": "± 0.022242317625177855"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.DekafTrackedPool(Capacity: 256)",
+            "value": 16.67687314748764,
+            "unit": "ns",
+            "range": "± 0.06843603422108448"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ObjectPoolMigrationBenchmarks.DekafPoolCrossThread(Capacity: 256)",
+            "value": 104.55126559734344,
+            "unit": "ns",
+            "range": "± 1.1622883212462243"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedSuffixBinaryKeyDispatchBenchmarks.RawMemory(KeySize: 1024, HoldSmallKeys: False)",
+            "value": 443.42964601516724,
+            "unit": "ns",
+            "range": "± 12.924632271912655"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedSuffixBinaryKeyDispatchBenchmarks.RawMemory(KeySize: 1024, HoldSmallKeys: True)",
+            "value": 437.3420729637146,
+            "unit": "ns",
+            "range": "± 9.474541065948795"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedSuffixBinaryKeyDispatchBenchmarks.RawMemory(KeySize: 65536, HoldSmallKeys: False)",
+            "value": 2823.997215270996,
+            "unit": "ns",
+            "range": "± 28.403194662449316"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedSuffixBinaryKeyDispatchBenchmarks.RawMemory(KeySize: 65536, HoldSmallKeys: True)",
+            "value": 2769.122631072998,
+            "unit": "ns",
+            "range": "± 48.80194315893679"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"create:1\")",
+            "value": 515.8983392715454,
+            "unit": "ns",
+            "range": "± 4.583031802068379"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"create:16\")",
+            "value": 2079.6101722717285,
+            "unit": "ns",
+            "range": "± 28.06977602064447"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"delete:16\")",
+            "value": 2139.618091583252,
+            "unit": "ns",
+            "range": "± 32.75411142554075"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"disconnected:16\")",
+            "value": 572327.12109375,
+            "unit": "ns",
+            "range": "± 18404.22507210272"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"disposed:16\")",
+            "value": 567832.087890625,
+            "unit": "ns",
+            "range": "± 15091.469702061406"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"expand:16\")",
+            "value": 1575.6983013153076,
+            "unit": "ns",
+            "range": "± 16.337822404604168"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"mixed:16\")",
+            "value": 2057.2841758728027,
+            "unit": "ns",
+            "range": "± 31.130348121836388"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"reassign-retry:16\")",
+            "value": 1142373.6796875,
+            "unit": "ns",
+            "range": "± 41843.55027491293"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"reassign:16\")",
+            "value": 3743.8215293884277,
+            "unit": "ns",
+            "range": "± 90.85089524699731"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"retry:16\")",
+            "value": 566083.763671875,
+            "unit": "ns",
+            "range": "± 15978.823180137459"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"unregistered:16\")",
+            "value": 3088.2839317321777,
+            "unit": "ns",
+            "range": "± 25.91210893441376"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedMutationBenchmarks.Mutate(Scenario: \"wrapped:16\")",
+            "value": 575453.1298828125,
+            "unit": "ns",
+            "range": "± 14455.070746797866"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseFrameReaderBenchmarks.SmallFrames_100B",
+            "value": 13.192052612304687,
+            "unit": "ns",
+            "range": "± 0.032670155001356865"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseFrameReaderBenchmarks.SplitHeaderFrames_251B",
+            "value": 177235.091796875,
+            "unit": "ns",
+            "range": "± 156.30609308597417"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseFrameReaderBenchmarks.LargeFrames_1MB",
+            "value": 3367236.53515625,
+            "unit": "ns",
+            "range": "± 4810.177191532281"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseFrameReaderBenchmarks.AdmittedFetchFrames_1MB",
+            "value": 3153329.4765625,
+            "unit": "ns",
+            "range": "± 21812.61609797792"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseFrameReaderBenchmarks.AdmittedFetchFrames_100B",
+            "value": 95.3880310546875,
+            "unit": "ns",
+            "range": "± 0.14730812147858482"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseFrameReaderBenchmarks.SocketFrames_1MB",
+            "value": 10756084.4375,
+            "unit": "ns",
+            "range": "± 140134.28908315723"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 1, Overflow: False, Prepared: False, RenewalBuffering: False)",
+            "value": 10709.118774414062,
+            "unit": "ns",
+            "range": "± 34.546574486455626"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 1, Overflow: False, Prepared: False, RenewalBuffering: True)",
+            "value": 12685.096878051758,
+            "unit": "ns",
+            "range": "± 28.792731410179435"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 1, Overflow: False, Prepared: True, RenewalBuffering: False)",
+            "value": 10665.458312988281,
+            "unit": "ns",
+            "range": "± 24.776307051849603"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 1, Overflow: False, Prepared: True, RenewalBuffering: True)",
+            "value": 12479.291381835938,
+            "unit": "ns",
+            "range": "± 26.276347945273606"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 1, Overflow: True, Prepared: False, RenewalBuffering: False)",
+            "value": 1586.9874210357666,
+            "unit": "ns",
+            "range": "± 5.013957241655961"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 1, Overflow: True, Prepared: False, RenewalBuffering: True)",
+            "value": 1872.9227848052979,
+            "unit": "ns",
+            "range": "± 3.0393679886528937"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 1, Overflow: True, Prepared: True, RenewalBuffering: False)",
+            "value": 1560.1993923187256,
+            "unit": "ns",
+            "range": "± 3.7747868567124563"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 1, Overflow: True, Prepared: True, RenewalBuffering: True)",
+            "value": 1853.5293254852295,
+            "unit": "ns",
+            "range": "± 3.966265082665262"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 64, Overflow: False, Prepared: False, RenewalBuffering: False)",
+            "value": 649958.916015625,
+            "unit": "ns",
+            "range": "± 1640.3684546610475"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 64, Overflow: False, Prepared: False, RenewalBuffering: True)",
+            "value": 868490.333984375,
+            "unit": "ns",
+            "range": "± 2687.0948814351136"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 64, Overflow: False, Prepared: True, RenewalBuffering: False)",
+            "value": 622295.4287109375,
+            "unit": "ns",
+            "range": "± 2098.293657297067"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 64, Overflow: False, Prepared: True, RenewalBuffering: True)",
+            "value": 855494.560546875,
+            "unit": "ns",
+            "range": "± 3257.653326513105"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 64, Overflow: True, Prepared: False, RenewalBuffering: False)",
+            "value": 1512.46169090271,
+            "unit": "ns",
+            "range": "± 4.065226000798057"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 64, Overflow: True, Prepared: False, RenewalBuffering: True)",
+            "value": 1825.1690578460693,
+            "unit": "ns",
+            "range": "± 3.562076881104538"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 64, Overflow: True, Prepared: True, RenewalBuffering: False)",
+            "value": 1463.4629135131836,
+            "unit": "ns",
+            "range": "± 5.601881213913533"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPollBufferBenchmarks.PollWindow(PartitionCount: 64, Overflow: True, Prepared: True, RenewalBuffering: True)",
+            "value": 1767.784008026123,
+            "unit": "ns",
+            "range": "± 4.132954338097759"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.SerializeBatch",
+            "value": 4620.971321105957,
+            "unit": "ns",
+            "range": "± 34.00659669800372"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.SerializeJson_CustomEncoder",
+            "value": 63.69720137119293,
+            "unit": "ns",
+            "range": "± 0.6162370740788942"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.SerializeJson_AlternatingOptions",
+            "value": 68.74898660182953,
+            "unit": "ns",
+            "range": "± 0.8579279072425294"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.SerializeJson_Large",
+            "value": 129540.837890625,
+            "unit": "ns",
+            "range": "± 1521.659906284407"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.SerializeJson_LargeThenSmall",
+            "value": 64956.958923339844,
+            "unit": "ns",
+            "range": "± 270.54131013102227"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.SerializeString_Small",
+            "value": 5.888924799859524,
+            "unit": "ns",
+            "range": "± 0.0439615602443348"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.SerializeString_Medium",
+            "value": 9.188833571970463,
+            "unit": "ns",
+            "range": "± 0.29372491203865536"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.SerializeString_Large",
+            "value": 16.401453718543053,
+            "unit": "ns",
+            "range": "± 0.10400946096057959"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.DeserializeString",
+            "value": 19.132459938526154,
+            "unit": "ns",
+            "range": "± 0.4381373733860506"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.DeserializeJsonString",
+            "value": 46.98721504211426,
+            "unit": "ns",
+            "range": "± 0.823494883496951"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.SerializeInt32",
+            "value": 1.9293408896774054,
+            "unit": "ns",
+            "range": "± 0.03762550114458772"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.SerializeJson_Small",
+            "value": 66.99608010053635,
+            "unit": "ns",
+            "range": "± 0.97164154340194"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.Serialize_ReusableBufferWriter_Unicode",
+            "value": 94.15141481161118,
+            "unit": "ns",
+            "range": "± 0.43817375522496005"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.Serialize_ArrayBufferWriter",
+            "value": 36.08596205711365,
+            "unit": "ns",
+            "range": "± 0.5798224177003214"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SerializerBenchmarks.Serialize_ReusableBufferWriter",
+            "value": 26.39070574939251,
+            "unit": "ns",
+            "range": "± 0.14222062248429426"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerSubscribedEnsureAssignmentBenchmarks.EnsureAssignmentForPoll",
+            "value": 81.92911672592163,
+            "unit": "ns",
+            "range": "± 0.2701025216891272"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.VaultKmsProviderBenchmarks.DirectWrapAsync",
+            "value": 2.7355643808841705,
+            "unit": "ns",
+            "range": "± 0.0026666065430727103"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.VaultKmsProviderBenchmarks.ProviderWrapAsync",
+            "value": 385.04225969314575,
+            "unit": "ns",
+            "range": "± 2.6251890318708786"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.VaultKmsProviderBenchmarks.DirectUnwrapAsync",
+            "value": 2.7290994115173817,
+            "unit": "ns",
+            "range": "± 0.002733041978937177"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.VaultKmsProviderBenchmarks.ProviderUnwrapAsync",
+            "value": 386.5713634490967,
+            "unit": "ns",
+            "range": "± 2.864034872692216"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Encrypt(PayloadSize: 0)",
+            "value": 617.1451435089111,
+            "unit": "ns",
+            "range": "± 1.683909986420635"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Decrypt(PayloadSize: 0)",
+            "value": 987.9671535491943,
+            "unit": "ns",
+            "range": "± 3.1448869688725103"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Encrypt(PayloadSize: 15)",
+            "value": 923.1740655899048,
+            "unit": "ns",
+            "range": "± 1.5496721276531658"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Decrypt(PayloadSize: 15)",
+            "value": 1310.024658203125,
+            "unit": "ns",
+            "range": "± 3.5042082697037475"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Encrypt(PayloadSize: 16)",
+            "value": 792.1475887298584,
+            "unit": "ns",
+            "range": "± 2.0717724157957904"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Decrypt(PayloadSize: 16)",
+            "value": 1160.4393339157104,
+            "unit": "ns",
+            "range": "± 2.865585454110628"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Encrypt(PayloadSize: 17)",
+            "value": 1161.383544921875,
+            "unit": "ns",
+            "range": "± 4.358679556005007"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Decrypt(PayloadSize: 17)",
+            "value": 1697.0029611587524,
+            "unit": "ns",
+            "range": "± 3.3455577893219712"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Encrypt(PayloadSize: 256)",
+            "value": 5789.419059753418,
+            "unit": "ns",
+            "range": "± 11.939000109656314"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Decrypt(PayloadSize: 256)",
+            "value": 6267.964538574219,
+            "unit": "ns",
+            "range": "± 28.84576594760623"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Encrypt(PayloadSize: 4096)",
+            "value": 100018.72509765625,
+            "unit": "ns",
+            "range": "± 146.30030255390628"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryAesSivBenchmarks.Decrypt(PayloadSize: 4096)",
+            "value": 86724.02282714844,
+            "unit": "ns",
+            "range": "± 230.9144133741931"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxDynamoDbSequenceReservationBenchmarks.Uncontended",
+            "value": 947.9885244369507,
+            "unit": "ns",
+            "range": "± 9.455564902600008"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxDynamoDbSequenceReservationBenchmarks.Concurrent",
+            "value": 1268.700424194336,
+            "unit": "ns",
+            "range": "± 19.12652412619689"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ListOffsetsProtocolBenchmarks.WriteRequest(Version: 8)",
+            "value": 2408.533983230591,
+            "unit": "ns",
+            "range": "± 1.5480124776652895"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ListOffsetsProtocolBenchmarks.WriteRequest(Version: 9)",
+            "value": 2426.864107131958,
+            "unit": "ns",
+            "range": "± 2.775741746484633"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ListOffsetsProtocolBenchmarks.WriteRequest(Version: 10)",
+            "value": 2453.1175575256348,
+            "unit": "ns",
+            "range": "± 6.437790651712439"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ListOffsetsProtocolBenchmarks.WriteRequest(Version: 11)",
+            "value": 2424.035659790039,
+            "unit": "ns",
+            "range": "± 23.60223665742718"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerAcknowledgementBenchmarks.AppendAndAcknowledge(Interceptors: False, RecordsPerTimestamp: 1)",
+            "value": 115.04827737808228,
+            "unit": "ns",
+            "range": "± 0.3404323618430801"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerAcknowledgementBenchmarks.CoalesceBatches(Interceptors: False, RecordsPerTimestamp: 1)",
+            "value": 3.6284297853708267,
+            "unit": "ns",
+            "range": "± 0.03467612784530069"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerAcknowledgementBenchmarks.AppendAndAcknowledge(Interceptors: False, RecordsPerTimestamp: 16)",
+            "value": 125.2134804725647,
+            "unit": "ns",
+            "range": "± 0.45285723652500953"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerAcknowledgementBenchmarks.CoalesceBatches(Interceptors: False, RecordsPerTimestamp: 16)",
+            "value": 3.790380757302046,
+            "unit": "ns",
+            "range": "± 0.15009508472928598"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerAcknowledgementBenchmarks.AppendAndAcknowledge(Interceptors: True, RecordsPerTimestamp: 1)",
+            "value": 110.58244097232819,
+            "unit": "ns",
+            "range": "± 0.31886803925512175"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerAcknowledgementBenchmarks.CoalesceBatches(Interceptors: True, RecordsPerTimestamp: 1)",
+            "value": 3.4615581147372723,
+            "unit": "ns",
+            "range": "± 0.03624555999640061"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerAcknowledgementBenchmarks.AppendAndAcknowledge(Interceptors: True, RecordsPerTimestamp: 16)",
+            "value": 112.47737896442413,
+            "unit": "ns",
+            "range": "± 0.39637395064373754"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerAcknowledgementBenchmarks.CoalesceBatches(Interceptors: True, RecordsPerTimestamp: 16)",
+            "value": 3.771473117172718,
+            "unit": "ns",
+            "range": "± 0.1800173454799096"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.AwaitProduceCompletion(Tracing: False)",
+            "value": 194.6884663105011,
+            "unit": "ns",
+            "range": "± 0.8177832345355889"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.RecordBatchDelivered(Tracing: False)",
+            "value": 6.29157780110836,
+            "unit": "ns",
+            "range": "± 0.012177458712899101"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.EmitConsumerFetchMetrics(Tracing: False)",
+            "value": 67.54200369119644,
+            "unit": "ns",
+            "range": "± 0.14725375443616925"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.AwaitProduceCompletion(Tracing: True)",
+            "value": 388.8985216617584,
+            "unit": "ns",
+            "range": "± 2.1944858544576444"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.RecordBatchDelivered(Tracing: True)",
+            "value": 6.34110814332962,
+            "unit": "ns",
+            "range": "± 0.02837279831190491"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.EmitConsumerFetchMetrics(Tracing: True)",
+            "value": 67.39724773168564,
+            "unit": "ns",
+            "range": "± 0.06327469505769032"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerRawTrackingBenchmarks.ConsumeBufferedBatch(TrackRawBytes: False, PayloadKind: 0)",
+            "value": 31.206024050712585,
+            "unit": "ns",
+            "range": "± 0.04699829368264552"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerRawTrackingBenchmarks.ConsumeBufferedBatch(TrackRawBytes: False, PayloadKind: 1)",
+            "value": 31.82721507549286,
+            "unit": "ns",
+            "range": "± 0.16461266139790962"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerRawTrackingBenchmarks.ConsumeBufferedBatch(TrackRawBytes: False, PayloadKind: 100)",
+            "value": 31.83416438102722,
+            "unit": "ns",
+            "range": "± 0.11734251007973893"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerRawTrackingBenchmarks.ConsumeBufferedBatch(TrackRawBytes: True, PayloadKind: 0)",
+            "value": 33.256705820560455,
+            "unit": "ns",
+            "range": "± 0.14927239101065226"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerRawTrackingBenchmarks.ConsumeBufferedBatch(TrackRawBytes: True, PayloadKind: 1)",
+            "value": 33.72211825847626,
+            "unit": "ns",
+            "range": "± 0.12062887314417906"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerRawTrackingBenchmarks.ConsumeBufferedBatch(TrackRawBytes: True, PayloadKind: 100)",
+            "value": 34.82423037290573,
+            "unit": "ns",
+            "range": "± 0.1267727768606685"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerLagBenchmarks.GetCachedCurrentLag",
+            "value": 41.0860515832901,
+            "unit": "ns",
+            "range": "± 0.1613807980508112"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordBatchCrcValidationBenchmarks.ReadWithCrcCheck(RecordCount: 1)",
+            "value": 235.14674425125122,
+            "unit": "ns",
+            "range": "± 0.15993118285854396"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordBatchCrcValidationBenchmarks.ReadWithCrcCheck(RecordCount: 16)",
+            "value": 1175.1948528289795,
+            "unit": "ns",
+            "range": "± 11.313943709401153"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordBatchCrcValidationBenchmarks.ReadWithCrcCheck(RecordCount: 1000)",
+            "value": 77200.52355957031,
+            "unit": "ns",
+            "range": "± 368.52533568109016"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeAsyncBufferedFastPathBenchmarks.ConsumeBufferedStream(MessageSize: 100)",
+            "value": 61.52619030969031,
+            "unit": "ns",
+            "range": "± 0.07417207526990147"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeAsyncBufferedFastPathBenchmarks.ConsumeSnapshotBufferedStream(MessageSize: 100)",
+            "value": 66.42086363636363,
+            "unit": "ns",
+            "range": "± 0.10504067077463397"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeAsyncBufferedFastPathBenchmarks.ConsumeBufferedStream(MessageSize: 1000)",
+            "value": 60.48223576423577,
+            "unit": "ns",
+            "range": "± 0.06158152583520635"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeAsyncBufferedFastPathBenchmarks.ConsumeSnapshotBufferedStream(MessageSize: 1000)",
+            "value": 66.7292942057942,
+            "unit": "ns",
+            "range": "± 0.09849490918866512"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminClassicGroupDescriptionBenchmarks.Describe(Groups: 1, MixedOutcomes: False)",
+            "value": 491.71741485595703,
+            "unit": "ns",
+            "range": "± 22.81833549266461"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminClassicGroupDescriptionBenchmarks.Describe(Groups: 1, MixedOutcomes: True)",
+            "value": 386.5884253978729,
+            "unit": "ns",
+            "range": "± 7.676941051435171"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminClassicGroupDescriptionBenchmarks.Describe(Groups: 16, MixedOutcomes: False)",
+            "value": 2868.53519821167,
+            "unit": "ns",
+            "range": "± 79.87113778436414"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminClassicGroupDescriptionBenchmarks.Describe(Groups: 16, MixedOutcomes: True)",
+            "value": 2515.9705924987793,
+            "unit": "ns",
+            "range": "± 39.07958253000657"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PoolHotPathBenchmarks.ValueTaskSourceRentCompleteReturn",
+            "value": 27.780376225709915,
+            "unit": "ns",
+            "range": "± 0.07857820306226052"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PoolHotPathBenchmarks.PendingFetchDataRentReturn",
+            "value": 38.64424753189087,
+            "unit": "ns",
+            "range": "± 0.4925673780030261"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PoolHotPathBenchmarks.BatchArenaRentReturn",
+            "value": 23.651546597480774,
+            "unit": "ns",
+            "range": "± 0.10453340025234949"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PoolHotPathBenchmarks.PendingRequestRentReturn",
+            "value": 31.467620849609375,
+            "unit": "ns",
+            "range": "± 0.8255350551456802"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PoolHotPathBenchmarks.PendingRequestTimeoutLifecycle",
+            "value": 77.73543554544449,
+            "unit": "ns",
+            "range": "± 0.656381022944673"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PoolHotPathBenchmarks.PipeMemoryOwnerRentReturn",
+            "value": 36.53134885430336,
+            "unit": "ns",
+            "range": "± 0.0742215931426471"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordEncodingBenchmarks.EncodeRecords",
+            "value": 20.108811054229736,
+            "unit": "ns",
+            "range": "± 0.03334889917254784"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordEncodingBenchmarks.EncodeRecordsWithHeaders",
+            "value": 52.542062225341795,
+            "unit": "ns",
+            "range": "± 0.08511755234642718"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordEncodingBenchmarks.WriteRecords",
+            "value": 27.25093765258789,
+            "unit": "ns",
+            "range": "± 0.03279626161833063"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordEncodingBenchmarks.WriteRecordsWithHeaders",
+            "value": 64.83725036621094,
+            "unit": "ns",
+            "range": "± 0.10965723992207653"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordEncodingBenchmarks.WritePreEncodedBatch",
+            "value": 180.09140384197235,
+            "unit": "ns",
+            "range": "± 0.08299690182655536"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordEncodingBenchmarks.WriteCompactStrings",
+            "value": 8.92509660243988,
+            "unit": "ns",
+            "range": "± 0.0076424093654331"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordEncodingBenchmarks.WriteStrings",
+            "value": 9.11436933517456,
+            "unit": "ns",
+            "range": "± 0.025296005142842422"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordEncodingBenchmarks.SerializeStrings",
+            "value": 8.594151139259338,
+            "unit": "ns",
+            "range": "± 0.015789904074986136"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.RepeatedSingle(PartitionCount: 1)",
+            "value": 18.481177389621735,
+            "unit": "ns",
+            "range": "± 0.09561492549540311"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.SpanBatch(PartitionCount: 1)",
+            "value": 19.52269148826599,
+            "unit": "ns",
+            "range": "± 0.10859363852338483"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.ArrayBatch(PartitionCount: 1)",
+            "value": 19.200627237558365,
+            "unit": "ns",
+            "range": "± 0.08698563106529963"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.ListBatch(PartitionCount: 1)",
+            "value": 21.33574989438057,
+            "unit": "ns",
+            "range": "± 0.2617574687425834"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.StructListBatch(PartitionCount: 1)",
+            "value": 18.485053211450577,
+            "unit": "ns",
+            "range": "± 0.05363321728778495"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.RepeatedSingle(PartitionCount: 8)",
+            "value": 158.85079717636108,
+            "unit": "ns",
+            "range": "± 0.06841164692523327"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.SpanBatch(PartitionCount: 8)",
+            "value": 151.58580946922302,
+            "unit": "ns",
+            "range": "± 0.040127214726764324"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.ArrayBatch(PartitionCount: 8)",
+            "value": 151.01573753356934,
+            "unit": "ns",
+            "range": "± 0.6530410664271779"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.ListBatch(PartitionCount: 8)",
+            "value": 156.71756219863892,
+            "unit": "ns",
+            "range": "± 0.19004617274919589"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.StructListBatch(PartitionCount: 8)",
+            "value": 146.06166982650757,
+            "unit": "ns",
+            "range": "± 0.6127931157942372"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.RepeatedSingle(PartitionCount: 64)",
+            "value": 1198.720567703247,
+            "unit": "ns",
+            "range": "± 2.6458370058177207"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.SpanBatch(PartitionCount: 64)",
+            "value": 1235.89866065979,
+            "unit": "ns",
+            "range": "± 4.151889089395328"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.ArrayBatch(PartitionCount: 64)",
+            "value": 1264.5492572784424,
+            "unit": "ns",
+            "range": "± 1.6257320403527906"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.ListBatch(PartitionCount: 64)",
+            "value": 1355.8813076019287,
+            "unit": "ns",
+            "range": "± 3.701909736928092"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OffsetStoreBenchmarks.StructListBatch(PartitionCount: 64)",
+            "value": 1157.8288249969482,
+            "unit": "ns",
+            "range": "± 2.46894560594489"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingParseBenchmarks.ParseWithoutRouting",
+            "value": 91.54327392578125,
+            "unit": "ns",
+            "range": "± 0.45542800801921723"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingParseBenchmarks.ParseNestedRouting",
+            "value": 134.7843770980835,
+            "unit": "ns",
+            "range": "± 0.0514172714816669"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingParseBenchmarks.ParsePrefixSchemaRouting",
+            "value": 91.82689952850342,
+            "unit": "ns",
+            "range": "± 0.5558818111859385"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HeaderRoutingParseBenchmarks.ParseThenAttachNestedRouting",
+            "value": 220.7897663116455,
+            "unit": "ns",
+            "range": "± 0.14275647604643513"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareFetchResponseDecodingBenchmarks.DecodeAndRelease(Pooled: False, PayloadBytes: 0)",
+            "value": 175.31567788124084,
+            "unit": "ns",
+            "range": "± 0.7519654996073685"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareFetchResponseDecodingBenchmarks.DecodeAndRelease(Pooled: False, PayloadBytes: 4096)",
+            "value": 224.43438076972961,
+            "unit": "ns",
+            "range": "± 0.31075784901406367"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareFetchResponseDecodingBenchmarks.DecodeAndRelease(Pooled: False, PayloadBytes: 65536)",
+            "value": 215.37029027938843,
+            "unit": "ns",
+            "range": "± 0.3255726319070054"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareFetchResponseDecodingBenchmarks.DecodeAndRelease(Pooled: False, PayloadBytes: 131072)",
+            "value": 214.92067348957062,
+            "unit": "ns",
+            "range": "± 0.6738267062771466"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareFetchResponseDecodingBenchmarks.DecodeAndRelease(Pooled: True, PayloadBytes: 0)",
+            "value": 231.58984088897705,
+            "unit": "ns",
+            "range": "± 0.3276608290106701"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareFetchResponseDecodingBenchmarks.DecodeAndRelease(Pooled: True, PayloadBytes: 4096)",
+            "value": 348.2866756916046,
+            "unit": "ns",
+            "range": "± 0.9259255360930099"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareFetchResponseDecodingBenchmarks.DecodeAndRelease(Pooled: True, PayloadBytes: 65536)",
+            "value": 1694.993971824646,
+            "unit": "ns",
+            "range": "± 2.253941570937084"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareFetchResponseDecodingBenchmarks.DecodeAndRelease(Pooled: True, PayloadBytes: 131072)",
+            "value": 3037.3504791259766,
+            "unit": "ns",
+            "range": "± 6.973513324534071"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InflightTrackingBenchmarks.RegisterAndComplete(PartitionCount: 1)",
+            "value": 86.43432800292969,
+            "unit": "ns",
+            "range": "± 0.12547532784519005"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InflightTrackingBenchmarks.GetAndIncrementSequence(PartitionCount: 1)",
+            "value": 28.636338386535645,
+            "unit": "ns",
+            "range": "± 0.015397556798407114"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InflightTrackingBenchmarks.GetAndIncrementSequence_CurrentProducerState(PartitionCount: 1)",
+            "value": 28.6027734375,
+            "unit": "ns",
+            "range": "± 0.007743781308046137"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InflightTrackingBenchmarks.GetAndIncrementSequence_AcrossSequenceWrap(PartitionCount: 1)",
+            "value": 28.69877841949463,
+            "unit": "ns",
+            "range": "± 0.024163383651048097"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InflightTrackingBenchmarks.RegisterBurst_PoolExhaustion(PartitionCount: 1)",
+            "value": 91562.29113769531,
+            "unit": "ns",
+            "range": "± 582.6749495927506"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InflightTrackingBenchmarks.RegisterAndComplete(PartitionCount: 10)",
+            "value": 88.57331359863281,
+            "unit": "ns",
+            "range": "± 0.0837956807695494"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InflightTrackingBenchmarks.GetAndIncrementSequence(PartitionCount: 10)",
+            "value": 28.601767539978027,
+            "unit": "ns",
+            "range": "± 0.0015272294220751428"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InflightTrackingBenchmarks.GetAndIncrementSequence_CurrentProducerState(PartitionCount: 10)",
+            "value": 28.61357536315918,
+            "unit": "ns",
+            "range": "± 0.012684768743010983"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InflightTrackingBenchmarks.GetAndIncrementSequence_AcrossSequenceWrap(PartitionCount: 10)",
+            "value": 28.624655990600587,
+            "unit": "ns",
+            "range": "± 0.013631130117768404"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InflightTrackingBenchmarks.RegisterBurst_PoolExhaustion(PartitionCount: 10)",
+            "value": 87893.44567871094,
+            "unit": "ns",
+            "range": "± 166.31692467337757"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoRepresentativeSerializationBenchmarks.Serialize",
+            "value": 112.8904983997345,
+            "unit": "ns",
+            "range": "± 0.6006397541319879"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryAdminTimeoutBenchmarks.ListOffsets",
+            "value": 360.98948764801025,
+            "unit": "ns",
+            "range": "± 1.245920865126145"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordHeaderMaterializationBenchmarks.TwoDecoratorsWith32Headers",
+            "value": 217.63526129722595,
+            "unit": "ns",
+            "range": "± 0.461615984954265"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordHeaderMaterializationBenchmarks.LazyHeadersFirstAccessWith32Headers",
+            "value": 230.27413630485535,
+            "unit": "ns",
+            "range": "± 4.405100826494407"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RecordHeaderMaterializationBenchmarks.TryGetHeaderWith32Headers",
+            "value": 29.020819455385208,
+            "unit": "ns",
+            "range": "± 0.28204026029225104"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaConnectionStatusTrackingBenchmarks.IdleTrackingOnly",
+            "value": 6.8934407234191895,
+            "unit": "ns",
+            "range": "± 0.03268764059563709"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaConnectionStatusTrackingBenchmarks.IdleAndSuccessfulRequestTracking",
+            "value": 6.890722803771496,
+            "unit": "ns",
+            "range": "± 0.013671495789223274"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderDisabledDebugLoggingBenchmarks.DisabledOriginalCallSite(BatchCount: 16)",
+            "value": 7.004389349371195,
+            "unit": "ns",
+            "range": "± 0.017985682141467053"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderDisabledDebugLoggingBenchmarks.DisabledCurrentCallSite(BatchCount: 16)",
+            "value": 1.2692434825003147,
+            "unit": "ns",
+            "range": "± 0.0009022318243845547"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TransactionalSchedulerBenchmarks.LegacySerialAwaitedMicroLinger",
+            "value": 4142.846984863281,
+            "unit": "ns",
+            "range": "± 185.48083031053034"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TransactionalSchedulerBenchmarks.AwaitedTransactionalDecision",
+            "value": 1.2166385389864445,
+            "unit": "ns",
+            "range": "± 0.0018398934231365566"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerGroupAssignmentBenchmarks.Decode(EmptyTopics: 0, IncludePartition: False)",
+            "value": 10.53376242518425,
+            "unit": "ns",
+            "range": "± 0.04126463607232042"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerGroupAssignmentBenchmarks.Decode(EmptyTopics: 0, IncludePartition: True)",
+            "value": 55.40593305230141,
+            "unit": "ns",
+            "range": "± 0.44494821510079774"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerGroupAssignmentBenchmarks.Decode(EmptyTopics: 1024, IncludePartition: False)",
+            "value": 4544.4525146484375,
+            "unit": "ns",
+            "range": "± 25.351838467583836"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerGroupAssignmentBenchmarks.Decode(EmptyTopics: 1024, IncludePartition: True)",
+            "value": 4615.736770629883,
+            "unit": "ns",
+            "range": "± 39.14964490829416"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsGroupDescribeProtocolBenchmarks.ReadDescribeResponseV0",
+            "value": 961.1378631591797,
+            "unit": "ns",
+            "range": "± 13.029694022436994"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsGroupDescribeProtocolBenchmarks.ReadDescribeResponseV1",
+            "value": 943.7607769966125,
+            "unit": "ns",
+            "range": "± 3.6664573423160958"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsGroupDescribeProtocolBenchmarks.ReadDescribeResponseV1WithTopologyDescription",
+            "value": 1411.3361167907715,
+            "unit": "ns",
+            "range": "± 5.0703981475488185"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicPartitionOffsetStoreBenchmarks.StoreOffset",
+            "value": 31.994920551776886,
+            "unit": "ns",
+            "range": "± 0.03914252381203327"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchRequestBuildBenchmarks.BuildCachedFetchRequest",
+            "value": 18.044695796966554,
+            "unit": "ns",
+            "range": "± 0.04406945475466484"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchRequestBuildBenchmarks.BuildCachedFetchRequestWithLeaderEpochs",
+            "value": 31.42534942626953,
+            "unit": "ns",
+            "range": "± 0.13745321429271984"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchRequestBuildBenchmarks.BuildRotatedCachedFetchRequest",
+            "value": 19.150040588378907,
+            "unit": "ns",
+            "range": "± 0.007806686823593089"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchRequestBuildBenchmarks.BuildMultiTopicRotatedCachedFetchRequest",
+            "value": 25.97253261566162,
+            "unit": "ns",
+            "range": "± 0.014369419554014154"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchRequestBuildBenchmarks.BuildIncrementalFetchSessionRequest",
+            "value": 105.8869221496582,
+            "unit": "ns",
+            "range": "± 0.6864423171817648"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerGroupOffsetQueryBenchmarks.LegacyQuery(Partitions: 1)",
+            "value": 91.22564053535461,
+            "unit": "ns",
+            "range": "± 0.7861437880690685"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerGroupOffsetQueryBenchmarks.StreamsQuery(Partitions: 1)",
+            "value": 316.54660749435425,
+            "unit": "ns",
+            "range": "± 4.457574094320784"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerGroupOffsetQueryBenchmarks.RichStableQuery(Partitions: 1)",
+            "value": 454.1195242404938,
+            "unit": "ns",
+            "range": "± 5.074629463489808"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerGroupOffsetQueryBenchmarks.CommitOffsets(Partitions: 1)",
+            "value": 505.3523259162903,
+            "unit": "ns",
+            "range": "± 4.969992150644234"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerGroupOffsetQueryBenchmarks.LegacyQuery(Partitions: 32)",
+            "value": 721.8211631774902,
+            "unit": "ns",
+            "range": "± 5.371564121464132"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerGroupOffsetQueryBenchmarks.StreamsQuery(Partitions: 32)",
+            "value": 1852.177043914795,
+            "unit": "ns",
+            "range": "± 39.69592902315443"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerGroupOffsetQueryBenchmarks.RichStableQuery(Partitions: 32)",
+            "value": 2890.674560546875,
+            "unit": "ns",
+            "range": "± 91.06808341549876"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerGroupOffsetQueryBenchmarks.CommitOffsets(Partitions: 32)",
+            "value": 3240.011148452759,
+            "unit": "ns",
+            "range": "± 13.57888967507403"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaResolutionFiniteTtlBenchmarks<Object>.Refresh",
+            "value": 677.2239003181458,
+            "unit": "ns",
+            "range": "± 3.6989221484031836"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaResolutionFiniteTtlBenchmarks<Object>.ResolveHit",
+            "value": 64.60962069034576,
+            "unit": "ns",
+            "range": "± 0.11885348580862695"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaResolutionFiniteTtlBenchmarks<Object>.LookupHit",
+            "value": 62.04672336578369,
+            "unit": "ns",
+            "range": "± 0.07916276723898681"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.ExistingValidatedInlinePrefixRead",
+            "value": 6.651428177952766,
+            "unit": "ns",
+            "range": "± 0.0029145502359715783"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.SharedPrefixRead",
+            "value": 6.654221259057522,
+            "unit": "ns",
+            "range": "± 0.0033258779927591896"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.SelectedHeaderRead",
+            "value": 31.41005116701126,
+            "unit": "ns",
+            "range": "± 0.0737910371463836"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.DualSelectedHeaderRead",
+            "value": 42.10321819782257,
+            "unit": "ns",
+            "range": "± 0.04875933364689631"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.RoutedProtobufHeaderReadWith32NoiseHeaders",
+            "value": 41.15329420566559,
+            "unit": "ns",
+            "range": "± 0.0024904572088464798"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.CallerOwnedProtobufHeaderReadWith32NoiseHeaders",
+            "value": 40.655703008174896,
+            "unit": "ns",
+            "range": "± 0.13231086388061497"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.CallerOwnedAvroLinearScanWith32TrailingHeaders",
+            "value": 86.38463425636292,
+            "unit": "ns",
+            "range": "± 0.11392319741972197"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.CallerOwnedAvroIndexedReadWith32TrailingHeaders",
+            "value": 40.2737056016922,
+            "unit": "ns",
+            "range": "± 0.016395092937947196"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.CreateHeader",
+            "value": 2.4447933062911034,
+            "unit": "ns",
+            "range": "± 0.0006781109389718409"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.AddAndClearOrdinaryHeader",
+            "value": 12.747052758932114,
+            "unit": "ns",
+            "range": "± 0.0028066170264557156"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.AddAndRestoreIdentityHeaderWith32NoiseHeaders",
+            "value": 12.841887459158897,
+            "unit": "ns",
+            "range": "± 0.08120205554446168"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaIdentityFramingBenchmarks.AddAndTruncateIdentityHeaderWith32NoiseHeaders",
+            "value": 49.7230281829834,
+            "unit": "ns",
+            "range": "± 0.050159133104787826"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistryMigrationBenchmarks.Baseline",
+            "value": 145.7277853488922,
+            "unit": "ns",
+            "range": "± 0.4524493843217336"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistryMigrationBenchmarks.UseLatestVersion",
+            "value": 179.0005750656128,
+            "unit": "ns",
+            "range": "± 2.5706771126380485"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistryMigrationBenchmarks.Generic",
+            "value": 132.05898249149323,
+            "unit": "ns",
+            "range": "± 0.5997116749790146"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistryMigrationBenchmarks.HeaderGeneric",
+            "value": 193.92679154872894,
+            "unit": "ns",
+            "range": "± 0.7125489855997268"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistryMigrationBenchmarks.HeaderSpecific",
+            "value": 216.00330018997192,
+            "unit": "ns",
+            "range": "± 0.4058190663620145"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionDequeCacheBenchmarks.ResolveLiveDirectCacheHit",
+            "value": 2.2717996202409267,
+            "unit": "ns",
+            "range": "± 0.011994692561197742"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionDequeCacheBenchmarks.ResolveBeyondThreadCacheCapacity",
+            "value": 1.9318348467350006,
+            "unit": "ns",
+            "range": "± 0.003305915537730616"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionDequeCacheBenchmarks.ResolveColdCacheCollision",
+            "value": 1.7781151819229126,
+            "unit": "ns",
+            "range": "± 0.006134903701177223"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionDequeCacheBenchmarks.ResolveWarmedConcurrentLookupsAfterThreadChurn",
+            "value": 2.7881947265625,
+            "unit": "ns",
+            "range": "± 0.1374779133490276"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionDequeCacheBenchmarks.ResolveFourTopicsRoundRobin",
+            "value": 5.163338929414749,
+            "unit": "ns",
+            "range": "± 0.03146351640498982"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryCloseBenchmarks.CloseSession(Hosted: False, Telemetry: Unsubscribed)",
+            "value": 223.09915912151337,
+            "unit": "ns",
+            "range": "± 4.640767372553317"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryCloseBenchmarks.CloseSession(Hosted: False, Telemetry: Subscribed)",
+            "value": 306.0930051803589,
+            "unit": "ns",
+            "range": "± 6.8903101756155625"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryCloseBenchmarks.CloseSession(Hosted: False, Telemetry: Disabled)",
+            "value": 235.9322464466095,
+            "unit": "ns",
+            "range": "± 4.097190645445367"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryCloseBenchmarks.CloseSession(Hosted: True, Telemetry: Unsubscribed)",
+            "value": 221.00775861740112,
+            "unit": "ns",
+            "range": "± 5.89741565530034"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryCloseBenchmarks.CloseSession(Hosted: True, Telemetry: Subscribed)",
+            "value": 298.4706115722656,
+            "unit": "ns",
+            "range": "± 3.8092494953741296"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerTelemetryCloseBenchmarks.CloseSession(Hosted: True, Telemetry: Disabled)",
+            "value": 204.17891466617584,
+            "unit": "ns",
+            "range": "± 3.3455402383936543"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Fetch(Shared: False)",
+            "value": 1.2188338367268443,
+            "unit": "ns",
+            "range": "± 0.005596705177520867"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Produce(Shared: False)",
+            "value": 1.2210680292919278,
+            "unit": "ns",
+            "range": "± 0.0038242847189131346"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Commit(Shared: False)",
+            "value": 1.0740584339946508,
+            "unit": "ns",
+            "range": "± 0.014797858750806442"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.OffsetQuery(Shared: False)",
+            "value": 1.2131260596215725,
+            "unit": "ns",
+            "range": "± 0.0005547145476070221"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.ObservedControlContext(Shared: False)",
+            "value": 1.2552896030247211,
+            "unit": "ns",
+            "range": "± 0.0012284322475685611"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Fetch(Shared: True)",
+            "value": 1.3803173415362835,
+            "unit": "ns",
+            "range": "± 0.004751783804547561"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Produce(Shared: True)",
+            "value": 1.2135181743651628,
+            "unit": "ns",
+            "range": "± 0.0009469180325390413"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Commit(Shared: True)",
+            "value": 1.213937378488481,
+            "unit": "ns",
+            "range": "± 0.0005407045715578451"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.OffsetQuery(Shared: True)",
+            "value": 1.3966418504714966,
+            "unit": "ns",
+            "range": "± 0.003910189291609247"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.ObservedControlContext(Shared: True)",
+            "value": 19.217454969882965,
+            "unit": "ns",
+            "range": "± 0.016646778204266657"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.SerializeSegmented(Version: 7, PartitionCount: 1)",
+            "value": 158.703430891037,
+            "unit": "ns",
+            "range": "± 0.845326272808024"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.PreSerializeSmallRequest(Version: 7, PartitionCount: 1)",
+            "value": 111.0278228521347,
+            "unit": "ns",
+            "range": "± 0.08333968983073911"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.PreSerializeBoundaryRequest(Version: 7, PartitionCount: 1)",
+            "value": 2402.0225944519043,
+            "unit": "ns",
+            "range": "± 4.086284492472767"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.SerializeSegmented(Version: 7, PartitionCount: 8)",
+            "value": 458.0850019454956,
+            "unit": "ns",
+            "range": "± 4.946912100212808"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.PreSerializeSmallRequest(Version: 7, PartitionCount: 8)",
+            "value": 113.6161059141159,
+            "unit": "ns",
+            "range": "± 0.052234911323120845"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.PreSerializeBoundaryRequest(Version: 7, PartitionCount: 8)",
+            "value": 2406.790084838867,
+            "unit": "ns",
+            "range": "± 5.236321336648692"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.SerializeSegmented(Version: 13, PartitionCount: 1)",
+            "value": 173.59889221191406,
+            "unit": "ns",
+            "range": "± 0.49523142736814285"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.PreSerializeSmallRequest(Version: 13, PartitionCount: 1)",
+            "value": 150.39439821243286,
+            "unit": "ns",
+            "range": "± 0.06619766695121086"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.PreSerializeBoundaryRequest(Version: 13, PartitionCount: 1)",
+            "value": 4043.119903564453,
+            "unit": "ns",
+            "range": "± 4.241023253321518"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.SerializeSegmented(Version: 13, PartitionCount: 8)",
+            "value": 525.2455463409424,
+            "unit": "ns",
+            "range": "± 0.5720719317531124"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.PreSerializeSmallRequest(Version: 13, PartitionCount: 8)",
+            "value": 153.6511619091034,
+            "unit": "ns",
+            "range": "± 0.7486276009701535"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSegmentationBenchmarks.PreSerializeBoundaryRequest(Version: 13, PartitionCount: 8)",
+            "value": 3964.3570098876953,
+            "unit": "ns",
+            "range": "± 60.11378802236367"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementTrackingBenchmarks.TrackDelivery",
+            "value": 19.365683495998383,
+            "unit": "ns",
+            "range": "± 0.05171954573520943"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementTrackingBenchmarks.UpdateExplicit",
+            "value": 28.792802914977074,
+            "unit": "ns",
+            "range": "± 0.05546161180856718"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementTrackingBenchmarks.FlushReusedBatch",
+            "value": 117.42235088348389,
+            "unit": "ns",
+            "range": "± 0.9682435459285793"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementTrackingBenchmarks.RequeuePollAcknowledgements",
+            "value": 226.55675768852234,
+            "unit": "ns",
+            "range": "± 2.4334472825746434"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementTrackingBenchmarks.FlushBatch",
+            "value": 164.41650915145874,
+            "unit": "ns",
+            "range": "± 2.097180366954105"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PendingResponseOwnershipBenchmarks.GuardPerRequest",
+            "value": 8.057765305042267,
+            "unit": "ns",
+            "range": "± 0.014280548175908262"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PendingResponseOwnershipBenchmarks.PooledResponseClaim",
+            "value": 16.90854051709175,
+            "unit": "ns",
+            "range": "± 0.012208897085591815"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeAsyncStream(Serde: RawBytes, AdaptiveFetchSizing: False)",
+            "value": 97.89379821777344,
+            "unit": "ns",
+            "range": "± 0.7351841962581035"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeOne(Serde: RawBytes, AdaptiveFetchSizing: False)",
+            "value": 67.15083227539063,
+            "unit": "ns",
+            "range": "± 0.0938698653698137"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeAsyncStream(Serde: RawBytes, AdaptiveFetchSizing: True)",
+            "value": 98.29196301269532,
+            "unit": "ns",
+            "range": "± 0.5241549889788103"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeOne(Serde: RawBytes, AdaptiveFetchSizing: True)",
+            "value": 68.51020715332031,
+            "unit": "ns",
+            "range": "± 0.7225112365358929"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeAsyncStream(Serde: String, AdaptiveFetchSizing: False)",
+            "value": 205.13851342773438,
+            "unit": "ns",
+            "range": "± 1.0121559846019472"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeOne(Serde: String, AdaptiveFetchSizing: False)",
+            "value": 178.578125,
+            "unit": "ns",
+            "range": "± 0.5048367711020454"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeAsyncStream(Serde: String, AdaptiveFetchSizing: True)",
+            "value": 240.3205400390625,
+            "unit": "ns",
+            "range": "± 1.2491541066214003"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeOne(Serde: String, AdaptiveFetchSizing: True)",
+            "value": 175.08381640625,
+            "unit": "ns",
+            "range": "± 1.032867615223926"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeAsyncStream(Serde: Int64, AdaptiveFetchSizing: False)",
+            "value": 93.84638952636719,
+            "unit": "ns",
+            "range": "± 0.44476367132769196"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeOne(Serde: Int64, AdaptiveFetchSizing: False)",
+            "value": 64.73137145996094,
+            "unit": "ns",
+            "range": "± 0.2816866502804925"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeAsyncStream(Serde: Int64, AdaptiveFetchSizing: True)",
+            "value": 91.80621154785156,
+            "unit": "ns",
+            "range": "± 0.19792851506820774"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerPerRecordDeliveryBenchmarks.ConsumeOne(Serde: Int64, AdaptiveFetchSizing: True)",
+            "value": 66.9570574951172,
+            "unit": "ns",
+            "range": "± 0.3854513438084829"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderConnectionLeaseBenchmarks.PinnedLease(Retirable: False)",
+            "value": 4.202623292803764,
+            "unit": "ns",
+            "range": "± 0.08754842537621817"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderConnectionLeaseBenchmarks.PinnedLease(Retirable: True)",
+            "value": 5.381980534642935,
+            "unit": "ns",
+            "range": "± 0.02097697584944053"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedClientQuotaBenchmarks.Alter(EntityCount: 1, Mixed: False)",
+            "value": 1160.3438892364502,
+            "unit": "ns",
+            "range": "± 12.737454878379122"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedClientQuotaBenchmarks.Alter(EntityCount: 1, Mixed: True)",
+            "value": 1159.371615409851,
+            "unit": "ns",
+            "range": "± 10.89993704778282"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedClientQuotaBenchmarks.Alter(EntityCount: 32, Mixed: False)",
+            "value": 24244.41455078125,
+            "unit": "ns",
+            "range": "± 215.52512010920256"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedClientQuotaBenchmarks.Alter(EntityCount: 32, Mixed: True)",
+            "value": 24520.164916992188,
+            "unit": "ns",
+            "range": "± 162.70902359150446"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryShareRecordAcquisitionBenchmarks.ActiveMemberSuccessfulAcquisitionAndRelease",
+            "value": 31258.250549316406,
+            "unit": "ns",
+            "range": "± 284.61275109529345"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SaslReauthenticationGateBenchmarks.AdmitRequest",
+            "value": 8.25655310600996,
+            "unit": "ns",
+            "range": "± 0.02430605344140954"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMultiBatchBenchmarks.ParseBorrowedPoll(BatchCount: 1)",
+            "value": 231.6362748146057,
+            "unit": "ns",
+            "range": "± 0.5935165900321289"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMultiBatchBenchmarks.ParsePreparedBorrowedPoll(BatchCount: 1)",
+            "value": 238.42311096191406,
+            "unit": "ns",
+            "range": "± 0.4455549015102469"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMultiBatchBenchmarks.ParseBorrowedPoll(BatchCount: 500)",
+            "value": 90828.51159667969,
+            "unit": "ns",
+            "range": "± 267.4980971562685"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMultiBatchBenchmarks.ParsePreparedBorrowedPoll(BatchCount: 500)",
+            "value": 90405.42541503906,
+            "unit": "ns",
+            "range": "± 265.38850233303015"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMultiBatchBenchmarks.ParseBorrowedPoll(BatchCount: 1024)",
+            "value": 193331.66284179688,
+            "unit": "ns",
+            "range": "± 609.7516625968798"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerMultiBatchBenchmarks.ParsePreparedBorrowedPoll(BatchCount: 1024)",
+            "value": 196612.15795898438,
+            "unit": "ns",
+            "range": "± 592.7842171712647"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectNameBenchmarks.ResolveFromDistinctEqualTopicInstance",
+            "value": 11.05436722934246,
+            "unit": "ns",
+            "range": "± 0.009026178809037146"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectNameBenchmarks.ResolveConfiguredSubjectFromDistinctEqualTopicInstance",
+            "value": 15.128424257040024,
+            "unit": "ns",
+            "range": "± 0.00921425232196574"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectNameBenchmarks.CreateDistinctEqualTopicInstance",
+            "value": 11.02857805788517,
+            "unit": "ns",
+            "range": "± 0.13223898698709574"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectNameBenchmarks.ResolveTopicSubjectFromNewEqualTopicInstance",
+            "value": 35.11539447307587,
+            "unit": "ns",
+            "range": "± 0.22941536875410146"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectNameBenchmarks.ResolveConfiguredSubjectFromNewEqualTopicInstance",
+            "value": 39.66670233011246,
+            "unit": "ns",
+            "range": "± 0.1768620801434433"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectNameBenchmarks.ResolveTopicSubjectAcrossMoreThanCacheCapacity",
+            "value": 12.519003242254257,
+            "unit": "ns",
+            "range": "± 0.018613545129073462"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectNameBenchmarks.ResolveConfiguredSubjectAcrossMoreThanCacheCapacity",
+            "value": 24.041519105434418,
+            "unit": "ns",
+            "range": "± 0.06054245274785113"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistrySubjectNameBenchmarks.ResolveConfiguredSubjectAcross65SchemaIds",
+            "value": 25.972222783015326,
+            "unit": "ns",
+            "range": "± 0.057070088492085856"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DeliveryTimestampBenchmarks.Awaited",
+            "value": 148.33725366210936,
+            "unit": "ns",
+            "range": "± 1.7205280637156615"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.DeliveryTimestampBenchmarks.DeliveryHandler",
+            "value": 113.44585009765625,
+            "unit": "ns",
+            "range": "± 0.18254500584396494"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchOversizedHeaderBenchmarks.LookupRecordHeaders(ConfiguredNameBytes: 8, UnrelatedNameBytes: 257)",
+            "value": 67.93187671899796,
+            "unit": "ns",
+            "range": "± 1.2960298401004078"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchOversizedHeaderBenchmarks.LookupRecordHeaders(ConfiguredNameBytes: 8, UnrelatedNameBytes: 512)",
+            "value": 94.75099956989288,
+            "unit": "ns",
+            "range": "± 2.31967890990077"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchOversizedHeaderBenchmarks.LookupRecordHeaders(ConfiguredNameBytes: 8, UnrelatedNameBytes: 4096)",
+            "value": 428.79363775253296,
+            "unit": "ns",
+            "range": "± 2.367657903928573"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchOversizedHeaderBenchmarks.LookupRecordHeaders(ConfiguredNameBytes: 512, UnrelatedNameBytes: 257)",
+            "value": 121.60905957221985,
+            "unit": "ns",
+            "range": "± 1.4071669818510273"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchOversizedHeaderBenchmarks.LookupRecordHeaders(ConfiguredNameBytes: 512, UnrelatedNameBytes: 512)",
+            "value": 173.09907150268555,
+            "unit": "ns",
+            "range": "± 4.638201914504155"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchOversizedHeaderBenchmarks.LookupRecordHeaders(ConfiguredNameBytes: 512, UnrelatedNameBytes: 4096)",
+            "value": 489.86097288131714,
+            "unit": "ns",
+            "range": "± 9.022834323444677"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryRuleExecutorBenchmarks.SchemaWithoutRules",
+            "value": 8.094245545566082,
+            "unit": "ns",
+            "range": "± 0.003141275151027677"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryRuleExecutorBenchmarks.EmptyRuleSet",
+            "value": 8.138276159763336,
+            "unit": "ns",
+            "range": "± 0.020539423988024354"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryRuleExecutorBenchmarks.ActiveDomainRule",
+            "value": 48.91574963927269,
+            "unit": "ns",
+            "range": "± 0.13914694918722642"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryRuleExecutorBenchmarks.ActiveDomainRuleMultipleHandlers",
+            "value": 45.94930100440979,
+            "unit": "ns",
+            "range": "± 0.1401288528512021"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryRuleExecutorBenchmarks.ActiveDomainRuleAfterInactiveRules",
+            "value": 46.160010039806366,
+            "unit": "ns",
+            "range": "± 0.14054250426859405"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryRuleExecutorBenchmarks.ActiveDomainAndEncodingRulesWithValidation",
+            "value": 77.4120380282402,
+            "unit": "ns",
+            "range": "± 0.2892182655079971"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryRuleExecutorBenchmarks.ActiveCelDomainCondition",
+            "value": 210.20341300964355,
+            "unit": "ns",
+            "range": "± 0.8013508051287292"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryRuleExecutorBenchmarks.ActiveCelDomainTransform",
+            "value": 104.66527670621872,
+            "unit": "ns",
+            "range": "± 0.2626150768225345"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaConnectionReadyBenchmarks.ConnectionReadyLatency",
+            "value": 94682.26000976562,
+            "unit": "ns",
+            "range": "± 1807.4490659442154"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendHotPath(MessageSize: 100)",
+            "value": 62.03773788452148,
+            "unit": "ns",
+            "range": "± 0.32997834769323986"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendMultiPartition(MessageSize: 100)",
+            "value": 66.45256904602051,
+            "unit": "ns",
+            "range": "± 2.2873681357157425"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendAlternatingAccumulators(MessageSize: 100)",
+            "value": 69.49842613220216,
+            "unit": "ns",
+            "range": "± 0.7971406294184719"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendRotatingBatches(MessageSize: 100)",
+            "value": 541.0707971191406,
+            "unit": "ns",
+            "range": "± 1.4105668398153106"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendRotatingBatchesWithRecordLimit(MessageSize: 100)",
+            "value": 547.9133264160156,
+            "unit": "ns",
+            "range": "± 2.042088939411243"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendRotatingCompressedBatches(MessageSize: 100)",
+            "value": 2933.8495751953124,
+            "unit": "ns",
+            "range": "± 37.9865353944262"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendHotPath(MessageSize: 1000)",
+            "value": 117.01520324707032,
+            "unit": "ns",
+            "range": "± 1.143631624775687"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendMultiPartition(MessageSize: 1000)",
+            "value": 156.01690551757812,
+            "unit": "ns",
+            "range": "± 6.468521307678309"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendAlternatingAccumulators(MessageSize: 1000)",
+            "value": 177.7391616821289,
+            "unit": "ns",
+            "range": "± 4.992411361790092"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendRotatingBatches(MessageSize: 1000)",
+            "value": 658.2134936523438,
+            "unit": "ns",
+            "range": "± 5.979338306541052"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendRotatingBatchesWithRecordLimit(MessageSize: 1000)",
+            "value": 651.4417614746094,
+            "unit": "ns",
+            "range": "± 10.047698582200207"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AccumulatorAppendBenchmarks.AppendRotatingCompressedBatches(MessageSize: 1000)",
+            "value": 3168.25125,
+            "unit": "ns",
+            "range": "± 4.8111508504579525"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerBytesSerdeHotPathBenchmarks.FireBatch(Serde: ByteArray, ValueSize: 1000, HeaderCount: 0)",
+            "value": 161.25184750556946,
+            "unit": "ns",
+            "range": "± 1.21590151861199"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerBytesSerdeHotPathBenchmarks.FireBatch(Serde: ByteArray, ValueSize: 1000, HeaderCount: 2)",
+            "value": 216.7922329902649,
+            "unit": "ns",
+            "range": "± 0.47954530267582995"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerBytesSerdeHotPathBenchmarks.FireBatch(Serde: ByteArray, ValueSize: 2097152, HeaderCount: 0)",
+            "value": 239956.72094726562,
+            "unit": "ns",
+            "range": "± 991.6055244798637"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerBytesSerdeHotPathBenchmarks.FireBatch(Serde: ByteArray, ValueSize: 2097152, HeaderCount: 2)",
+            "value": 231099.02392578125,
+            "unit": "ns",
+            "range": "± 306.29505397533126"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerBytesSerdeHotPathBenchmarks.FireBatch(Serde: RawBytes, ValueSize: 1000, HeaderCount: 0)",
+            "value": 159.78395009040833,
+            "unit": "ns",
+            "range": "± 0.36027478517702827"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerBytesSerdeHotPathBenchmarks.FireBatch(Serde: RawBytes, ValueSize: 1000, HeaderCount: 2)",
+            "value": 209.17652130126953,
+            "unit": "ns",
+            "range": "± 0.2975963767077753"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerBytesSerdeHotPathBenchmarks.FireBatch(Serde: RawBytes, ValueSize: 2097152, HeaderCount: 0)",
+            "value": 227876.28930664062,
+            "unit": "ns",
+            "range": "± 2433.556400952983"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerBytesSerdeHotPathBenchmarks.FireBatch(Serde: RawBytes, ValueSize: 2097152, HeaderCount: 2)",
+            "value": 242543.33715820312,
+            "unit": "ns",
+            "range": "± 693.5030452583027"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClusterMetadataSnapshotRebuildBenchmarks.Refresh(PartitionsPerTopic: 100)",
+            "value": 48718.09063720703,
+            "unit": "ns",
+            "range": "± 857.6031227857286"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClusterMetadataSnapshotRebuildBenchmarks.LeaderHint(PartitionsPerTopic: 100)",
+            "value": 24136.598388671875,
+            "unit": "ns",
+            "range": "± 305.5104040640481"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClusterMetadataSnapshotRebuildBenchmarks.Refresh(PartitionsPerTopic: 1000)",
+            "value": 482826.2958984375,
+            "unit": "ns",
+            "range": "± 6973.02489519062"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClusterMetadataSnapshotRebuildBenchmarks.LeaderHint(PartitionsPerTopic: 1000)",
+            "value": 214984.04467773438,
+            "unit": "ns",
+            "range": "± 2282.5533848913074"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.TypedWindow(RecordCount: 1, Capture: False)",
+            "value": 682.7480936050415,
+            "unit": "ns",
+            "range": "± 2.6189087034989256"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.RawWindow(RecordCount: 1, Capture: False)",
+            "value": 596.493143081665,
+            "unit": "ns",
+            "range": "± 4.017811160530166"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.TypedWindow(RecordCount: 1, Capture: True)",
+            "value": 712.0250458717346,
+            "unit": "ns",
+            "range": "± 5.463112333852558"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.RawWindow(RecordCount: 1, Capture: True)",
+            "value": 615.377402305603,
+            "unit": "ns",
+            "range": "± 2.5687990890829564"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.TypedWindow(RecordCount: 64, Capture: False)",
+            "value": 2390.7516288757324,
+            "unit": "ns",
+            "range": "± 15.052973218118472"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.RawWindow(RecordCount: 64, Capture: False)",
+            "value": 1265.4454355239868,
+            "unit": "ns",
+            "range": "± 6.074858239356994"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.TypedWindow(RecordCount: 64, Capture: True)",
+            "value": 2419.400079727173,
+            "unit": "ns",
+            "range": "± 9.33533090320194"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.RawWindow(RecordCount: 64, Capture: True)",
+            "value": 1288.9012117385864,
+            "unit": "ns",
+            "range": "± 3.4950342946859787"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.TypedWindow(RecordCount: 1024, Capture: False)",
+            "value": 21824.56298828125,
+            "unit": "ns",
+            "range": "± 184.695161864049"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.RawWindow(RecordCount: 1024, Capture: False)",
+            "value": 6344.619140625,
+            "unit": "ns",
+            "range": "± 25.1232930207387"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.TypedWindow(RecordCount: 1024, Capture: True)",
+            "value": 21989.32957458496,
+            "unit": "ns",
+            "range": "± 90.94605493858882"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchCheckpointBenchmarks.RawWindow(RecordCount: 1024, Capture: True)",
+            "value": 6333.017295837402,
+            "unit": "ns",
+            "range": "± 28.35809346830223"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerUnsubscribeBenchmarks.UnsubscribeAfterFirstBatch(BatchCount: 1, RecordCount: 1)",
+            "value": 2459.8834114074707,
+            "unit": "ns",
+            "range": "± 20.338296969668296"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerUnsubscribeBenchmarks.UnsubscribeAfterFirstBatch(BatchCount: 1, RecordCount: 1024)",
+            "value": 52342.00714111328,
+            "unit": "ns",
+            "range": "± 169.02370014327667"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerUnsubscribeBenchmarks.UnsubscribeAfterFirstBatch(BatchCount: 16, RecordCount: 1)",
+            "value": 2326.585081100464,
+            "unit": "ns",
+            "range": "± 31.465080600360988"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerUnsubscribeBenchmarks.UnsubscribeAfterFirstBatch(BatchCount: 16, RecordCount: 1024)",
+            "value": 51806.830810546875,
+            "unit": "ns",
+            "range": "± 104.76299074908225"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerThrottleBenchmarks.SharedBrokerThrottleFastPath",
+            "value": 1.3736821608617902,
+            "unit": "ns",
+            "range": "± 0.005920663666048509"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerThrottleBenchmarks.SharedBrokerLookupFastPath",
+            "value": 2.0993458330631256,
+            "unit": "ns",
+            "range": "± 0.002763582601395558"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerThrottleBenchmarks.ShouldClientThrottleVersionGated",
+            "value": 0.6497691990807652,
+            "unit": "ns",
+            "range": "± 0.0006838186429476649"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerThrottleBenchmarks.ShouldClientThrottleSchemaDefault",
+            "value": 0.7128583081066608,
+            "unit": "ns",
+            "range": "± 0.002825550337474172"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 1, Transactional: False, SharedClient: False)",
+            "value": 301.26469940185547,
+            "unit": "ns",
+            "range": "± 0.30578432856701143"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 1, Transactional: False, SharedClient: True)",
+            "value": 306.7529415893555,
+            "unit": "ns",
+            "range": "± 1.5680742853072915"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 1, Transactional: True, SharedClient: False)",
+            "value": 299.3175350952148,
+            "unit": "ns",
+            "range": "± 0.24847228722295422"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 1, Transactional: True, SharedClient: True)",
+            "value": 301.83642990112304,
+            "unit": "ns",
+            "range": "± 0.11831731088326199"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 2, Transactional: False, SharedClient: False)",
+            "value": 378.9631951904297,
+            "unit": "ns",
+            "range": "± 0.39197059907800214"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 2, Transactional: False, SharedClient: True)",
+            "value": 387.6881018066406,
+            "unit": "ns",
+            "range": "± 1.3703081529938106"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 2, Transactional: True, SharedClient: False)",
+            "value": 372.46343322753904,
+            "unit": "ns",
+            "range": "± 5.9598172785939845"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 2, Transactional: True, SharedClient: True)",
+            "value": 370.83910247802737,
+            "unit": "ns",
+            "range": "± 0.4177213335829501"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 1, Transactional: False, SharedClient: False)",
+            "value": 514.292705078125,
+            "unit": "ns",
+            "range": "± 2.237906306322902"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 1, Transactional: False, SharedClient: True)",
+            "value": 511.8966015625,
+            "unit": "ns",
+            "range": "± 3.9815634491584624"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 1, Transactional: True, SharedClient: False)",
+            "value": 515.928212890625,
+            "unit": "ns",
+            "range": "± 3.7772266702351254"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 1, Transactional: True, SharedClient: True)",
+            "value": 517.3914056396484,
+            "unit": "ns",
+            "range": "± 3.2560226577628066"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 2, Transactional: False, SharedClient: False)",
+            "value": 791.6481774902344,
+            "unit": "ns",
+            "range": "± 4.3991205422848765"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 2, Transactional: False, SharedClient: True)",
+            "value": 803.55443359375,
+            "unit": "ns",
+            "range": "± 3.802695715380057"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 2, Transactional: True, SharedClient: False)",
+            "value": 792.0169897460937,
+            "unit": "ns",
+            "range": "± 0.3048543286689473"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 2, Transactional: True, SharedClient: True)",
+            "value": 813.841162109375,
+            "unit": "ns",
+            "range": "± 1.4416681747594138"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.EmptyDrain(BucketCount: 8)",
+            "value": 2.5415757335722446,
+            "unit": "ns",
+            "range": "± 0.029872860075326423"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.KnownHintAndDrain(BucketCount: 8)",
+            "value": 26.85158261656761,
+            "unit": "ns",
+            "range": "± 0.44763502045193526"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.UnknownHintAndDrain(BucketCount: 8)",
+            "value": 21.723015293478966,
+            "unit": "ns",
+            "range": "± 0.21971030963816793"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.EmptyDrain(BucketCount: 1024)",
+            "value": 7.92843484133482,
+            "unit": "ns",
+            "range": "± 0.07150550970200782"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.KnownHintAndDrain(BucketCount: 1024)",
+            "value": 28.832380086183548,
+            "unit": "ns",
+            "range": "± 0.5309090975396257"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.UnknownHintAndDrain(BucketCount: 1024)",
+            "value": 24.766421049833298,
+            "unit": "ns",
+            "range": "± 0.5405751445780989"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.EmptyDrain(BucketCount: 8193)",
+            "value": 1.2027690978720784,
+            "unit": "ns",
+            "range": "± 0.023924847307203352"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.KnownHintAndDrain(BucketCount: 8193)",
+            "value": 60.65684288740158,
+            "unit": "ns",
+            "range": "± 0.4729155110575825"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.UnknownHintAndDrain(BucketCount: 8193)",
+            "value": 60.018513441085815,
+            "unit": "ns",
+            "range": "± 1.0508019257635666"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.EmptyDrain(BucketCount: 1000001)",
+            "value": 1.2333019524812698,
+            "unit": "ns",
+            "range": "± 0.017195039735360625"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.KnownHintAndDrain(BucketCount: 1000001)",
+            "value": 4762.764144897461,
+            "unit": "ns",
+            "range": "± 50.61426447954056"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxHintDrainBenchmarks.UnknownHintAndDrain(BucketCount: 1000001)",
+            "value": 4621.382064819336,
+            "unit": "ns",
+            "range": "± 63.92994425761936"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchedEpochTrackingBenchmarks.BuildFetchRequestAheadOfConsumedPosition",
+            "value": 33.28787254333496,
+            "unit": "ns",
+            "range": "± 0.01803744588866178"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchedEpochTrackingBenchmarks.AdvancePrefetchPositions",
+            "value": 80.56880355834961,
+            "unit": "ns",
+            "range": "± 2.6318065774420702"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OAuthBearerRefreshBenchmarks.CachedToken",
+            "value": 26.531896084547043,
+            "unit": "ns",
+            "range": "± 0.04591642114145493"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OAuthBearerRefreshBenchmarks.SynchronousRefresh",
+            "value": 62.02718162536621,
+            "unit": "ns",
+            "range": "± 0.02403820650357297"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryRuleContextBenchmarks.SerializeWithRuleExecutor",
+            "value": 31.591554939746857,
+            "unit": "ns",
+            "range": "± 0.15397471062910414"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryRuleContextBenchmarks.DeserializeWithRuleExecutor",
+            "value": 27.00830467045307,
+            "unit": "ns",
+            "range": "± 0.23091440976893188"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.QueueBatch(Subscribed: False)",
+            "value": 1.1177050117403269,
+            "unit": "ns",
+            "range": "± 0.0021797266044083414"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.QueueCoalescedRequest(Subscribed: False)",
+            "value": 0.44695365033112466,
+            "unit": "ns",
+            "range": "± 0.00045397267087863034"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.CollectQueueSnapshot(Subscribed: False)",
+            "value": 26.7197684943676,
+            "unit": "ns",
+            "range": "± 0.01615372027257077"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.FetchRequest(Subscribed: False)",
+            "value": 26.27445198595524,
+            "unit": "ns",
+            "range": "± 0.005493198139182766"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.UnknownBrokerFetchRequest(Subscribed: False)",
+            "value": 26.4051154255867,
+            "unit": "ns",
+            "range": "± 0.012074020285987338"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.UnthrottledResponse(Subscribed: False)",
+            "value": 1.2437802841886878,
+            "unit": "ns",
+            "range": "± 0.025874248552045235"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.ForegroundWait(Subscribed: False)",
+            "value": 1.2860455643385649,
+            "unit": "ns",
+            "range": "± 0.0012749799275091531"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.Rebalance(Subscribed: False)",
+            "value": 1.224534360691905,
+            "unit": "ns",
+            "range": "± 0.001955021213956224"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.QueueBatch(Subscribed: True)",
+            "value": 13.711666241288185,
+            "unit": "ns",
+            "range": "± 0.005479010832661989"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.QueueCoalescedRequest(Subscribed: True)",
+            "value": 2.103985145688057,
+            "unit": "ns",
+            "range": "± 0.0020401972605381827"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.CollectQueueSnapshot(Subscribed: True)",
+            "value": 97.1485606431961,
+            "unit": "ns",
+            "range": "± 5.579228590444738"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.FetchRequest(Subscribed: True)",
+            "value": 88.55409276485443,
+            "unit": "ns",
+            "range": "± 0.061837687367190475"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.UnknownBrokerFetchRequest(Subscribed: True)",
+            "value": 64.03420031070709,
+            "unit": "ns",
+            "range": "± 0.039904220381869415"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.UnthrottledResponse(Subscribed: True)",
+            "value": 9.365153133869171,
+            "unit": "ns",
+            "range": "± 0.004483521453296615"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.ForegroundWait(Subscribed: True)",
+            "value": 68.49420189857483,
+            "unit": "ns",
+            "range": "± 0.04818572878077863"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.Rebalance(Subscribed: True)",
+            "value": 66.03520119190216,
+            "unit": "ns",
+            "range": "± 0.0498105198310157"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollCompatibilityBatch(RecordCount: 1, AsynchronousResponse: False)",
+            "value": 1231.0942459106445,
+            "unit": "ns",
+            "range": "± 6.191732670312708"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollBorrowedBatch(RecordCount: 1, AsynchronousResponse: False)",
+            "value": 1271.1794910430908,
+            "unit": "ns",
+            "range": "± 5.855767443378278"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollBufferedCompatibilityBatch(RecordCount: 1, AsynchronousResponse: False)",
+            "value": 4924.737640380859,
+            "unit": "ns",
+            "range": "± 15.647943913529636"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollCompatibilityBatch(RecordCount: 1, AsynchronousResponse: True)",
+            "value": 1893.0085773468018,
+            "unit": "ns",
+            "range": "± 14.189159325733218"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollBorrowedBatch(RecordCount: 1, AsynchronousResponse: True)",
+            "value": 2012.5133991241455,
+            "unit": "ns",
+            "range": "± 7.629807463010875"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollBufferedCompatibilityBatch(RecordCount: 1, AsynchronousResponse: True)",
+            "value": 5719.433654785156,
+            "unit": "ns",
+            "range": "± 18.176504981022823"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollCompatibilityBatch(RecordCount: 1024, AsynchronousResponse: False)",
+            "value": 127212.9453125,
+            "unit": "ns",
+            "range": "± 277.52766467408674"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollBorrowedBatch(RecordCount: 1024, AsynchronousResponse: False)",
+            "value": 67282.74047851562,
+            "unit": "ns",
+            "range": "± 204.51527151173119"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollBufferedCompatibilityBatch(RecordCount: 1024, AsynchronousResponse: False)",
+            "value": 509183.16015625,
+            "unit": "ns",
+            "range": "± 902.8833969401109"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollCompatibilityBatch(RecordCount: 1024, AsynchronousResponse: True)",
+            "value": 94802.23657226562,
+            "unit": "ns",
+            "range": "± 204.30940014682724"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollBorrowedBatch(RecordCount: 1024, AsynchronousResponse: True)",
+            "value": 68869.677734375,
+            "unit": "ns",
+            "range": "± 824.3606575655059"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerCancellablePollBenchmarks.PollBufferedCompatibilityBatch(RecordCount: 1024, AsynchronousResponse: True)",
+            "value": 509241.279296875,
+            "unit": "ns",
+            "range": "± 1259.803596645893"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TraceContextInjectionBenchmarks.Inject",
+            "value": 21.052578136324883,
+            "unit": "ns",
+            "range": "± 0.04247423918108504"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TraceContextInjectionBenchmarks.InjectAndEncode",
+            "value": 85.93341797590256,
+            "unit": "ns",
+            "range": "± 0.5981276032454841"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TraceContextInjectionBenchmarks.InjectAndRemove",
+            "value": 22.97847670316696,
+            "unit": "ns",
+            "range": "± 0.020482665815883042"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TraceContextInjectionBenchmarks.InjectAppendAndRemove",
+            "value": 36.915325969457626,
+            "unit": "ns",
+            "range": "± 0.021747371563839737"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TraceContextInjectionBenchmarks.InjectRemoveLeadingAndRemove",
+            "value": 44.73860549926758,
+            "unit": "ns",
+            "range": "± 0.1570951478145747"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TraceContextInjectionBenchmarks.InjectTracestateAndEncode",
+            "value": 107.88760513067245,
+            "unit": "ns",
+            "range": "± 0.3990635041988446"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartitionErrorBenchmarks.PollCompatibilityBatch(RecordCount: 1, AsynchronousResponse: False)",
+            "value": 2710.6503524780273,
+            "unit": "ns",
+            "range": "± 7.590430209471617"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartitionErrorBenchmarks.PollBorrowedBatch(RecordCount: 1, AsynchronousResponse: False)",
+            "value": 1806.3169012069702,
+            "unit": "ns",
+            "range": "± 4.025480717134519"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartitionErrorBenchmarks.PollCompatibilityBatch(RecordCount: 1, AsynchronousResponse: True)",
+            "value": 3421.6269302368164,
+            "unit": "ns",
+            "range": "± 14.53309488043774"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartitionErrorBenchmarks.PollBorrowedBatch(RecordCount: 1, AsynchronousResponse: True)",
+            "value": 2586.1293926239014,
+            "unit": "ns",
+            "range": "± 6.643944948789039"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartitionErrorBenchmarks.PollCompatibilityBatch(RecordCount: 1024, AsynchronousResponse: False)",
+            "value": 132063.90234375,
+            "unit": "ns",
+            "range": "± 226.54376612063075"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartitionErrorBenchmarks.PollBorrowedBatch(RecordCount: 1024, AsynchronousResponse: False)",
+            "value": 101323.26123046875,
+            "unit": "ns",
+            "range": "± 213.63747394147836"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartitionErrorBenchmarks.PollCompatibilityBatch(RecordCount: 1024, AsynchronousResponse: True)",
+            "value": 136665.93481445312,
+            "unit": "ns",
+            "range": "± 497.3640277798658"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartitionErrorBenchmarks.PollBorrowedBatch(RecordCount: 1024, AsynchronousResponse: True)",
+            "value": 102560.17541503906,
+            "unit": "ns",
+            "range": "± 385.66209194482184"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoReentrantRuleSerializationBenchmarks.SerializeWithReentrantRules",
+            "value": 6487.893398284912,
+            "unit": "ns",
+            "range": "± 17.628506528912183"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryMigrationBenchmarks.NoMigration",
+            "value": 8.39800038933754,
+            "unit": "ns",
+            "range": "± 0.00829511220872632"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryMigrationBenchmarks.DisabledMigration",
+            "value": 8.77483469992876,
+            "unit": "ns",
+            "range": "± 0.030640981253284336"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryMigrationBenchmarks.ActiveMigration",
+            "value": 81.52404534816742,
+            "unit": "ns",
+            "range": "± 0.1318046986959153"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryMigrationBenchmarks.AlternatingWriterSchemas",
+            "value": 61.096227169036865,
+            "unit": "ns",
+            "range": "± 0.030803567663373298"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryMigrationBenchmarks.LegacyReaderDomainNoOp",
+            "value": 1263.3640232086182,
+            "unit": "ns",
+            "range": "± 1.0975557191246532"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryMigrationBenchmarks.ReportedReaderDomainNoOp",
+            "value": 73.56708347797394,
+            "unit": "ns",
+            "range": "± 0.14800107243927044"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionEmptyRepartitionKey(PartitionCount: 1)",
+            "value": 1.492967857979238,
+            "unit": "ns",
+            "range": "± 0.01202416032315534"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.HashThenPartitionKeyedRecords(PartitionCount: 1)",
+            "value": 8.730733169555664,
+            "unit": "ns",
+            "range": "± 0.03172990634870122"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionKeyedRecords(PartitionCount: 1)",
+            "value": 0.6317737064361573,
+            "unit": "ns",
+            "range": "± 0.0040454606566041286"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionMixedLengthKeys(PartitionCount: 1)",
+            "value": 1.3379662157967687,
+            "unit": "ns",
+            "range": "± 0.01234929573851639"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionAndRecordNullKeys(PartitionCount: 1)",
+            "value": 1.2606992349624635,
+            "unit": "ns",
+            "range": "± 0.0014345246496768043"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionAndRecordNullKeysAcrossTopics(PartitionCount: 1)",
+            "value": 1.8916199922561645,
+            "unit": "ns",
+            "range": "± 0.0063781986849583295"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionAndRecordNullKeysWithCopiedTopicNames(PartitionCount: 1)",
+            "value": 1.5805285625457763,
+            "unit": "ns",
+            "range": "± 0.012516290242554257"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionAndRecordNullKeysWithAdaptiveBacklog(PartitionCount: 1)",
+            "value": 1.2568968048095703,
+            "unit": "ns",
+            "range": "± 0.0030931461639119658"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionEmptyRepartitionKey(PartitionCount: 12)",
+            "value": 2.220967784523964,
+            "unit": "ns",
+            "range": "± 0.004119048675218386"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.HashThenPartitionKeyedRecords(PartitionCount: 12)",
+            "value": 9.018412826538086,
+            "unit": "ns",
+            "range": "± 0.012031796375372637"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionKeyedRecords(PartitionCount: 12)",
+            "value": 9.588794654846192,
+            "unit": "ns",
+            "range": "± 0.009055356728823597"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionMixedLengthKeys(PartitionCount: 12)",
+            "value": 6.178036887198687,
+            "unit": "ns",
+            "range": "± 0.0277416491130854"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionAndRecordNullKeys(PartitionCount: 12)",
+            "value": 9.492046409606933,
+            "unit": "ns",
+            "range": "± 0.04384389728422861"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionAndRecordNullKeysAcrossTopics(PartitionCount: 12)",
+            "value": 15.635308746337891,
+            "unit": "ns",
+            "range": "± 0.03591524715336547"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionAndRecordNullKeysWithCopiedTopicNames(PartitionCount: 12)",
+            "value": 16.599285903930664,
+            "unit": "ns",
+            "range": "± 0.07711530978472339"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionerBenchmarks.PartitionAndRecordNullKeysWithAdaptiveBacklog(PartitionCount: 12)",
+            "value": 17.301882171630858,
+            "unit": "ns",
+            "range": "± 0.038861619072010765"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedConsumerWideLimitsBenchmarks.EnqueueAndRead(Limits: None)",
+            "value": 45.76509088277817,
+            "unit": "ns",
+            "range": "± 0.16625069185460287"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedConsumerWideLimitsBenchmarks.EnqueueAndRead(Limits: Buffer)",
+            "value": 57.54172369837761,
+            "unit": "ns",
+            "range": "± 0.10439758315481834"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedConsumerWideLimitsBenchmarks.EnqueueAndRead(Limits: Handlers)",
+            "value": 57.651681303977966,
+            "unit": "ns",
+            "range": "± 0.10715496298777222"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedConsumerWideLimitsBenchmarks.EnqueueAndRead(Limits: Both)",
+            "value": 69.6658308506012,
+            "unit": "ns",
+            "range": "± 0.12785463688374515"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchResumeBenchmarks.Resume(FetchCount: 2, Raw: False)",
+            "value": 2951.8950691223145,
+            "unit": "ns",
+            "range": "± 15.06567478910532"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchResumeBenchmarks.Resume(FetchCount: 2, Raw: True)",
+            "value": 1536.705560684204,
+            "unit": "ns",
+            "range": "± 4.703573750643779"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchResumeBenchmarks.Resume(FetchCount: 16, Raw: False)",
+            "value": 22489.111892700195,
+            "unit": "ns",
+            "range": "± 192.94329069177013"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerBatchResumeBenchmarks.Resume(FetchCount: 16, Raw: True)",
+            "value": 11455.11540222168,
+            "unit": "ns",
+            "range": "± 63.23550066272467"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryClassicGroupDescriptionBenchmarks.Describe(Groups: 1, MixedOutcomes: False)",
+            "value": 455.6771926879883,
+            "unit": "ns",
+            "range": "± 2.4083301185400545"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryClassicGroupDescriptionBenchmarks.Describe(Groups: 1, MixedOutcomes: True)",
+            "value": 257.6626486778259,
+            "unit": "ns",
+            "range": "± 1.2257853993621821"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryClassicGroupDescriptionBenchmarks.Describe(Groups: 16, MixedOutcomes: False)",
+            "value": 4244.702835083008,
+            "unit": "ns",
+            "range": "± 17.00225013490819"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryClassicGroupDescriptionBenchmarks.Describe(Groups: 16, MixedOutcomes: True)",
+            "value": 3227.4677925109863,
+            "unit": "ns",
+            "range": "± 14.300775788423596"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderResponseScanBenchmarks.ScanUnansweredResponses(PendingCount: 1)",
+            "value": 18.49543634057045,
+            "unit": "ns",
+            "range": "± 0.028193736241069293"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderResponseScanBenchmarks.ProcessAnsweredResponse(PendingCount: 1)",
+            "value": 357.00936222076416,
+            "unit": "ns",
+            "range": "± 2.007672827692117"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderResponseScanBenchmarks.WakeOnResponseCompletion(PendingCount: 1)",
+            "value": 31.8159182369709,
+            "unit": "ns",
+            "range": "± 0.017124923573715086"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderResponseScanBenchmarks.ScanUnansweredResponses(PendingCount: 8)",
+            "value": 73.69284081459045,
+            "unit": "ns",
+            "range": "± 0.2508615012419635"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderResponseScanBenchmarks.ProcessAnsweredResponse(PendingCount: 8)",
+            "value": 1859.7899589538574,
+            "unit": "ns",
+            "range": "± 2.5742528678837333"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderResponseScanBenchmarks.WakeOnResponseCompletion(PendingCount: 8)",
+            "value": 32.123534977436066,
+            "unit": "ns",
+            "range": "± 0.31336737386671765"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RetryHelperDeadlineBenchmarks.VoidSuccessCall",
+            "value": 74.49185645580292,
+            "unit": "ns",
+            "range": "± 0.11389406568025323"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RetryHelperDeadlineBenchmarks.ResultSuccessCall",
+            "value": 62.20211184024811,
+            "unit": "ns",
+            "range": "± 0.20490270504996547"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RetryHelperDeadlineBenchmarks.OneTransportRetry",
+            "value": 2590.5449028015137,
+            "unit": "ns",
+            "range": "± 5.759760348110789"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchPendingStateBenchmarks.CheckPending(BatchCount: 1, Pending: False)",
+            "value": 1.5699260327965021,
+            "unit": "ns",
+            "range": "± 0.0052335800500075145"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchPendingStateBenchmarks.CheckPending(BatchCount: 1, Pending: True)",
+            "value": 1.3044988475739956,
+            "unit": "ns",
+            "range": "± 0.0007074175319303633"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchPendingStateBenchmarks.CheckPending(BatchCount: 128, Pending: False)",
+            "value": 1.5612504538148642,
+            "unit": "ns",
+            "range": "± 0.0032917848500566235"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchPendingStateBenchmarks.CheckPending(BatchCount: 128, Pending: True)",
+            "value": 1.309095125645399,
+            "unit": "ns",
+            "range": "± 0.002944546807412105"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchPendingStateBenchmarks.CheckPending(BatchCount: 1024, Pending: False)",
+            "value": 1.5671956418082118,
+            "unit": "ns",
+            "range": "± 0.004783973654765052"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchPendingStateBenchmarks.CheckPending(BatchCount: 1024, Pending: True)",
+            "value": 1.049467172473669,
+            "unit": "ns",
+            "range": "± 0.001743156633755425"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoCollectionOverflowBenchmarks.WriteUndersizedArray",
+            "value": 1044.289960861206,
+            "unit": "ns",
+            "range": "± 27.342272136583148"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoCollectionOverflowBenchmarks.WriteUndersizedMap",
+            "value": 424.67665672302246,
+            "unit": "ns",
+            "range": "± 2.090565847007418"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoCollectionOverflowBenchmarks.WriteSizedArray",
+            "value": 240693.8505859375,
+            "unit": "ns",
+            "range": "± 3126.1602860078942"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoCollectionOverflowBenchmarks.WriteSizedMap",
+            "value": 967900.69140625,
+            "unit": "ns",
+            "range": "± 11081.518827861286"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneBufferedFastPathBenchmarks.PollOne_Grouped_AutoCommit(MessageSize: 100)",
+            "value": 111.47632466666667,
+            "unit": "ns",
+            "range": "± 0.2494326137785182"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneBufferedFastPathBenchmarks.PollOne_NoGroup_ManualCommit(MessageSize: 100)",
+            "value": 73.47044233333334,
+            "unit": "ns",
+            "range": "± 0.7760501383690748"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneBufferedFastPathBenchmarks.PollOne_FilterPassAll(MessageSize: 100)",
+            "value": 117.82941566666666,
+            "unit": "ns",
+            "range": "± 1.7523858311678573"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneBufferedFastPathBenchmarks.PollOne_Grouped_AutoCommit(MessageSize: 1000)",
+            "value": 114.29759966666666,
+            "unit": "ns",
+            "range": "± 0.9112196819493606"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneBufferedFastPathBenchmarks.PollOne_NoGroup_ManualCommit(MessageSize: 1000)",
+            "value": 73.94936333333334,
+            "unit": "ns",
+            "range": "± 0.08821046152018709"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumeOneBufferedFastPathBenchmarks.PollOne_FilterPassAll(MessageSize: 1000)",
+            "value": 126.64856966666667,
+            "unit": "ns",
+            "range": "± 0.17602956653540122"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndAcknowledgeBatch(RecordCount: 64, Mode: Implicit)",
+            "value": 2839.7630920410156,
+            "unit": "ns",
+            "range": "± 7.204557063753145"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndCommitBatch(RecordCount: 64, Mode: Implicit)",
+            "value": 3669.1412048339844,
+            "unit": "ns",
+            "range": "± 5.518638642874361"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackRedeliveryAndCommitBatch(RecordCount: 64, Mode: Implicit)",
+            "value": 7319.176383972168,
+            "unit": "ns",
+            "range": "± 17.100385005022755"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndAbandonBatch(RecordCount: 64, Mode: Implicit)",
+            "value": 2686.3990020751953,
+            "unit": "ns",
+            "range": "± 2.00522578801442"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndAcknowledgeBatch(RecordCount: 64, Mode: Explicit)",
+            "value": 2956.840476989746,
+            "unit": "ns",
+            "range": "± 19.4101626604305"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndCommitBatch(RecordCount: 64, Mode: Explicit)",
+            "value": 3785.774917602539,
+            "unit": "ns",
+            "range": "± 38.88299551688453"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackRedeliveryAndCommitBatch(RecordCount: 64, Mode: Explicit)",
+            "value": 7557.52587890625,
+            "unit": "ns",
+            "range": "± 15.511720205296161"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndAbandonBatch(RecordCount: 64, Mode: Explicit)",
+            "value": 2644.097080230713,
+            "unit": "ns",
+            "range": "± 4.722107735566326"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndAcknowledgeBatch(RecordCount: 1024, Mode: Implicit)",
+            "value": 40117.877380371094,
+            "unit": "ns",
+            "range": "± 142.99689350924797"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndCommitBatch(RecordCount: 1024, Mode: Implicit)",
+            "value": 49056.06115722656,
+            "unit": "ns",
+            "range": "± 151.4066869397769"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackRedeliveryAndCommitBatch(RecordCount: 1024, Mode: Implicit)",
+            "value": 100826.79595947266,
+            "unit": "ns",
+            "range": "± 247.33986198943896"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndAbandonBatch(RecordCount: 1024, Mode: Implicit)",
+            "value": 38189.81854248047,
+            "unit": "ns",
+            "range": "± 126.10220693375392"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndAcknowledgeBatch(RecordCount: 1024, Mode: Explicit)",
+            "value": 41752.72265625,
+            "unit": "ns",
+            "range": "± 194.6185143234029"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndCommitBatch(RecordCount: 1024, Mode: Explicit)",
+            "value": 51531.829345703125,
+            "unit": "ns",
+            "range": "± 386.8679933420409"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackRedeliveryAndCommitBatch(RecordCount: 1024, Mode: Explicit)",
+            "value": 105807.6064453125,
+            "unit": "ns",
+            "range": "± 180.72591900526092"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchAcknowledgementBenchmarks.ParseTrackAndAbandonBatch(RecordCount: 1024, Mode: Explicit)",
+            "value": 37739.86993408203,
+            "unit": "ns",
+            "range": "± 362.1243056691844"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionQueueAccountingBenchmarks.ConcurrentDictionaryAddOrUpdate",
+            "value": 471.14519165039064,
+            "unit": "ns",
+            "range": "± 15.6474037609995"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionQueueAccountingBenchmarks.AtomicPartitionCounter",
+            "value": 54.06743954467773,
+            "unit": "ns",
+            "range": "± 0.8856733757990437"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AsyncAutoResetSignalTimeoutBenchmarks.TimeoutWait",
+            "value": 1083533.795,
+            "unit": "ns",
+            "range": "± 8647.011035506968"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSizingBenchmarks.GetSingleBatchRequestBodySize(Topic: \"a\")",
+            "value": 11.53411491215229,
+            "unit": "ns",
+            "range": "± 0.017489811351095067"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProduceRequestSizingBenchmarks.GetSingleBatchRequestBodySize(Topic: \"topic-name-longer-than-a-topic-id\")",
+            "value": 13.394446775317192,
+            "unit": "ns",
+            "range": "± 0.012613361439391386"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsGroupHeartbeatProtocolBenchmarks.WriteStreamsGroupHeartbeatV0",
+            "value": 161.22007060050964,
+            "unit": "ns",
+            "range": "± 0.3447297310197076"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsGroupHeartbeatProtocolBenchmarks.GetCachedSteadyStateHeartbeat",
+            "value": 3.606541857123375,
+            "unit": "ns",
+            "range": "± 0.006743040331740438"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsGroupHeartbeatProtocolBenchmarks.ReadSteadyStateHeartbeatResponseV0",
+            "value": 49.04528260231018,
+            "unit": "ns",
+            "range": "± 0.35050450823705465"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsGroupHeartbeatProtocolBenchmarks.ReadSteadyStateHeartbeatResponseV1",
+            "value": 50.304569482803345,
+            "unit": "ns",
+            "range": "± 0.21369017493258233"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementReleaseBenchmarks.ReleaseAndFlush(PartitionCount: 1, RecordCount: 16, ExplicitOverrides: False)",
+            "value": 57.93059957027435,
+            "unit": "ns",
+            "range": "± 1.0605133313538444"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementReleaseBenchmarks.ReleaseAndFlush(PartitionCount: 1, RecordCount: 16, ExplicitOverrides: True)",
+            "value": 127.89521300792694,
+            "unit": "ns",
+            "range": "± 1.7379005876815816"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementReleaseBenchmarks.ReleaseAndFlush(PartitionCount: 1, RecordCount: 128, ExplicitOverrides: False)",
+            "value": 53.834067583084106,
+            "unit": "ns",
+            "range": "± 0.5586671176114343"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementReleaseBenchmarks.ReleaseAndFlush(PartitionCount: 1, RecordCount: 128, ExplicitOverrides: True)",
+            "value": 122.60267376899719,
+            "unit": "ns",
+            "range": "± 2.6386362377325776"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementReleaseBenchmarks.ReleaseAndFlush(PartitionCount: 64, RecordCount: 16, ExplicitOverrides: False)",
+            "value": 2512.2493076324463,
+            "unit": "ns",
+            "range": "± 34.2562892797618"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementReleaseBenchmarks.ReleaseAndFlush(PartitionCount: 64, RecordCount: 16, ExplicitOverrides: True)",
+            "value": 6320.987945556641,
+            "unit": "ns",
+            "range": "± 147.51483016483985"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementReleaseBenchmarks.ReleaseAndFlush(PartitionCount: 64, RecordCount: 128, ExplicitOverrides: False)",
+            "value": 2596.9538612365723,
+            "unit": "ns",
+            "range": "± 76.00263954780013"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementReleaseBenchmarks.ReleaseAndFlush(PartitionCount: 64, RecordCount: 128, ExplicitOverrides: True)",
+            "value": 6432.96569442749,
+            "unit": "ns",
+            "range": "± 179.43404157480353"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SparseReadyBatchCompletionBenchmarks.CompleteSparseBatches",
+            "value": 181.046875,
+            "unit": "ns",
+            "range": "± 287.12571290438393"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerActivityHotPathBenchmarks.StartAndStop(WithProducerContext: False, Partition: 3, Sampling: PropagationData)",
+            "value": 172.90939795970917,
+            "unit": "ns",
+            "range": "± 3.95046623873738"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerActivityHotPathBenchmarks.StartAndStop(WithProducerContext: False, Partition: 3, Sampling: AllData)",
+            "value": 381.80941009521484,
+            "unit": "ns",
+            "range": "± 4.190980627238643"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerActivityHotPathBenchmarks.StartAndStop(WithProducerContext: False, Partition: 2048, Sampling: PropagationData)",
+            "value": 175.61144185066223,
+            "unit": "ns",
+            "range": "± 0.6091271774548815"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerActivityHotPathBenchmarks.StartAndStop(WithProducerContext: False, Partition: 2048, Sampling: AllData)",
+            "value": 371.52758407592773,
+            "unit": "ns",
+            "range": "± 4.080204264062609"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerActivityHotPathBenchmarks.StartAndStop(WithProducerContext: True, Partition: 3, Sampling: PropagationData)",
+            "value": 263.79175662994385,
+            "unit": "ns",
+            "range": "± 2.477449743501832"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerActivityHotPathBenchmarks.StartAndStop(WithProducerContext: True, Partition: 3, Sampling: AllData)",
+            "value": 477.4443564414978,
+            "unit": "ns",
+            "range": "± 5.840378851947147"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerActivityHotPathBenchmarks.StartAndStop(WithProducerContext: True, Partition: 2048, Sampling: PropagationData)",
+            "value": 271.9710533618927,
+            "unit": "ns",
+            "range": "± 2.622767454028969"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerActivityHotPathBenchmarks.StartAndStop(WithProducerContext: True, Partition: 2048, Sampling: AllData)",
+            "value": 475.4127960205078,
+            "unit": "ns",
+            "range": "± 3.713842208091839"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartialPollBenchmarks.PollOneRecord(Prepared: False, RenewalBuffering: False)",
+            "value": 179.0054247379303,
+            "unit": "ns",
+            "range": "± 0.44217243100075204"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartialPollBenchmarks.PollOneRecord(Prepared: False, RenewalBuffering: True)",
+            "value": 448.53306341171265,
+            "unit": "ns",
+            "range": "± 1.221573133020651"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartialPollBenchmarks.PollOneRecord(Prepared: True, RenewalBuffering: False)",
+            "value": 172.28934741020203,
+            "unit": "ns",
+            "range": "± 0.6730030592832181"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPartialPollBenchmarks.PollOneRecord(Prepared: True, RenewalBuffering: True)",
+            "value": 446.60488843917847,
+            "unit": "ns",
+            "range": "± 0.6291819384994429"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerCoordinatorStablePollBenchmarks.EnsureActiveGroup",
+            "value": 9.706169173121452,
+            "unit": "ns",
+            "range": "± 0.010671282331786823"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ConsumerCoordinatorStablePollBenchmarks.EnsureActiveGroupTopicsOnly",
+            "value": 10.636377781629562,
+            "unit": "ns",
+            "range": "± 0.19255039903176147"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoMixedPayloadSerializationBenchmarks.SerializeAlternatingPayloadsDirect",
+            "value": 169169.53588867188,
+            "unit": "ns",
+            "range": "± 48324.641042716"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoMixedPayloadSerializationBenchmarks.SerializeSmallPayloadDirect",
+            "value": 47.00596058368683,
+            "unit": "ns",
+            "range": "± 0.27324974419052517"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoMixedPayloadSerializationBenchmarks.SerializeAlternatingPayloadsWithRules",
+            "value": 61016.87710571289,
+            "unit": "ns",
+            "range": "± 346.03793408669145"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoMixedPayloadSerializationBenchmarks.SerializeSmallPayloadWithRules",
+            "value": 71.25483232736588,
+            "unit": "ns",
+            "range": "± 0.13019927659649258"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoMixedPayloadSerializationBenchmarks.SerializeLargePayloadWithRules",
+            "value": 120409.31896972656,
+            "unit": "ns",
+            "range": "± 1278.4365372464633"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Auto(Size: 128)",
+            "value": 9.308542996644974,
+            "unit": "ns",
+            "range": "± 0.043801223587781164"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Scalar(Size: 128)",
+            "value": 8.933655858039856,
+            "unit": "ns",
+            "range": "± 0.027374113113920486"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Optimized(Size: 128)",
+            "value": 9.3572396337986,
+            "unit": "ns",
+            "range": "± 0.04709456050988966"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Software(Size: 128)",
+            "value": 73.48048782348633,
+            "unit": "ns",
+            "range": "± 0.0411868419492399"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Auto(Size: 512)",
+            "value": 43.63661992549896,
+            "unit": "ns",
+            "range": "± 0.09278908555264041"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Scalar(Size: 512)",
+            "value": 43.69877117872238,
+            "unit": "ns",
+            "range": "± 0.10901442658392085"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Optimized(Size: 512)",
+            "value": 47.02496176958084,
+            "unit": "ns",
+            "range": "± 1.6248345412162415"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Software(Size: 512)",
+            "value": 342.0388116836548,
+            "unit": "ns",
+            "range": "± 0.8840438420567354"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Auto(Size: 1024)",
+            "value": 112.29659056663513,
+            "unit": "ns",
+            "range": "± 0.49940504398087804"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Scalar(Size: 1024)",
+            "value": 111.59296214580536,
+            "unit": "ns",
+            "range": "± 0.15610398876697343"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Optimized(Size: 1024)",
+            "value": 112.04646503925323,
+            "unit": "ns",
+            "range": "± 0.25081383731682905"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Software(Size: 1024)",
+            "value": 701.5284910202026,
+            "unit": "ns",
+            "range": "± 0.301422239293314"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Auto(Size: 1536)",
+            "value": 81.93735682964325,
+            "unit": "ns",
+            "range": "± 0.35896402330835797"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Scalar(Size: 1536)",
+            "value": 197.02539706230164,
+            "unit": "ns",
+            "range": "± 0.28020570104860937"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Optimized(Size: 1536)",
+            "value": 82.06770646572113,
+            "unit": "ns",
+            "range": "± 0.22324464029665625"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Software(Size: 1536)",
+            "value": 1060.0911121368408,
+            "unit": "ns",
+            "range": "± 4.2224113477343215"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Auto(Size: 4096)",
+            "value": 319.30029582977295,
+            "unit": "ns",
+            "range": "± 1.1182558612071036"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Scalar(Size: 4096)",
+            "value": 628.0875434875488,
+            "unit": "ns",
+            "range": "± 0.7850295279836812"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Optimized(Size: 4096)",
+            "value": 319.4805784225464,
+            "unit": "ns",
+            "range": "± 0.25435176404987886"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Software(Size: 4096)",
+            "value": 2833.2894134521484,
+            "unit": "ns",
+            "range": "± 4.0900807974603595"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Auto(Size: 16384)",
+            "value": 1000.4248008728027,
+            "unit": "ns",
+            "range": "± 2.2189239123132602"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Scalar(Size: 16384)",
+            "value": 2659.449405670166,
+            "unit": "ns",
+            "range": "± 8.495474870083825"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Optimized(Size: 16384)",
+            "value": 1011.4470558166504,
+            "unit": "ns",
+            "range": "± 10.324883382740778"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Software(Size: 16384)",
+            "value": 11443.88298034668,
+            "unit": "ns",
+            "range": "± 60.553062929841765"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Auto(Size: 65536)",
+            "value": 3752.310260772705,
+            "unit": "ns",
+            "range": "± 20.816431402109707"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Scalar(Size: 65536)",
+            "value": 10840.520645141602,
+            "unit": "ns",
+            "range": "± 24.001486649736314"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Optimized(Size: 65536)",
+            "value": 3752.315586090088,
+            "unit": "ns",
+            "range": "± 12.485285701014352"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Software(Size: 65536)",
+            "value": 45687.8818359375,
+            "unit": "ns",
+            "range": "± 78.63026035960492"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Auto(Size: 262144)",
+            "value": 14595.739028930664,
+            "unit": "ns",
+            "range": "± 58.74646003571994"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Scalar(Size: 262144)",
+            "value": 43496.032653808594,
+            "unit": "ns",
+            "range": "± 146.0992571009907"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Optimized(Size: 262144)",
+            "value": 14626.700698852539,
+            "unit": "ns",
+            "range": "± 43.60034273898085"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Software(Size: 262144)",
+            "value": 182912.642578125,
+            "unit": "ns",
+            "range": "± 259.3337747375934"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Auto(Size: 524288)",
+            "value": 29070.458740234375,
+            "unit": "ns",
+            "range": "± 197.81125012377225"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Scalar(Size: 524288)",
+            "value": 86320.49597167969,
+            "unit": "ns",
+            "range": "± 1418.0675710298467"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Optimized(Size: 524288)",
+            "value": 29209.988250732422,
+            "unit": "ns",
+            "range": "± 70.26695600800888"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Software(Size: 524288)",
+            "value": 367103.94384765625,
+            "unit": "ns",
+            "range": "± 2071.155270246027"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Auto(Size: 1048576)",
+            "value": 57796.111083984375,
+            "unit": "ns",
+            "range": "± 74.29251082057235"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Scalar(Size: 1048576)",
+            "value": 172629.140625,
+            "unit": "ns",
+            "range": "± 528.3950080109043"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.X86Optimized(Size: 1048576)",
+            "value": 57902.734375,
+            "unit": "ns",
+            "range": "± 68.75444798023767"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.Crc32CBenchmarks.Software(Size: 1048576)",
+            "value": 726137.67578125,
+            "unit": "ns",
+            "range": "± 691.0122628099164"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSubscriptionHeartbeatBenchmarks.UnchangedHeartbeat(AsynchronousResponse: False)",
+            "value": 66.0564232468605,
+            "unit": "ns",
+            "range": "± 0.2891808197484213"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSubscriptionHeartbeatBenchmarks.UnchangedHeartbeat(AsynchronousResponse: True)",
+            "value": 187.38534998893738,
+            "unit": "ns",
+            "range": "± 0.7419824187966668"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.DeserializeDirect",
+            "value": 1.30554785951972,
+            "unit": "ns",
+            "range": "± 0.002875475366083503"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.DeserializeByTopic",
+            "value": 6.188586816191673,
+            "unit": "ns",
+            "range": "± 0.05668013853053378"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.DeserializePreparedByTopic",
+            "value": 20.765888929367065,
+            "unit": "ns",
+            "range": "± 0.20672776874049717"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.DeserializeBySchemaId",
+            "value": 6.295828729867935,
+            "unit": "ns",
+            "range": "± 0.05739474625581805"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.DeserializePreparedBySchemaId",
+            "value": 18.02714651823044,
+            "unit": "ns",
+            "range": "± 0.18109854847260262"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.DeserializeByHeader",
+            "value": 15.306834131479263,
+            "unit": "ns",
+            "range": "± 0.015889829786900102"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.DeserializeByTopicThenHeader",
+            "value": 55.04989677667618,
+            "unit": "ns",
+            "range": "± 0.5953546348921898"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.DeserializeBySchemaIdThenHeader",
+            "value": 63.10148298740387,
+            "unit": "ns",
+            "range": "± 0.8713568497306577"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.DeserializeByPublicHeaderDecorator",
+            "value": 101.35858356952667,
+            "unit": "ns",
+            "range": "± 0.4165169563842752"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.DeserializeCallerOwnedByTopicThenHeader",
+            "value": 70.57546651363373,
+            "unit": "ns",
+            "range": "± 0.2870456798609549"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.DeserializeCallerOwnedBySchemaIdThenHeader",
+            "value": 74.11121654510498,
+            "unit": "ns",
+            "range": "± 0.5322375358400574"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.SerializeDirect",
+            "value": 6.138831079006195,
+            "unit": "ns",
+            "range": "± 0.005282082741725807"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.SerializeByTopic",
+            "value": 30.6683412194252,
+            "unit": "ns",
+            "range": "± 0.33187061421375974"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.SerializeByRuntimeType",
+            "value": 29.825824588537216,
+            "unit": "ns",
+            "range": "± 0.010771021775839449"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.PrepareAndSerializeByTopic",
+            "value": 45.07637673616409,
+            "unit": "ns",
+            "range": "± 0.17332614281176506"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RoutingSerdeBenchmarks.PrepareAndSerializePreparedByTopic",
+            "value": 71.92522954940796,
+            "unit": "ns",
+            "range": "± 0.5341728975253971"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SequenceClaimRegistrationBenchmarks.RegisterWithNextSequenceAndComplete_CurrentProducerState(PartitionCount: 1)",
+            "value": 100.97680709838868,
+            "unit": "ns",
+            "range": "± 0.041911459068329666"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SequenceClaimRegistrationBenchmarks.RegisterWithNextSequenceAndComplete_CurrentProducerState(PartitionCount: 10)",
+            "value": 100.88386093139648,
+            "unit": "ns",
+            "range": "± 0.11363389422267586"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ValueTaskSourcePoolBenchmarks.RentReturnSameThread",
+            "value": 23.702962070703506,
+            "unit": "ns",
+            "range": "± 0.04412317234787676"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ValueTaskSourcePoolBenchmarks.RentRegisterCancellationReturnSameThread",
+            "value": 43.74595922231674,
+            "unit": "ns",
+            "range": "± 0.23004211800903546"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ValueTaskSourcePoolBenchmarks.RentReturnCrossThread",
+            "value": 68.17670685052872,
+            "unit": "ns",
+            "range": "± 0.2713203244600072"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryHeaderPreparationBenchmarks.PrepareAvroGuidHeaderCached",
+            "value": 126.27570629119873,
+            "unit": "ns",
+            "range": "± 0.06848389338971811"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryHeaderPreparationBenchmarks.PrepareProtobufGuidHeaderCached",
+            "value": 131.26041293144226,
+            "unit": "ns",
+            "range": "± 1.7437637711482603"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryHeaderPreparationBenchmarks.DeserializeAvroDualPrefixRouted",
+            "value": 155.17475414276123,
+            "unit": "ns",
+            "range": "± 0.18069258873060906"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryHeaderPreparationBenchmarks.DeserializeAvroDualPrefixDoubleRead",
+            "value": 149.56446599960327,
+            "unit": "ns",
+            "range": "± 0.11614254836742095"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryHeaderPreparationBenchmarks.DeserializeAvroGuidHeaderWithInlineValidation",
+            "value": 390.89187002182007,
+            "unit": "ns",
+            "range": "± 3.838885428352011"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryHeaderPreparationBenchmarks.ResolveAvroGuidInlineValidationDecision",
+            "value": 9.1253020465374,
+            "unit": "ns",
+            "range": "± 0.006011119717394853"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryHeaderPreparationBenchmarks.DeserializeAvroPocoGuidHeaderWithInlineValidation",
+            "value": 99.97836232185364,
+            "unit": "ns",
+            "range": "± 0.06375583023470177"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryHeaderPreparationBenchmarks.DeserializeProtobufDualPrefixRouted",
+            "value": 81.45754337310791,
+            "unit": "ns",
+            "range": "± 0.0480883757612877"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryHeaderPreparationBenchmarks.DeserializeProtobufDualPrefixDoubleRead",
+            "value": 79.13945758342743,
+            "unit": "ns",
+            "range": "± 0.08340938970372469"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalReplayBenchmarks.Replay(RecordsPerBatch: 1, BatchCount: 1)",
+            "value": 35.95309740304947,
+            "unit": "ns",
+            "range": "± 0.15814385832575698"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalReplayBenchmarks.Replay(RecordsPerBatch: 1, BatchCount: 16)",
+            "value": 349.9258737564087,
+            "unit": "ns",
+            "range": "± 2.820984815011022"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalReplayBenchmarks.Replay(RecordsPerBatch: 1, BatchCount: 64)",
+            "value": 1296.0394916534424,
+            "unit": "ns",
+            "range": "± 6.96860902834751"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalReplayBenchmarks.Replay(RecordsPerBatch: 1, BatchCount: 128)",
+            "value": 2610.885673522949,
+            "unit": "ns",
+            "range": "± 20.855169532944924"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalReplayBenchmarks.Replay(RecordsPerBatch: 64, BatchCount: 1)",
+            "value": 1071.0725765228271,
+            "unit": "ns",
+            "range": "± 3.8287436284215954"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalReplayBenchmarks.Replay(RecordsPerBatch: 64, BatchCount: 16)",
+            "value": 17166.96548461914,
+            "unit": "ns",
+            "range": "± 10.919895423365366"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalReplayBenchmarks.Replay(RecordsPerBatch: 64, BatchCount: 64)",
+            "value": 70105.35913085938,
+            "unit": "ns",
+            "range": "± 58.82113571718021"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerRenewalReplayBenchmarks.Replay(RecordsPerBatch: 64, BatchCount: 128)",
+            "value": 140270.9921875,
+            "unit": "ns",
+            "range": "± 171.5608501250395"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryKeyDispatchBenchmarks.ByteArray(MaxConcurrentHandlers: 1)",
+            "value": 348.33088636398315,
+            "unit": "ns",
+            "range": "± 7.1636727706884304"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryKeyDispatchBenchmarks.RawMemory(MaxConcurrentHandlers: 1)",
+            "value": 355.44698572158813,
+            "unit": "ns",
+            "range": "± 6.045924936559992"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryKeyDispatchBenchmarks.StringControl(MaxConcurrentHandlers: 1)",
+            "value": 350.9817762374878,
+            "unit": "ns",
+            "range": "± 6.151394197765058"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryKeyDispatchBenchmarks.ByteArray(MaxConcurrentHandlers: 2)",
+            "value": 364.6357533931732,
+            "unit": "ns",
+            "range": "± 5.471974228171209"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryKeyDispatchBenchmarks.RawMemory(MaxConcurrentHandlers: 2)",
+            "value": 376.6663761138916,
+            "unit": "ns",
+            "range": "± 6.236681481409847"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryKeyDispatchBenchmarks.StringControl(MaxConcurrentHandlers: 2)",
+            "value": 370.1213974952698,
+            "unit": "ns",
+            "range": "± 6.066531926860319"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementTrackerBenchmarks.RangeTracker_TrackAndFlush(RecordCount: 100)",
+            "value": 145.43269300460815,
+            "unit": "ns",
+            "range": "± 0.8351747720791527"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementTrackerBenchmarks.RangeTracker_ExplicitAcknowledgeAndFlush(RecordCount: 100)",
+            "value": 1665.3371810913086,
+            "unit": "ns",
+            "range": "± 40.160667492072626"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementTrackerBenchmarks.DictionaryPerOffset_TrackAndFlush(RecordCount: 100)",
+            "value": 1242.2339344024658,
+            "unit": "ns",
+            "range": "± 8.254017372768152"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementTrackerBenchmarks.RangeTracker_TrackAndFlush(RecordCount: 1000)",
+            "value": 142.6964888572693,
+            "unit": "ns",
+            "range": "± 0.8278418544273896"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementTrackerBenchmarks.RangeTracker_ExplicitAcknowledgeAndFlush(RecordCount: 1000)",
+            "value": 15784.364990234375,
+            "unit": "ns",
+            "range": "± 11.829395609489067"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementTrackerBenchmarks.DictionaryPerOffset_TrackAndFlush(RecordCount: 1000)",
+            "value": 11819.709243774414,
+            "unit": "ns",
+            "range": "± 195.45202382476177"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementTrackerBenchmarks.RangeTracker_TrackAndFlush(RecordCount: 10000)",
+            "value": 142.246239900589,
+            "unit": "ns",
+            "range": "± 1.982722306579489"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementTrackerBenchmarks.RangeTracker_ExplicitAcknowledgeAndFlush(RecordCount: 10000)",
+            "value": 158438.35205078125,
+            "unit": "ns",
+            "range": "± 1630.6980283140117"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AcknowledgementTrackerBenchmarks.DictionaryPerOffset_TrackAndFlush(RecordCount: 10000)",
+            "value": 222674.81982421875,
+            "unit": "ns",
+            "range": "± 814.8117062245688"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaConnectionCapabilitiesBenchmarks.ConnectionSnapshotCreation",
+            "value": 167.81015157699585,
+            "unit": "ns",
+            "range": "± 2.1725961962032163"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaConnectionCapabilitiesBenchmarks.VolatileProducerCache",
+            "value": 1.0080422796308994,
+            "unit": "ns",
+            "range": "± 0.006233115646194639"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaConnectionCapabilitiesBenchmarks.ConnectionSnapshotLookup",
+            "value": 1.2524899411946535,
+            "unit": "ns",
+            "range": "± 0.011608044055973881"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaConnectionCapabilitiesBenchmarks.ConcurrentDictionaryLookup",
+            "value": 2.172597438097,
+            "unit": "ns",
+            "range": "± 0.00610858003827913"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientInstanceIdentityBenchmarks.ReadUnavailable",
+            "value": 1.7334412541240454,
+            "unit": "ns",
+            "range": "± 0.0011485483838473646"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientInstanceIdentityBenchmarks.ReadAvailable",
+            "value": 2.3063940182328224,
+            "unit": "ns",
+            "range": "± 0.010466848830704686"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerContextBenchmarks.ParseSynchronousBatch(RecordCount: 64, HeaderCount: 0)",
+            "value": 3862.979190826416,
+            "unit": "ns",
+            "range": "± 52.098281667914385"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerContextBenchmarks.ParseWarmPreparedBatch(RecordCount: 64, HeaderCount: 0)",
+            "value": 3584.826623916626,
+            "unit": "ns",
+            "range": "± 46.71552951211858"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerContextBenchmarks.ParseSynchronousBatch(RecordCount: 64, HeaderCount: 2)",
+            "value": 9992.689514160156,
+            "unit": "ns",
+            "range": "± 226.46480248266462"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerContextBenchmarks.ParseWarmPreparedBatch(RecordCount: 64, HeaderCount: 2)",
+            "value": 9628.699401855469,
+            "unit": "ns",
+            "range": "± 212.95474002929257"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerContextBenchmarks.ParseSynchronousBatch(RecordCount: 1024, HeaderCount: 0)",
+            "value": 55561.36407470703,
+            "unit": "ns",
+            "range": "± 795.1463643537376"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerContextBenchmarks.ParseWarmPreparedBatch(RecordCount: 1024, HeaderCount: 0)",
+            "value": 47053.641357421875,
+            "unit": "ns",
+            "range": "± 373.1282231685974"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerContextBenchmarks.ParseSynchronousBatch(RecordCount: 1024, HeaderCount: 2)",
+            "value": 246432.93920898438,
+            "unit": "ns",
+            "range": "± 5641.948553272497"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerContextBenchmarks.ParseWarmPreparedBatch(RecordCount: 1024, HeaderCount: 2)",
+            "value": 234353.556640625,
+            "unit": "ns",
+            "range": "± 2276.1608695796563"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveWithoutOutbox(TrackedBusinessRows: 0)",
+            "value": 284.0685749053955,
+            "unit": "ns",
+            "range": "± 1.0245636457932805"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAndRollbackOutbox(TrackedBusinessRows: 0)",
+            "value": 66639.31799316406,
+            "unit": "ns",
+            "range": "± 280.6402127839763"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAndCommitOutboxWithCleanup(TrackedBusinessRows: 0)",
+            "value": 72662.4599609375,
+            "unit": "ns",
+            "range": "± 303.12503984878464"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAutocommitOutboxWithCleanup(TrackedBusinessRows: 0)",
+            "value": 48267.51513671875,
+            "unit": "ns",
+            "range": "± 190.94659959644935"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveWithoutOutboxAsync(TrackedBusinessRows: 0)",
+            "value": 363.203982591629,
+            "unit": "ns",
+            "range": "± 1.2151820949080867"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAndRollbackOutboxAsync(TrackedBusinessRows: 0)",
+            "value": 67879.98889160156,
+            "unit": "ns",
+            "range": "± 358.33485980863"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAndCommitOutboxWithCleanupAsync(TrackedBusinessRows: 0)",
+            "value": 73135.86291503906,
+            "unit": "ns",
+            "range": "± 558.5154403869727"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAutocommitOutboxWithCleanupAsync(TrackedBusinessRows: 0)",
+            "value": 50181.595703125,
+            "unit": "ns",
+            "range": "± 311.0712957513629"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveWithoutOutbox(TrackedBusinessRows: 1024)",
+            "value": 151262.2802734375,
+            "unit": "ns",
+            "range": "± 925.5889033648338"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAndRollbackOutbox(TrackedBusinessRows: 1024)",
+            "value": 228249.98779296875,
+            "unit": "ns",
+            "range": "± 560.8121154300901"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAndCommitOutboxWithCleanup(TrackedBusinessRows: 1024)",
+            "value": 230830.75073242188,
+            "unit": "ns",
+            "range": "± 2202.676971689324"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAutocommitOutboxWithCleanup(TrackedBusinessRows: 1024)",
+            "value": 201892.48803710938,
+            "unit": "ns",
+            "range": "± 981.1737675944856"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveWithoutOutboxAsync(TrackedBusinessRows: 1024)",
+            "value": 139613.79931640625,
+            "unit": "ns",
+            "range": "± 599.8879509155055"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAndRollbackOutboxAsync(TrackedBusinessRows: 1024)",
+            "value": 227280.6925048828,
+            "unit": "ns",
+            "range": "± 2880.498006211578"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAndCommitOutboxWithCleanupAsync(TrackedBusinessRows: 1024)",
+            "value": 229518.60522460938,
+            "unit": "ns",
+            "range": "± 1227.3058082226187"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSaveChangesBenchmarks.SaveAutocommitOutboxWithCleanupAsync(TrackedBusinessRows: 1024)",
+            "value": 217677.24487304688,
+            "unit": "ns",
+            "range": "± 2172.8819609107245"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.PrepareGenericCached",
+            "value": 22.000618189573288,
+            "unit": "ns",
+            "range": "± 0.2010069326113013"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.PrepareGenericAlternatingAfterSubjectCacheTurnover",
+            "value": 29.41829887032509,
+            "unit": "ns",
+            "range": "± 0.06951453189103207"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.PrepareGenericThreeWayAfterSubjectCacheTurnover",
+            "value": 32.12655633687973,
+            "unit": "ns",
+            "range": "± 0.6792867327298806"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.PrepareGenericNewestAfterSubjectCacheTurnover",
+            "value": 24.080312073230743,
+            "unit": "ns",
+            "range": "± 0.16130243655467777"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.PrepareGenericFiveWayAfterSubjectCacheTurnover",
+            "value": 46.74394530057907,
+            "unit": "ns",
+            "range": "± 0.2785741942049369"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.PrepareGenericThirteenWayAfterSubjectCacheTurnover",
+            "value": 56.81651985645294,
+            "unit": "ns",
+            "range": "± 0.5339138173995831"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.PrepareGenericFourteenWayAfterSubjectCacheTurnover",
+            "value": 56.10050117969513,
+            "unit": "ns",
+            "range": "± 0.381342661395884"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.RotateSubjectSchemaIdOverflow",
+            "value": 37.11993342638016,
+            "unit": "ns",
+            "range": "± 0.09390265017704523"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.RotateResolutionCache",
+            "value": 455.42855310440063,
+            "unit": "ns",
+            "range": "± 8.04900881333997"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.ResolveEquivalentDataContractSchema",
+            "value": 67.24801683425903,
+            "unit": "ns",
+            "range": "± 1.2344076576097027"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.ResolveDistinctDataContractSchema",
+            "value": 42.90713083744049,
+            "unit": "ns",
+            "range": "± 0.1487555041575884"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.ResolveReferencedSchemaCached",
+            "value": 38.1126030087471,
+            "unit": "ns",
+            "range": "± 0.14812176145958747"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.SerializeGenericPrepared",
+            "value": 19.491656839847565,
+            "unit": "ns",
+            "range": "± 0.09586726292089606"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.PrepareJsonCached",
+            "value": 4.803662747144699,
+            "unit": "ns",
+            "range": "± 0.025599025861885224"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryPreparationBenchmarks.SerializeJsonPrepared",
+            "value": 58.96538096666336,
+            "unit": "ns",
+            "range": "± 0.23926672924152229"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedCompletionLifecycleBenchmarks.CreateAndRetireLane(Records: 1, MarkRecords: False, Batches: 1)",
+            "value": 406.0461621284485,
+            "unit": "ns",
+            "range": "± 3.0405883316927333"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedCompletionLifecycleBenchmarks.CreateAndRetireLane(Records: 1, MarkRecords: False, Batches: 16)",
+            "value": 3641.515707015991,
+            "unit": "ns",
+            "range": "± 35.39705214583385"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedCompletionLifecycleBenchmarks.CreateAndRetireLane(Records: 1, MarkRecords: True, Batches: 1)",
+            "value": 409.5469732284546,
+            "unit": "ns",
+            "range": "± 7.46204714780855"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedCompletionLifecycleBenchmarks.CreateAndRetireLane(Records: 1, MarkRecords: True, Batches: 16)",
+            "value": 2546.9355030059814,
+            "unit": "ns",
+            "range": "± 13.448177688376436"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedCompletionLifecycleBenchmarks.CreateAndRetireLane(Records: 1024, MarkRecords: False, Batches: 1)",
+            "value": 60451.84783935547,
+            "unit": "ns",
+            "range": "± 165.09627572118225"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedCompletionLifecycleBenchmarks.CreateAndRetireLane(Records: 1024, MarkRecords: False, Batches: 16)",
+            "value": 976769.232421875,
+            "unit": "ns",
+            "range": "± 3348.677592975054"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedCompletionLifecycleBenchmarks.CreateAndRetireLane(Records: 1024, MarkRecords: True, Batches: 1)",
+            "value": 79523.9448852539,
+            "unit": "ns",
+            "range": "± 234.03503676478482"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedCompletionLifecycleBenchmarks.CreateAndRetireLane(Records: 1024, MarkRecords: True, Batches: 16)",
+            "value": 1301001.1875,
+            "unit": "ns",
+            "range": "± 2159.5704334174065"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 65536, SegmentCount: 1)",
+            "value": 1168.4413948059082,
+            "unit": "ns",
+            "range": "± 2.0207921578051473"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 65536, SegmentCount: 1)",
+            "value": 2381.8647499084473,
+            "unit": "ns",
+            "range": "± 48.34519774369762"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 65536, SegmentCount: 1)",
+            "value": 1165.7955360412598,
+            "unit": "ns",
+            "range": "± 0.8827917286605665"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 65536, SegmentCount: 1)",
+            "value": 4.943004168570042,
+            "unit": "ns",
+            "range": "± 0.009765065023934486"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 65536, SegmentCount: 4)",
+            "value": 1221.7830657958984,
+            "unit": "ns",
+            "range": "± 0.3008927241630927"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 65536, SegmentCount: 4)",
+            "value": 2486.035858154297,
+            "unit": "ns",
+            "range": "± 28.883338844661676"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 65536, SegmentCount: 4)",
+            "value": 1227.102674484253,
+            "unit": "ns",
+            "range": "± 9.289887131207609"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 65536, SegmentCount: 4)",
+            "value": 8.216737166047096,
+            "unit": "ns",
+            "range": "± 0.07612900771999004"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 65536, SegmentCount: 16)",
+            "value": 1301.2174339294434,
+            "unit": "ns",
+            "range": "± 3.4517001602306534"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 65536, SegmentCount: 16)",
+            "value": 2639.8693656921387,
+            "unit": "ns",
+            "range": "± 54.79799641706188"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 65536, SegmentCount: 16)",
+            "value": 1286.877067565918,
+            "unit": "ns",
+            "range": "± 1.261675553309013"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 65536, SegmentCount: 16)",
+            "value": 24.789172112941742,
+            "unit": "ns",
+            "range": "± 0.3230222505019985"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 65536, SegmentCount: 64)",
+            "value": 1531.5642433166504,
+            "unit": "ns",
+            "range": "± 2.588343834318061"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 65536, SegmentCount: 64)",
+            "value": 2758.9670906066895,
+            "unit": "ns",
+            "range": "± 66.69191263447141"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 65536, SegmentCount: 64)",
+            "value": 1353.079584121704,
+            "unit": "ns",
+            "range": "± 11.542235202648584"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 65536, SegmentCount: 64)",
+            "value": 90.09005963802338,
+            "unit": "ns",
+            "range": "± 1.0644041880663555"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 262144, SegmentCount: 1)",
+            "value": 5031.109672546387,
+            "unit": "ns",
+            "range": "± 35.70106883059966"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 262144, SegmentCount: 1)",
+            "value": 124166.4248046875,
+            "unit": "ns",
+            "range": "± 1708.882587556447"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 262144, SegmentCount: 1)",
+            "value": 4763.683525085449,
+            "unit": "ns",
+            "range": "± 2.546818747510509"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 262144, SegmentCount: 1)",
+            "value": 4.9428016021847725,
+            "unit": "ns",
+            "range": "± 0.0037652064009677626"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 262144, SegmentCount: 4)",
+            "value": 4701.105079650879,
+            "unit": "ns",
+            "range": "± 1.7496556064027735"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 262144, SegmentCount: 4)",
+            "value": 124347.30981445312,
+            "unit": "ns",
+            "range": "± 601.2837344840065"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 262144, SegmentCount: 4)",
+            "value": 4698.190292358398,
+            "unit": "ns",
+            "range": "± 1.0956585007269173"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 262144, SegmentCount: 4)",
+            "value": 8.018265038728714,
+            "unit": "ns",
+            "range": "± 0.06194727012422511"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 262144, SegmentCount: 16)",
+            "value": 5359.113265991211,
+            "unit": "ns",
+            "range": "± 2.583051456075645"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 262144, SegmentCount: 16)",
+            "value": 132025.63598632812,
+            "unit": "ns",
+            "range": "± 1629.8043937546672"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 262144, SegmentCount: 16)",
+            "value": 5039.784034729004,
+            "unit": "ns",
+            "range": "± 3.793765787971237"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 262144, SegmentCount: 16)",
+            "value": 24.319592654705048,
+            "unit": "ns",
+            "range": "± 0.2944255048814356"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 262144, SegmentCount: 64)",
+            "value": 6546.938430786133,
+            "unit": "ns",
+            "range": "± 8.59362350662023"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 262144, SegmentCount: 64)",
+            "value": 128899.68530273438,
+            "unit": "ns",
+            "range": "± 20.231277929881287"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 262144, SegmentCount: 64)",
+            "value": 5745.311378479004,
+            "unit": "ns",
+            "range": "± 32.534470307238365"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 262144, SegmentCount: 64)",
+            "value": 89.89232850074768,
+            "unit": "ns",
+            "range": "± 0.15340781609055829"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 1048576, SegmentCount: 1)",
+            "value": 22088.614715576172,
+            "unit": "ns",
+            "range": "± 16.250972347739605"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 1048576, SegmentCount: 1)",
+            "value": 101462.74340820312,
+            "unit": "ns",
+            "range": "± 3123.2890517165583"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 1048576, SegmentCount: 1)",
+            "value": 22161.744598388672,
+            "unit": "ns",
+            "range": "± 3.5186417034925226"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 1048576, SegmentCount: 1)",
+            "value": 4.930671505630016,
+            "unit": "ns",
+            "range": "± 0.01828588614327213"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 1048576, SegmentCount: 4)",
+            "value": 22331.139587402344,
+            "unit": "ns",
+            "range": "± 73.13856080730405"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 1048576, SegmentCount: 4)",
+            "value": 116275.68090820312,
+            "unit": "ns",
+            "range": "± 7103.81297823296"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 1048576, SegmentCount: 4)",
+            "value": 22263.424530029297,
+            "unit": "ns",
+            "range": "± 124.14931318934839"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 1048576, SegmentCount: 4)",
+            "value": 8.02468878030777,
+            "unit": "ns",
+            "range": "± 0.031912874039383254"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 1048576, SegmentCount: 16)",
+            "value": 22803.245727539062,
+            "unit": "ns",
+            "range": "± 61.663178690993576"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 1048576, SegmentCount: 16)",
+            "value": 114937.90649414062,
+            "unit": "ns",
+            "range": "± 1338.6212231739235"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 1048576, SegmentCount: 16)",
+            "value": 22851.850677490234,
+            "unit": "ns",
+            "range": "± 8.561941443641569"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 1048576, SegmentCount: 16)",
+            "value": 24.385169953107834,
+            "unit": "ns",
+            "range": "± 0.28006001401096353"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 1048576, SegmentCount: 64)",
+            "value": 24249.526824951172,
+            "unit": "ns",
+            "range": "± 4.1042708783793636"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 1048576, SegmentCount: 64)",
+            "value": 123009.31323242188,
+            "unit": "ns",
+            "range": "± 4523.216089371258"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 1048576, SegmentCount: 64)",
+            "value": 24424.813446044922,
+            "unit": "ns",
+            "range": "± 497.7660426545573"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 1048576, SegmentCount: 64)",
+            "value": 90.07269585132599,
+            "unit": "ns",
+            "range": "± 0.19609453321720374"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 4194304, SegmentCount: 1)",
+            "value": 88661.02001953125,
+            "unit": "ns",
+            "range": "± 735.1712818955739"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 4194304, SegmentCount: 1)",
+            "value": 652260.462890625,
+            "unit": "ns",
+            "range": "± 225392.00993867154"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 4194304, SegmentCount: 1)",
+            "value": 88797.654296875,
+            "unit": "ns",
+            "range": "± 239.89072365762812"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 4194304, SegmentCount: 1)",
+            "value": 4.940975531935692,
+            "unit": "ns",
+            "range": "± 0.005091026399052762"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 4194304, SegmentCount: 4)",
+            "value": 88951.8681640625,
+            "unit": "ns",
+            "range": "± 57.89581960331563"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 4194304, SegmentCount: 4)",
+            "value": 1525236.931640625,
+            "unit": "ns",
+            "range": "± 142788.0249243382"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 4194304, SegmentCount: 4)",
+            "value": 88721.2890625,
+            "unit": "ns",
+            "range": "± 144.92261211240367"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 4194304, SegmentCount: 4)",
+            "value": 8.249669671058655,
+            "unit": "ns",
+            "range": "± 0.12902802426487095"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 4194304, SegmentCount: 16)",
+            "value": 89929.18505859375,
+            "unit": "ns",
+            "range": "± 264.1449157106566"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 4194304, SegmentCount: 16)",
+            "value": 1443300.701171875,
+            "unit": "ns",
+            "range": "± 13016.75914539071"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 4194304, SegmentCount: 16)",
+            "value": 89909.44653320312,
+            "unit": "ns",
+            "range": "± 645.3554649704031"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 4194304, SegmentCount: 16)",
+            "value": 24.304406583309174,
+            "unit": "ns",
+            "range": "± 0.046731996059912566"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 4194304, SegmentCount: 64)",
+            "value": 91541.18823242188,
+            "unit": "ns",
+            "range": "± 218.55551785022405"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 4194304, SegmentCount: 64)",
+            "value": 1671956.771484375,
+            "unit": "ns",
+            "range": "± 150109.50904303548"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 4194304, SegmentCount: 64)",
+            "value": 91567.06787109375,
+            "unit": "ns",
+            "range": "± 648.1549456926164"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 4194304, SegmentCount: 64)",
+            "value": 89.91531193256378,
+            "unit": "ns",
+            "range": "± 0.06725007655124256"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 16777216, SegmentCount: 1)",
+            "value": 591923.4033203125,
+            "unit": "ns",
+            "range": "± 4343.86139293477"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 16777216, SegmentCount: 1)",
+            "value": 1423461.6640625,
+            "unit": "ns",
+            "range": "± 23270.421183481434"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 16777216, SegmentCount: 1)",
+            "value": 624963.3994140625,
+            "unit": "ns",
+            "range": "± 17956.99754312141"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 16777216, SegmentCount: 1)",
+            "value": 4.952823787927628,
+            "unit": "ns",
+            "range": "± 0.012277879607625334"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 16777216, SegmentCount: 4)",
+            "value": 616033.07421875,
+            "unit": "ns",
+            "range": "± 48926.14221195691"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 16777216, SegmentCount: 4)",
+            "value": 4450434.28125,
+            "unit": "ns",
+            "range": "± 192893.1883018248"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 16777216, SegmentCount: 4)",
+            "value": 598258.119140625,
+            "unit": "ns",
+            "range": "± 9681.688112709817"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 16777216, SegmentCount: 4)",
+            "value": 8.08349971473217,
+            "unit": "ns",
+            "range": "± 0.041711190983670585"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 16777216, SegmentCount: 16)",
+            "value": 605394.279296875,
+            "unit": "ns",
+            "range": "± 8983.260455030406"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 16777216, SegmentCount: 16)",
+            "value": 4241813.96875,
+            "unit": "ns",
+            "range": "± 44020.9728235828"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 16777216, SegmentCount: 16)",
+            "value": 622441.1416015625,
+            "unit": "ns",
+            "range": "± 5126.22033669271"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 16777216, SegmentCount: 16)",
+            "value": 24.530812203884125,
+            "unit": "ns",
+            "range": "± 0.20048404621137078"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 16777216, SegmentCount: 64)",
+            "value": 633601.849609375,
+            "unit": "ns",
+            "range": "± 22479.06059092184"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 16777216, SegmentCount: 64)",
+            "value": 4774333.8984375,
+            "unit": "ns",
+            "range": "± 37847.05642753508"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 16777216, SegmentCount: 64)",
+            "value": 642944.271484375,
+            "unit": "ns",
+            "range": "± 16172.425498447394"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 16777216, SegmentCount: 64)",
+            "value": 90.24029242992401,
+            "unit": "ns",
+            "range": "± 3.0620803982261564"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 52428800, SegmentCount: 1)",
+            "value": 3134684.0390625,
+            "unit": "ns",
+            "range": "± 62434.47090633522"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 52428800, SegmentCount: 1)",
+            "value": 5339808.984375,
+            "unit": "ns",
+            "range": "± 93760.06604352627"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 52428800, SegmentCount: 1)",
+            "value": 3299153.44140625,
+            "unit": "ns",
+            "range": "± 152093.58482374428"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 52428800, SegmentCount: 1)",
+            "value": 4.955779612064362,
+            "unit": "ns",
+            "range": "± 0.012694621331413518"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 52428800, SegmentCount: 4)",
+            "value": 2844530.3046875,
+            "unit": "ns",
+            "range": "± 70598.32403428084"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 52428800, SegmentCount: 4)",
+            "value": 5109627.4609375,
+            "unit": "ns",
+            "range": "± 255489.62987560575"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 52428800, SegmentCount: 4)",
+            "value": 2875226.28125,
+            "unit": "ns",
+            "range": "± 43457.65090066813"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 52428800, SegmentCount: 4)",
+            "value": 8.295811921358109,
+            "unit": "ns",
+            "range": "± 0.05401100637851418"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 52428800, SegmentCount: 16)",
+            "value": 2843558.25,
+            "unit": "ns",
+            "range": "± 27495.236600797987"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 52428800, SegmentCount: 16)",
+            "value": 4860541.9765625,
+            "unit": "ns",
+            "range": "± 348914.0622702894"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 52428800, SegmentCount: 16)",
+            "value": 2876958.64453125,
+            "unit": "ns",
+            "range": "± 165408.3269773083"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 52428800, SegmentCount: 16)",
+            "value": 24.353927224874496,
+            "unit": "ns",
+            "range": "± 0.0825553142688883"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferCopyTo(ResponseSize: 52428800, SegmentCount: 64)",
+            "value": 3154624.0234375,
+            "unit": "ns",
+            "range": "± 232779.80490479956"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.BufferToArray(ResponseSize: 52428800, SegmentCount: 64)",
+            "value": 4925240.8984375,
+            "unit": "ns",
+            "range": "± 98396.86849194448"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.SegmentLoopCopy(ResponseSize: 52428800, SegmentCount: 64)",
+            "value": 2685954.3125,
+            "unit": "ns",
+            "range": "± 63743.63121356258"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ReceiveLoopCopyBenchmark.ZeroCopy_SingleSegmentFastPath(ResponseSize: 52428800, SegmentCount: 64)",
+            "value": 90.2970826625824,
+            "unit": "ns",
+            "range": "± 0.35591862457899415"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerPrefetchSchedulerCycleBenchmarks.MultiBrokerStartWaitDrain",
+            "value": 195.97070217132568,
+            "unit": "ns",
+            "range": "± 3.1732505225203114"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndCount(RecordCount: 64, Sparse: False, BatchCount: 1)",
+            "value": 5.532571617513895,
+            "unit": "ns",
+            "range": "± 0.007329668556810245"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndLookupLast(RecordCount: 64, Sparse: False, BatchCount: 1)",
+            "value": 6.106942370533943,
+            "unit": "ns",
+            "range": "± 0.013154546152382717"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndCount(RecordCount: 64, Sparse: False, BatchCount: 4)",
+            "value": 14.200509585440159,
+            "unit": "ns",
+            "range": "± 0.02200499730514681"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndLookupLast(RecordCount: 64, Sparse: False, BatchCount: 4)",
+            "value": 18.092076763510704,
+            "unit": "ns",
+            "range": "± 0.03874539835452494"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndCount(RecordCount: 64, Sparse: True, BatchCount: 1)",
+            "value": 7.152731373906136,
+            "unit": "ns",
+            "range": "± 0.037363830680721105"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndLookupLast(RecordCount: 64, Sparse: True, BatchCount: 1)",
+            "value": 31.52584570646286,
+            "unit": "ns",
+            "range": "± 0.32601599466871967"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndCount(RecordCount: 64, Sparse: True, BatchCount: 4)",
+            "value": 39.849564611911774,
+            "unit": "ns",
+            "range": "± 0.5025446003564538"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndLookupLast(RecordCount: 64, Sparse: True, BatchCount: 4)",
+            "value": 63.277981758117676,
+            "unit": "ns",
+            "range": "± 0.13976346643510976"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndCount(RecordCount: 1024, Sparse: False, BatchCount: 1)",
+            "value": 13.95704859495163,
+            "unit": "ns",
+            "range": "± 0.023040919762867897"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndLookupLast(RecordCount: 1024, Sparse: False, BatchCount: 1)",
+            "value": 16.469642996788025,
+            "unit": "ns",
+            "range": "± 0.03667419041959477"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndCount(RecordCount: 1024, Sparse: False, BatchCount: 4)",
+            "value": 20.600482940673828,
+            "unit": "ns",
+            "range": "± 0.05057732145189469"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndLookupLast(RecordCount: 1024, Sparse: False, BatchCount: 4)",
+            "value": 23.255586341023445,
+            "unit": "ns",
+            "range": "± 0.11159098033622507"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndCount(RecordCount: 1024, Sparse: True, BatchCount: 1)",
+            "value": 19.294939309358597,
+            "unit": "ns",
+            "range": "± 0.12156024394807333"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndLookupLast(RecordCount: 1024, Sparse: True, BatchCount: 1)",
+            "value": 68.95668995380402,
+            "unit": "ns",
+            "range": "± 0.08565478126635906"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndCount(RecordCount: 1024, Sparse: True, BatchCount: 4)",
+            "value": 28.52395388484001,
+            "unit": "ns",
+            "range": "± 0.053340579326981045"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsLookupBenchmarks.CreateAndLookupLast(RecordCount: 1024, Sparse: True, BatchCount: 4)",
+            "value": 81.71097874641418,
+            "unit": "ns",
+            "range": "± 0.09940793333031885"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptWholePayload",
+            "value": 1041.0413303375244,
+            "unit": "ns",
+            "range": "± 1.9648178805439906"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.DecryptWholePayload",
+            "value": 657.3762302398682,
+            "unit": "ns",
+            "range": "± 1.2376230431689386"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptMutableWholePayload",
+            "value": 1074.4066009521484,
+            "unit": "ns",
+            "range": "± 2.29115151020085"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.DecryptMutableWholePayload",
+            "value": 707.206292629242,
+            "unit": "ns",
+            "range": "± 1.2385542020651261"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptDeterministicWholePayload",
+            "value": 709.791651725769,
+            "unit": "ns",
+            "range": "± 1.356021489463491"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.DecryptDeterministicWholePayload",
+            "value": 1127.9931783676147,
+            "unit": "ns",
+            "range": "± 1.3812666676314893"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptTaggedJsonField",
+            "value": 1061.33336353302,
+            "unit": "ns",
+            "range": "± 2.480193377907588"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.DecryptTaggedJsonField",
+            "value": 685.8537473678589,
+            "unit": "ns",
+            "range": "± 0.9291746415498082"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptMutableTaggedJsonField",
+            "value": 1135.69478225708,
+            "unit": "ns",
+            "range": "± 1.4814060642383313"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.DecryptMutableTaggedJsonField",
+            "value": 753.6678037643433,
+            "unit": "ns",
+            "range": "± 0.7872764063033095"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptMutableSortedTaggedJsonField",
+            "value": 1139.7082614898682,
+            "unit": "ns",
+            "range": "± 2.8398065139402093"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.DecryptMutableSortedTaggedJsonField",
+            "value": 762.5051784515381,
+            "unit": "ns",
+            "range": "± 1.0587081862751417"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptTaggedAvroField",
+            "value": 1129.047082901001,
+            "unit": "ns",
+            "range": "± 2.995365543949635"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptTaggedAvroFieldInSerializerOperation",
+            "value": 1131.6447124481201,
+            "unit": "ns",
+            "range": "± 2.8692865771146012"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.DecryptTaggedAvroField",
+            "value": 715.1819243431091,
+            "unit": "ns",
+            "range": "± 0.48471359746006704"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptMutableTaggedAvroField",
+            "value": 1188.6038665771484,
+            "unit": "ns",
+            "range": "± 1.3033507974137908"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.DecryptMutableTaggedAvroField",
+            "value": 804.3989086151123,
+            "unit": "ns",
+            "range": "± 0.20866509484563872"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptLargeTaggedAvroField",
+            "value": 9998007.265625,
+            "unit": "ns",
+            "range": "± 33684.15345580371"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptRotatingGcmDeks",
+            "value": 68663.55993652344,
+            "unit": "ns",
+            "range": "± 125.2330779838257"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCsfleRuleBenchmarks.EncryptRotatingSivDeks",
+            "value": 47402.330505371094,
+            "unit": "ns",
+            "range": "± 58.16906009062258"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RackAwarePartitionerBenchmarks.RotateBatch(PartitionCount: 10)",
+            "value": 38.61344491577148,
+            "unit": "ns",
+            "range": "± 0.012468565832474346"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.RackAwarePartitionerBenchmarks.RotateBatch(PartitionCount: 10000)",
+            "value": 38.603517486572265,
+            "unit": "ns",
+            "range": "± 0.0007195739705097566"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StickyLeaderAvailabilityBenchmarks.RotateBatch(PartitionCount: 10, RackAware: False)",
+            "value": 23.236686920166015,
+            "unit": "ns",
+            "range": "± 0.01710629824326768"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StickyLeaderAvailabilityBenchmarks.RotateBatch(PartitionCount: 10, RackAware: True)",
+            "value": 37.78573864746094,
+            "unit": "ns",
+            "range": "± 0.013768615102619298"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StickyLeaderAvailabilityBenchmarks.RotateBatch(PartitionCount: 1000, RackAware: False)",
+            "value": 22.26353857421875,
+            "unit": "ns",
+            "range": "± 0.28366573646303034"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StickyLeaderAvailabilityBenchmarks.RotateBatch(PartitionCount: 1000, RackAware: True)",
+            "value": 39.035196929931644,
+            "unit": "ns",
+            "range": "± 0.01812063040598984"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoRuleSerializationBenchmarks.SerializeWithRules",
+            "value": 87.84274458885193,
+            "unit": "ns",
+            "range": "± 0.8646939600615948"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.ConsumeSnapshotNoFault",
+            "value": 190361.8359375,
+            "unit": "ns",
+            "range": "± 1444.5197542848864"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.CommitStoredOffsetsEightPartitions",
+            "value": 1144.625,
+            "unit": "ns",
+            "range": "± 34.22084753845235"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.ConsumeOneNoFault",
+            "value": 1026.3257369995117,
+            "unit": "ns",
+            "range": "± 13.589225361923784"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.ConsumeOneUnrelatedFault",
+            "value": 1020.0239181518555,
+            "unit": "ns",
+            "range": "± 10.61136408875949"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.ConsumeOneAsyncAutoCommitNoFault",
+            "value": 1544.623878479004,
+            "unit": "ns",
+            "range": "± 6.379909470078068"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.ConsumeOneAsyncAutoCommitUnrelatedFault",
+            "value": 1720.6107711791992,
+            "unit": "ns",
+            "range": "± 13.745969446839924"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.ConsumeOneAutoCommitNoStoredOffset",
+            "value": 1034.0541152954102,
+            "unit": "ns",
+            "range": "± 13.678935528769093"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.ConsumeOneAutoCommitManualStoreNoFault",
+            "value": 1155.7307434082031,
+            "unit": "ns",
+            "range": "± 64.9974155644764"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.ConsumeOneCustomPlanStoredOffset",
+            "value": 1032.830665588379,
+            "unit": "ns",
+            "range": "± 10.510878155058599"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.CommitExplicitNoFault",
+            "value": 161.63963317871094,
+            "unit": "ns",
+            "range": "± 0.9664888281739913"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.ConsumeOneManualCommitFault",
+            "value": 1042.0418243408203,
+            "unit": "ns",
+            "range": "± 7.218789304443507"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.StoreOffsetNoFault",
+            "value": 96.09673428535461,
+            "unit": "ns",
+            "range": "± 0.21586040871306147"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryConsumerBenchmarks.StoreOffsetUnrelatedFault",
+            "value": 98.68120169639587,
+            "unit": "ns",
+            "range": "± 0.8017062695525093"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedBackpressureBenchmarks.RouteBatch(Capacity: 1)",
+            "value": 385.47432470321655,
+            "unit": "ns",
+            "range": "± 4.2488653628526905"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedBackpressureBenchmarks.RouteBatch(Capacity: 1024)",
+            "value": 162.89509224891663,
+            "unit": "ns",
+            "range": "± 2.732285270962062"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 1, Source: Iterator)",
+            "value": 25.29748570919037,
+            "unit": "ns",
+            "range": "± 0.052875958740793164"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 1, Source: Queue)",
+            "value": 7.003230422735214,
+            "unit": "ns",
+            "range": "± 0.0019400750928452427"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 1, Source: Stack)",
+            "value": 7.010610833764076,
+            "unit": "ns",
+            "range": "± 0.006197305102687331"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 1, Source: SortedSet)",
+            "value": 12.069838538765907,
+            "unit": "ns",
+            "range": "± 0.01961217490425235"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 2, Source: Iterator)",
+            "value": 44.193044543266296,
+            "unit": "ns",
+            "range": "± 0.1705577835957573"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 2, Source: Queue)",
+            "value": 23.358987003564835,
+            "unit": "ns",
+            "range": "± 0.03383094594915462"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 2, Source: Stack)",
+            "value": 25.995320111513138,
+            "unit": "ns",
+            "range": "± 0.08551633407676557"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 2, Source: SortedSet)",
+            "value": 64.02386260032654,
+            "unit": "ns",
+            "range": "± 0.17402116220580047"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 100, Source: Iterator)",
+            "value": 418.1872043609619,
+            "unit": "ns",
+            "range": "± 0.9062665430002083"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 100, Source: Queue)",
+            "value": 90.20593410730362,
+            "unit": "ns",
+            "range": "± 0.11078633350699452"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 100, Source: Stack)",
+            "value": 264.01372957229614,
+            "unit": "ns",
+            "range": "± 0.2251890383813874"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicProducerMessageMaterializationBenchmarks.MaterializeForIndexedRegistration(MessageCount: 100, Source: SortedSet)",
+            "value": 588.3158578872681,
+            "unit": "ns",
+            "range": "± 1.5617142691303185"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PooledHeaderReturnBenchmarks.ReturnTracedHeaders",
+            "value": 40.08508223295212,
+            "unit": "ns",
+            "range": "± 0.038858493429454"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PooledHeaderReturnBenchmarks.ReturnTracedHeadersAfterAppend",
+            "value": 43.12309503555298,
+            "unit": "ns",
+            "range": "± 0.03288172147202637"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PooledHeaderReturnBenchmarks.RentFillAndReturnAfterAppend",
+            "value": 118.66915965080261,
+            "unit": "ns",
+            "range": "± 0.2691294447272779"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PooledHeaderReturnBenchmarks.RentFillAndReturnNormalHeaders",
+            "value": 71.2574895620346,
+            "unit": "ns",
+            "range": "± 0.519615182747727"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryDeliveryCallbackBenchmarks.DeliverBatch",
+            "value": 193.19763898849487,
+            "unit": "ns",
+            "range": "± 3.672787094835384"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.NetStandardBufferWriterBenchmarks.WriteAndReset(PayloadSize: 64)",
+            "value": 14.41091251373291,
+            "unit": "ns",
+            "range": "± 0.016253778365361425"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.NetStandardBufferWriterBenchmarks.WriteAndReset(PayloadSize: 4096)",
+            "value": 64.08727020025253,
+            "unit": "ns",
+            "range": "± 0.2582069650260759"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryHashPromotionBenchmarks.Dispatch(ExistingLanes: 16, KeySize: 1024, RepeatExistingKeys: False)",
+            "value": 21993.4189453125,
+            "unit": "ns",
+            "range": "± 212.82581790987837"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryHashPromotionBenchmarks.Dispatch(ExistingLanes: 16, KeySize: 1024, RepeatExistingKeys: True)",
+            "value": 28511.206329345703,
+            "unit": "ns",
+            "range": "± 228.2984969690863"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryHashPromotionBenchmarks.Dispatch(ExistingLanes: 16, KeySize: 65536, RepeatExistingKeys: False)",
+            "value": 131464.56774902344,
+            "unit": "ns",
+            "range": "± 1045.2891624127963"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryHashPromotionBenchmarks.Dispatch(ExistingLanes: 16, KeySize: 65536, RepeatExistingKeys: True)",
+            "value": 212001.80053710938,
+            "unit": "ns",
+            "range": "± 4581.481316226847"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryHashPromotionBenchmarks.Dispatch(ExistingLanes: 1024, KeySize: 1024, RepeatExistingKeys: False)",
+            "value": 624318.1767578125,
+            "unit": "ns",
+            "range": "± 9647.191228591182"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryHashPromotionBenchmarks.Dispatch(ExistingLanes: 1024, KeySize: 1024, RepeatExistingKeys: True)",
+            "value": 1138806.228515625,
+            "unit": "ns",
+            "range": "± 11201.01445706735"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryHashPromotionBenchmarks.Dispatch(ExistingLanes: 1024, KeySize: 65536, RepeatExistingKeys: False)",
+            "value": 737613.76953125,
+            "unit": "ns",
+            "range": "± 9245.298161039755"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BinaryHashPromotionBenchmarks.Dispatch(ExistingLanes: 1024, KeySize: 65536, RepeatExistingKeys: True)",
+            "value": 7419260.90625,
+            "unit": "ns",
+            "range": "± 122718.61098600835"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.VaultTransitHttpClientBenchmarks.EncryptAsync",
+            "value": 1295.229016304016,
+            "unit": "ns",
+            "range": "± 13.515663060833479"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxBucketNotificationBenchmarks.LocalCommit",
+            "value": 53.45817843079567,
+            "unit": "ns",
+            "range": "± 0.20947798650480776"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxBucketNotificationBenchmarks.SingleLocalCommit",
+            "value": 45.41851204633713,
+            "unit": "ns",
+            "range": "± 0.47465307448903354"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxBucketNotificationBenchmarks.RemoteCommit",
+            "value": 21.948234528303146,
+            "unit": "ns",
+            "range": "± 0.08978639826149593"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoPreparedConsumerBenchmarks.PlainSynchronous",
+            "value": 126.5228925,
+            "unit": "ns",
+            "range": "± 0.13502517616269763"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroPocoPreparedConsumerBenchmarks.PreparedSynchronous",
+            "value": 1186.991183125,
+            "unit": "ns",
+            "range": "± 4.300947829523844"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedTransactionalReadBenchmarks.Ungated(Records: 64)",
+            "value": 7061.946502685547,
+            "unit": "ns",
+            "range": "± 11.399675641506953"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedTransactionalReadBenchmarks.Gated(Records: 64)",
+            "value": 7814.466049194336,
+            "unit": "ns",
+            "range": "± 3.4862677740385304"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedTransactionalReadBenchmarks.Ungated(Records: 1024)",
+            "value": 112656.82080078125,
+            "unit": "ns",
+            "range": "± 456.57824790967794"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedTransactionalReadBenchmarks.Gated(Records: 1024)",
+            "value": 119894.67517089844,
+            "unit": "ns",
+            "range": "± 290.32456467047393"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ValueTaskContinuationBenchmarks.AsynchronousContinuation",
+            "value": 639.9623508453369,
+            "unit": "ns",
+            "range": "± 0.6676232014219793"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ValueTaskContinuationBenchmarks.InlineContinuation",
+            "value": 148.0976541042328,
+            "unit": "ns",
+            "range": "± 0.31089889494199646"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.MpscFetchBufferSignalBenchmarks.SignalPendingWait",
+            "value": 4675.201153820011,
+            "unit": "ns",
+            "range": "± 909.1181852247336"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxRemoteOwnershipBenchmarks.Receive(OwnedCount: 8, Miss: False)",
+            "value": 35.455829203128815,
+            "unit": "ns",
+            "range": "± 0.2510034316231151"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxRemoteOwnershipBenchmarks.Receive(OwnedCount: 8, Miss: True)",
+            "value": 13.944284990429878,
+            "unit": "ns",
+            "range": "± 0.017666029913430314"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxRemoteOwnershipBenchmarks.Receive(OwnedCount: 1024, Miss: False)",
+            "value": 47.19313192367554,
+            "unit": "ns",
+            "range": "± 0.01373585602800003"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxRemoteOwnershipBenchmarks.Receive(OwnedCount: 1024, Miss: True)",
+            "value": 24.888574928045273,
+            "unit": "ns",
+            "range": "± 0.11107531793331217"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxRemoteOwnershipBenchmarks.Receive(OwnedCount: 1000000, Miss: False)",
+            "value": 59.15977323055267,
+            "unit": "ns",
+            "range": "± 0.065543781598019"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxRemoteOwnershipBenchmarks.Receive(OwnedCount: 1000000, Miss: True)",
+            "value": 36.87123346328735,
+            "unit": "ns",
+            "range": "± 0.016572585926657425"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Repeated, BatchSize: 1, RecordCount: 128)",
+            "value": 23193.69219970703,
+            "unit": "ns",
+            "range": "± 77.92613945711489"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Repeated, BatchSize: 1, RecordCount: 262144)",
+            "value": 34571448,
+            "unit": "ns",
+            "range": "± 137848.45813484135"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Repeated, BatchSize: 16, RecordCount: 128)",
+            "value": 27393.43960571289,
+            "unit": "ns",
+            "range": "± 309.1629837912684"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Repeated, BatchSize: 16, RecordCount: 262144)",
+            "value": 34317959.333333336,
+            "unit": "ns",
+            "range": "± 30913.50198738003"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Distinct, BatchSize: 1, RecordCount: 128)",
+            "value": 22519.18280029297,
+            "unit": "ns",
+            "range": "± 233.2213235506416"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Distinct, BatchSize: 1, RecordCount: 262144)",
+            "value": 34565089.8,
+            "unit": "ns",
+            "range": "± 173871.9269957599"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Distinct, BatchSize: 16, RecordCount: 128)",
+            "value": 22815.914642333984,
+            "unit": "ns",
+            "range": "± 152.96358813740164"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: Distinct, BatchSize: 16, RecordCount: 262144)",
+            "value": 34789911.666666664,
+            "unit": "ns",
+            "range": "± 144372.43097613833"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: PendingPairs, BatchSize: 1, RecordCount: 128)",
+            "value": 23279.294525146484,
+            "unit": "ns",
+            "range": "± 243.11114265286054"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: PendingPairs, BatchSize: 1, RecordCount: 262144)",
+            "value": 47686023.70833333,
+            "unit": "ns",
+            "range": "± 1445440.2886904671"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: PendingPairs, BatchSize: 16, RecordCount: 128)",
+            "value": 19817.166412353516,
+            "unit": "ns",
+            "range": "± 150.31740883589984"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CustomKeyOrderedDispatchBenchmarks.DispatchLifetime(Pattern: PendingPairs, BatchSize: 16, RecordCount: 262144)",
+            "value": 29502018.5625,
+            "unit": "ns",
+            "range": "± 78948.19196621791"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.PrepareStableSchema",
+            "value": 6.402407594025135,
+            "unit": "ns",
+            "range": "± 0.024736801961434088"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.PrepareEquivalentSchema",
+            "value": 96.65696370601654,
+            "unit": "ns",
+            "range": "± 0.5131498468923377"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.PrepareWeakOverflowSchema",
+            "value": 17.240990042686462,
+            "unit": "ns",
+            "range": "± 0.045764727722119154"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeIntRecord",
+            "value": 25.6337907910347,
+            "unit": "ns",
+            "range": "± 0.12163166128950899"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeIntStringRecord",
+            "value": 58.83368581533432,
+            "unit": "ns",
+            "range": "± 0.23538531414074468"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeRuleFreeRecordWithValidationEnabled",
+            "value": 42.5605286359787,
+            "unit": "ns",
+            "range": "± 0.25003426407684026"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeRuleFreeRecordWithValidationAndRuleExecutor",
+            "value": 83.82192945480347,
+            "unit": "ns",
+            "range": "± 0.268248673431545"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeNullableIntArrayRecord",
+            "value": 82.63929510116577,
+            "unit": "ns",
+            "range": "± 0.3349352366019544"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeNullableIntCollectionRecord",
+            "value": 97.48868066072464,
+            "unit": "ns",
+            "range": "± 0.08678296336129754"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeScalarUnionRecord",
+            "value": 39.890904635190964,
+            "unit": "ns",
+            "range": "± 0.11550942439742612"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeNullableStringCollectionRecord",
+            "value": 117.84458768367767,
+            "unit": "ns",
+            "range": "± 0.8800341088504726"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeDictionaryMapRecord",
+            "value": 106.38771045207977,
+            "unit": "ns",
+            "range": "± 0.4819977027306315"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeConditionalLogicalUnionFallback",
+            "value": 56.67961695790291,
+            "unit": "ns",
+            "range": "± 0.06605964496907082"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeConditionalValueLogicalStringArray",
+            "value": 112.52727502584457,
+            "unit": "ns",
+            "range": "± 0.3617202697966998"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeNestedRecordCollection",
+            "value": 56.46687278151512,
+            "unit": "ns",
+            "range": "± 0.24600240230854606"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeNestedRecordList",
+            "value": 58.866115748882294,
+            "unit": "ns",
+            "range": "± 0.31533896108030823"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeSpecificRecord",
+            "value": 37.67053508758545,
+            "unit": "ns",
+            "range": "± 0.1295840482359586"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeAlternatingSizeRecords",
+            "value": 231.80528688430786,
+            "unit": "ns",
+            "range": "± 0.47939910424596327"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.PrepareEquivalentOverflowSchemas",
+            "value": 222.21212121212122,
+            "unit": "ns",
+            "range": "± 46.354817382600196"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.PrepareAlternatingOverflowSchemas",
+            "value": 328.03574926542603,
+            "unit": "ns",
+            "range": "± 8.063058727067412"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.PrepareDistinctSchemaMisses",
+            "value": 3093.66357421875,
+            "unit": "ns",
+            "range": "± 24.82966727051167"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroSchemaRegistrySerializerBenchmarks.SerializeAlternatingGenericSchemas",
+            "value": 31.2509765625,
+            "unit": "ns",
+            "range": "± 4.985388554117928"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateWarmedValidPayload",
+            "value": 554.6738386154175,
+            "unit": "ns",
+            "range": "± 1.2709435869431072"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateEqualArraysWithIdenticalEncoding",
+            "value": 326.05270648002625,
+            "unit": "ns",
+            "range": "± 1.3765776095601536"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateEqualArraysWithDifferentBlocks",
+            "value": 446.9194254875183,
+            "unit": "ns",
+            "range": "± 1.1471526045075076"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateConditionalEqualArraysWithDifferentBlocks",
+            "value": 435.7678780555725,
+            "unit": "ns",
+            "range": "± 2.5596020228926766"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateConditionalArraySize",
+            "value": 5076.98641204834,
+            "unit": "ns",
+            "range": "± 65.5088292515516"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateEqualUnionArraysControl",
+            "value": 352.619651556015,
+            "unit": "ns",
+            "range": "± 2.8969536825816418"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateEqualUnionArraysWithDifferentOrdering",
+            "value": 423.4896674156189,
+            "unit": "ns",
+            "range": "± 1.8967992613102498"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateEqualUnionAndConcreteArrays",
+            "value": 414.3882260322571,
+            "unit": "ns",
+            "range": "± 2.733911171220468"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateEqualMapsWithDifferentOrder",
+            "value": 611.3704233169556,
+            "unit": "ns",
+            "range": "± 3.7830753155279635"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateRecordSize",
+            "value": 241.52326726913452,
+            "unit": "ns",
+            "range": "± 0.3300390302951605"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateMemberOnlyRecordRule",
+            "value": 223.06935358047485,
+            "unit": "ns",
+            "range": "± 1.7215286375317567"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateNullableAggregateMembers",
+            "value": 871.5823516845703,
+            "unit": "ns",
+            "range": "± 0.7292413949935909"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateMixedFloatingComparison",
+            "value": 255.1013970375061,
+            "unit": "ns",
+            "range": "± 0.4076501674558626"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateMixedFloatingArithmetic",
+            "value": 524.1790351867676,
+            "unit": "ns",
+            "range": "± 2.08883051433929"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateNaNAggregateInequality",
+            "value": 334.78543519973755,
+            "unit": "ns",
+            "range": "± 1.0731161676272802"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateRootNaNAggregateInequality",
+            "value": 225.2304503917694,
+            "unit": "ns",
+            "range": "± 0.9955591848224727"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateEnumRule",
+            "value": 190.50314736366272,
+            "unit": "ns",
+            "range": "± 0.8527037527829602"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateRootArrayWithNestedRules",
+            "value": 14267.617797851562,
+            "unit": "ns",
+            "range": "± 43.855001851200896"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateRootArrayWithoutSizeDemand",
+            "value": 927.8159875869751,
+            "unit": "ns",
+            "range": "± 6.434949299520603"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateMemberArrayWithoutSizeDemand",
+            "value": 1778.217188835144,
+            "unit": "ns",
+            "range": "± 5.2312840978968795"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateMapMemberWithNestedRules",
+            "value": 22791.562561035156,
+            "unit": "ns",
+            "range": "± 99.73720234260054"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateMapMemberWithoutSizeDemand",
+            "value": 21818.976531982422,
+            "unit": "ns",
+            "range": "± 148.33124566819959"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateUnionMemberWithNestedRules",
+            "value": 3962.9464797973633,
+            "unit": "ns",
+            "range": "± 5.729671587279145"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateMixedRootMemberWithNestedRules",
+            "value": 15801.222732543945,
+            "unit": "ns",
+            "range": "± 71.0783504636707"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateMixedRootWithAggregateFieldRule",
+            "value": 1533.689663887024,
+            "unit": "ns",
+            "range": "± 1.7501582916272638"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateAggregateFieldMemberWithNestedRules",
+            "value": 16477.418701171875,
+            "unit": "ns",
+            "range": "± 68.05604532903338"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateDescendantFieldMemberWithNestedRules",
+            "value": 32686.949157714844,
+            "unit": "ns",
+            "range": "± 90.07141665842695"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateUnionMapFieldMemberWithNestedRules",
+            "value": 36371.37072753906,
+            "unit": "ns",
+            "range": "± 216.446170182641"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateSchemaRuledAggregateFieldSize",
+            "value": 1642.9811191558838,
+            "unit": "ns",
+            "range": "± 12.313656032266799"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateNestedMemberFrames",
+            "value": 1195.8873929977417,
+            "unit": "ns",
+            "range": "± 6.423923619305155"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateRecursivePayload",
+            "value": 1805.6007528305054,
+            "unit": "ns",
+            "range": "± 2.79239765656941"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateRecursivePrefix",
+            "value": 2967.404457092285,
+            "unit": "ns",
+            "range": "± 3.589612800640629"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AvroInlineValidationBenchmarks.ValidateRecursiveFieldRule",
+            "value": 296.3387145996094,
+            "unit": "ns",
+            "range": "± 1.1745072138016246"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetTrackingBenchmarks.CreatePartition",
+            "value": 0.781226453371346,
+            "unit": "ns",
+            "range": "± 0.008261474349449831"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetTrackingBenchmarks.CompleteInOrder",
+            "value": 85.56330955028534,
+            "unit": "ns",
+            "range": "± 0.722771492459908"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedOffsetTrackingBenchmarks.CompleteOutOfOrder",
+            "value": 86.09218764305115,
+            "unit": "ns",
+            "range": "± 0.9367733943164005"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PendingAppendEnqueueBenchmarks.EnqueuePendingAppend",
+            "value": 7679.5,
+            "unit": "ns",
+            "range": "± 915.1852332239146"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 8, CommittedCount: 2, SetType: \"HashSet\")",
+            "value": 164.29021453857422,
+            "unit": "ns",
+            "range": "± 0.3391941918008513"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 8, CommittedCount: 2, SetType: \"ImmutableHashSet\")",
+            "value": 217.00718522071838,
+            "unit": "ns",
+            "range": "± 0.5013381549339448"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 8, CommittedCount: 2, SetType: \"SortedSet\")",
+            "value": 208.23926270008087,
+            "unit": "ns",
+            "range": "± 0.43347264801480695"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 8, CommittedCount: 8, SetType: \"HashSet\")",
+            "value": 231.12044978141785,
+            "unit": "ns",
+            "range": "± 0.6818689887984304"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 8, CommittedCount: 8, SetType: \"ImmutableHashSet\")",
+            "value": 341.51666498184204,
+            "unit": "ns",
+            "range": "± 0.783762145503248"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 8, CommittedCount: 8, SetType: \"SortedSet\")",
+            "value": 145.67927837371826,
+            "unit": "ns",
+            "range": "± 0.44589570138061385"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 64, CommittedCount: 2, SetType: \"HashSet\")",
+            "value": 165.27702260017395,
+            "unit": "ns",
+            "range": "± 0.4647342279144495"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 64, CommittedCount: 2, SetType: \"ImmutableHashSet\")",
+            "value": 217.83995246887207,
+            "unit": "ns",
+            "range": "± 0.8979302222211525"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 64, CommittedCount: 2, SetType: \"SortedSet\")",
+            "value": 164.60226368904114,
+            "unit": "ns",
+            "range": "± 0.37468791204088286"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 64, CommittedCount: 8, SetType: \"HashSet\")",
+            "value": 231.46420443058014,
+            "unit": "ns",
+            "range": "± 0.8555590956070747"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 64, CommittedCount: 8, SetType: \"ImmutableHashSet\")",
+            "value": 351.69953203201294,
+            "unit": "ns",
+            "range": "± 1.3240834905362209"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxTransportNotificationBenchmarks.CommitAndDrain(BucketCount: 64, CommittedCount: 8, SetType: \"SortedSet\")",
+            "value": 149.89171767234802,
+            "unit": "ns",
+            "range": "± 0.5665477893166181"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AsyncConsumerSerdePoolingBenchmarks.Completed",
+            "value": 624.46258,
+            "unit": "ns",
+            "range": "± 1.2364325301927155"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AsyncConsumerSerdePoolingBenchmarks.Yielding",
+            "value": 2714.299445,
+            "unit": "ns",
+            "range": "± 27.556977420434006"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AsyncConsumerSerdePoolingBenchmarks.CompletedKeySyncHeaderValue",
+            "value": 1005.31975,
+            "unit": "ns",
+            "range": "± 0.6805240100856826"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AsyncConsumerSerdePoolingBenchmarks.YieldingKeySyncHeaderValue",
+            "value": 3452.6836325,
+            "unit": "ns",
+            "range": "± 70.27703845106458"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PooledAppendCommitBenchmarks.AppendBatch(Transactional: False)",
+            "value": 133.22508377075195,
+            "unit": "ns",
+            "range": "± 10.802605553552917"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PooledAppendCommitBenchmarks.AppendRotationIntoFullBatch(Transactional: False)",
+            "value": 1571.5006860351561,
+            "unit": "ns",
+            "range": "± 33.52469765432409"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PooledAppendCommitBenchmarks.AppendBatch(Transactional: True)",
+            "value": 136.5842755126953,
+            "unit": "ns",
+            "range": "± 9.341929287112876"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PooledAppendCommitBenchmarks.AppendRotationIntoFullBatch(Transactional: True)",
+            "value": 1619.1071459960938,
+            "unit": "ns",
+            "range": "± 90.0550879726111"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderDiagnosticFormattingBenchmarks.CapturingLinq(BatchCount: 16)",
+            "value": 974.6333351135254,
+            "unit": "ns",
+            "range": "± 10.49067133650318"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerSenderDiagnosticFormattingBenchmarks.IndexedStringCreate(BatchCount: 16)",
+            "value": 225.53180062770844,
+            "unit": "ns",
+            "range": "± 1.1161741964734775"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchResponseParsingBenchmarks.ParseLegacyV6",
+            "value": 147.3348307609558,
+            "unit": "ns",
+            "range": "± 0.1335293608047448"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchResponseParsingBenchmarks.ParseLegacyV6FromSpan",
+            "value": 145.34825468063354,
+            "unit": "ns",
+            "range": "± 0.23203799502679912"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchResponseParsingBenchmarks.ParseReadCommittedAbortedGzipBatches",
+            "value": 765.1730785369873,
+            "unit": "ns",
+            "range": "± 0.6736053634261117"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchResponseParsingBenchmarks.ParseReadCommittedCommittedGzipBatches",
+            "value": 8668.590576171875,
+            "unit": "ns",
+            "range": "± 101.14970868115182"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchResponseParsingBenchmarks.ConsumeCommittedGzipBatches",
+            "value": 13667.342224121094,
+            "unit": "ns",
+            "range": "± 15.464167372520988"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryPendingOffsetQueryBenchmarks.StableQueryWithPendingTransactions(Transactions: 1)",
+            "value": 4008.7709045410156,
+            "unit": "ns",
+            "range": "± 75.13898108479"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryPendingOffsetQueryBenchmarks.StableQueryWithPendingTransactions(Transactions: 16)",
+            "value": 14291.775344848633,
+            "unit": "ns",
+            "range": "± 53.645849469186636"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryPendingOffsetQueryBenchmarks.StableQueryWithPendingTransactions(Transactions: 64)",
+            "value": 53267.533935546875,
+            "unit": "ns",
+            "range": "± 96.04445523436075"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCelFreshContextBenchmarks.ActiveCelConditionWithFreshEqualTopic",
+            "value": 651,
+            "unit": "ns",
+            "range": "± 423.5900665082273"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaRegistryCelFreshContextBenchmarks.ActiveCelTransformWithFreshEqualTopic",
+            "value": 360,
+            "unit": "ns",
+            "range": "± 110.18671022909754"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ResponseFrameDiscardPoolingBenchmarks.DiscardFrames",
+            "value": 4572.7426,
+            "unit": "ns",
+            "range": "± 120.1374956703839"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedCompletionReservationBenchmarks.PublishPrefix(Capacity: 131072, PublishedRecords: 0)",
+            "value": 74.46387475728989,
+            "unit": "ns",
+            "range": "± 1.257778682381375"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedCompletionReservationBenchmarks.PublishPrefix(Capacity: 131072, PublishedRecords: 1)",
+            "value": 144.22458028793335,
+            "unit": "ns",
+            "range": "± 2.224137067841132"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedCompletionReservationBenchmarks.PublishPrefix(Capacity: 131072, PublishedRecords: 1025)",
+            "value": 67544.56750488281,
+            "unit": "ns",
+            "range": "± 1264.9452780367697"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchRequestSerializationBenchmarks.WriteConsumerRequest(Version: 6)",
+            "value": 73.9345498085022,
+            "unit": "ns",
+            "range": "± 0.7121043105416961"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchRequestSerializationBenchmarks.WriteConsumerRequest(Version: 16)",
+            "value": 112.60366082191467,
+            "unit": "ns",
+            "range": "± 0.3229492167387373"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.FetchRequestSerializationBenchmarks.WriteConsumerRequest(Version: 18)",
+            "value": 114.52198314666748,
+            "unit": "ns",
+            "range": "± 0.1483050532432396"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminShareGroupOffsetQueryBenchmarks.Batch(Groups: 1, Version: 0)",
+            "value": 998.9180355072021,
+            "unit": "ns",
+            "range": "± 4.786535134977235"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminShareGroupOffsetQueryBenchmarks.Individual(Groups: 1, Version: 0)",
+            "value": 407.62605381011963,
+            "unit": "ns",
+            "range": "± 5.4134963055817735"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminShareGroupOffsetQueryBenchmarks.Batch(Groups: 1, Version: 1)",
+            "value": 1031.3117351531982,
+            "unit": "ns",
+            "range": "± 14.434076843455633"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminShareGroupOffsetQueryBenchmarks.Individual(Groups: 1, Version: 1)",
+            "value": 410.4623155593872,
+            "unit": "ns",
+            "range": "± 7.164480963564802"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminShareGroupOffsetQueryBenchmarks.Batch(Groups: 32, Version: 0)",
+            "value": 11160.400207519531,
+            "unit": "ns",
+            "range": "± 130.1083383951454"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminShareGroupOffsetQueryBenchmarks.Individual(Groups: 32, Version: 0)",
+            "value": 12727.298080444336,
+            "unit": "ns",
+            "range": "± 91.15904119789194"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminShareGroupOffsetQueryBenchmarks.Batch(Groups: 32, Version: 1)",
+            "value": 10938.952331542969,
+            "unit": "ns",
+            "range": "± 214.34979890975578"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminShareGroupOffsetQueryBenchmarks.Individual(Groups: 32, Version: 1)",
+            "value": 12798.93098449707,
+            "unit": "ns",
+            "range": "± 101.93787894627464"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicIdentityCheckBenchmarks.DelegateControl",
+            "value": 1.7277176808565855,
+            "unit": "ns",
+            "range": "± 0.004998396466970562"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TopicIdentityCheckBenchmarks.UnchangedMetadataSnapshot",
+            "value": 1.8739723339676857,
+            "unit": "ns",
+            "range": "± 0.0006396423147583406"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxPendingDiscoveryBenchmarks.Probe(PendingRows: 0)",
+            "value": 29583.367736816406,
+            "unit": "ns",
+            "range": "± 83.55902111348084"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxPendingDiscoveryBenchmarks.NextBatch(PendingRows: 0)",
+            "value": 21614.183166503906,
+            "unit": "ns",
+            "range": "± 93.84842798744909"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxPendingDiscoveryBenchmarks.Probe(PendingRows: 1000)",
+            "value": 33018.693420410156,
+            "unit": "ns",
+            "range": "± 54.21045424055124"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxPendingDiscoveryBenchmarks.NextBatch(PendingRows: 1000)",
+            "value": 239646.46630859375,
+            "unit": "ns",
+            "range": "± 747.9174672144628"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxPendingDiscoveryBenchmarks.Probe(PendingRows: 100000)",
+            "value": 33621.850036621094,
+            "unit": "ns",
+            "range": "± 183.04391354008388"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxPendingDiscoveryBenchmarks.NextBatch(PendingRows: 100000)",
+            "value": 242934.49536132812,
+            "unit": "ns",
+            "range": "± 732.7951557321564"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedConsumerProcessingBenchmarks.Before_AdditionalAsyncWrapper(HandlerSuspends: False, RetryTopics: False)",
+            "value": 27.177146762609482,
+            "unit": "ns",
+            "range": "± 0.02303002900363944"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedConsumerProcessingBenchmarks.After_ExistingLoopStateMachine(HandlerSuspends: False, RetryTopics: False)",
+            "value": 18.90473222732544,
+            "unit": "ns",
+            "range": "± 0.013924955953506459"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedConsumerProcessingBenchmarks.Before_AdditionalAsyncWrapper(HandlerSuspends: False, RetryTopics: True)",
+            "value": 35.296198308467865,
+            "unit": "ns",
+            "range": "± 0.23472957222319638"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedConsumerProcessingBenchmarks.After_ExistingLoopStateMachine(HandlerSuspends: False, RetryTopics: True)",
+            "value": 26.214229226112366,
+            "unit": "ns",
+            "range": "± 0.03572627998038205"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedConsumerProcessingBenchmarks.Before_AdditionalAsyncWrapper(HandlerSuspends: True, RetryTopics: False)",
+            "value": 476.8449010848999,
+            "unit": "ns",
+            "range": "± 2.4905451854519822"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedConsumerProcessingBenchmarks.After_ExistingLoopStateMachine(HandlerSuspends: True, RetryTopics: False)",
+            "value": 410.8367462158203,
+            "unit": "ns",
+            "range": "± 1.9936422313314586"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedConsumerProcessingBenchmarks.Before_AdditionalAsyncWrapper(HandlerSuspends: True, RetryTopics: True)",
+            "value": 488.6920795440674,
+            "unit": "ns",
+            "range": "± 12.696572672464663"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedConsumerProcessingBenchmarks.After_ExistingLoopStateMachine(HandlerSuspends: True, RetryTopics: True)",
+            "value": 424.3111824989319,
+            "unit": "ns",
+            "range": "± 2.3088541719610056"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndIndex(RecordCount: 64, Mixed: False)",
+            "value": 333.9785032272339,
+            "unit": "ns",
+            "range": "± 0.9608708236576716"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndEnumerate(RecordCount: 64, Mixed: False)",
+            "value": 44.38230696320534,
+            "unit": "ns",
+            "range": "± 0.1944678111124553"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndCopy(RecordCount: 64, Mixed: False)",
+            "value": 50.655238419771194,
+            "unit": "ns",
+            "range": "± 0.25908574922701033"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndIndex(RecordCount: 64, Mixed: True)",
+            "value": 873.0794081687927,
+            "unit": "ns",
+            "range": "± 1.5082926604169844"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndEnumerate(RecordCount: 64, Mixed: True)",
+            "value": 123.88139462471008,
+            "unit": "ns",
+            "range": "± 1.8062014245645206"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndCopy(RecordCount: 64, Mixed: True)",
+            "value": 111.6471711397171,
+            "unit": "ns",
+            "range": "± 0.910039409499118"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndIndex(RecordCount: 1024, Mixed: False)",
+            "value": 5239.456260681152,
+            "unit": "ns",
+            "range": "± 10.143103085954422"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndEnumerate(RecordCount: 1024, Mixed: False)",
+            "value": 747.3574147224426,
+            "unit": "ns",
+            "range": "± 2.1246990729321946"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndCopy(RecordCount: 1024, Mixed: False)",
+            "value": 657.5513944625854,
+            "unit": "ns",
+            "range": "± 1.5766094468112262"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndIndex(RecordCount: 1024, Mixed: True)",
+            "value": 27696.88397216797,
+            "unit": "ns",
+            "range": "± 34.39899216604914"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndEnumerate(RecordCount: 1024, Mixed: True)",
+            "value": 1495.5138330459595,
+            "unit": "ns",
+            "range": "± 5.546397765751104"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgedOffsetsRangeBenchmarks.CreateAndCopy(RecordCount: 1024, Mixed: True)",
+            "value": 1340.2718296051025,
+            "unit": "ns",
+            "range": "± 4.2578509453815"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 64, AsynchronousResponse: False, AcquisitionShape: Contiguous)",
+            "value": 13369.27505493164,
+            "unit": "ns",
+            "range": "± 38.80073066895588"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 64, AsynchronousResponse: False, AcquisitionShape: SparseRanges)",
+            "value": 11105.387710571289,
+            "unit": "ns",
+            "range": "± 45.36386261565742"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 64, AsynchronousResponse: False, AcquisitionShape: InterleavedRanges)",
+            "value": 13317.731956481934,
+            "unit": "ns",
+            "range": "± 61.329732853438045"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 64, AsynchronousResponse: True, AcquisitionShape: Contiguous)",
+            "value": 14226.263320922852,
+            "unit": "ns",
+            "range": "± 25.817797441111853"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 64, AsynchronousResponse: True, AcquisitionShape: SparseRanges)",
+            "value": 12014.196166992188,
+            "unit": "ns",
+            "range": "± 18.65036828832193"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 64, AsynchronousResponse: True, AcquisitionShape: InterleavedRanges)",
+            "value": 14331.739334106445,
+            "unit": "ns",
+            "range": "± 45.977176820736545"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 1024, AsynchronousResponse: False, AcquisitionShape: Contiguous)",
+            "value": 146653.24145507812,
+            "unit": "ns",
+            "range": "± 366.0226611409864"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 1024, AsynchronousResponse: False, AcquisitionShape: SparseRanges)",
+            "value": 122651.61083984375,
+            "unit": "ns",
+            "range": "± 288.021662199783"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 1024, AsynchronousResponse: False, AcquisitionShape: InterleavedRanges)",
+            "value": 151178.05541992188,
+            "unit": "ns",
+            "range": "± 381.5425658896714"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 1024, AsynchronousResponse: True, AcquisitionShape: Contiguous)",
+            "value": 147661.44958496094,
+            "unit": "ns",
+            "range": "± 276.90816479594105"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 1024, AsynchronousResponse: True, AcquisitionShape: SparseRanges)",
+            "value": 115442.53527832031,
+            "unit": "ns",
+            "range": "± 306.5397252218278"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareBatchRenewalPollBenchmarks.AcquireRenewAndReplay(RecordCount: 1024, AsynchronousResponse: True, AcquisitionShape: InterleavedRanges)",
+            "value": 151200.77905273438,
+            "unit": "ns",
+            "range": "± 547.4507918251888"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionMessageKeyBenchmarks.ByteArray",
+            "value": 5.075726579874754,
+            "unit": "ns",
+            "range": "± 0.009176324076139039"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionMessageKeyBenchmarks.ReadOnlyMemory",
+            "value": 6.142070755362511,
+            "unit": "ns",
+            "range": "± 0.04937154935237383"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionMessageKeyBenchmarks.Memory",
+            "value": 6.084543518722057,
+            "unit": "ns",
+            "range": "± 0.04223505004519051"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionMessageKeyBenchmarks.ArraySegment",
+            "value": 5.337049953639507,
+            "unit": "ns",
+            "range": "± 0.010054723830777507"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionMessageKeyBenchmarks.String",
+            "value": 9.74675939977169,
+            "unit": "ns",
+            "range": "± 0.03421889582780699"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionMessageKeyBenchmarks.Int32",
+            "value": 1.3566397242248058,
+            "unit": "ns",
+            "range": "± 0.00292304923396601"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionMessageKeyBenchmarks.NullableInt32",
+            "value": 2.772497948259115,
+            "unit": "ns",
+            "range": "± 0.012451993400699992"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionMessageKeyBenchmarks.CustomString",
+            "value": 10.639882043004036,
+            "unit": "ns",
+            "range": "± 0.010143427640436332"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionMessageKeyBenchmarks.NullKinds",
+            "value": 2.1794460490345955,
+            "unit": "ns",
+            "range": "± 0.006964510011223867"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.ShareFetch(Hosted: False, PartitionCount: 1)",
+            "value": 175.74995255470276,
+            "unit": "ns",
+            "range": "± 3.4232370462659967"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.ShareAcknowledge(Hosted: False, PartitionCount: 1)",
+            "value": 187.6947499513626,
+            "unit": "ns",
+            "range": "± 6.274781901065474"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.Commit(Hosted: False, PartitionCount: 1)",
+            "value": 483.7466082572937,
+            "unit": "ns",
+            "range": "± 12.465233929532566"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.ShareFetch(Hosted: False, PartitionCount: 16)",
+            "value": 717.9565896987915,
+            "unit": "ns",
+            "range": "± 11.159612683477103"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.ShareAcknowledge(Hosted: False, PartitionCount: 16)",
+            "value": 821.1685914993286,
+            "unit": "ns",
+            "range": "± 24.117249187191398"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.Commit(Hosted: False, PartitionCount: 16)",
+            "value": 2393.004291534424,
+            "unit": "ns",
+            "range": "± 84.17975337954647"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.ShareFetch(Hosted: True, PartitionCount: 1)",
+            "value": 175.85048460960388,
+            "unit": "ns",
+            "range": "± 6.233675702184256"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.ShareAcknowledge(Hosted: True, PartitionCount: 1)",
+            "value": 182.66225862503052,
+            "unit": "ns",
+            "range": "± 6.546317315233249"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.Commit(Hosted: True, PartitionCount: 1)",
+            "value": 506.78772592544556,
+            "unit": "ns",
+            "range": "± 8.583442775418384"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.ShareFetch(Hosted: True, PartitionCount: 16)",
+            "value": 674.099871635437,
+            "unit": "ns",
+            "range": "± 16.96089938439084"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.ShareAcknowledge(Hosted: True, PartitionCount: 16)",
+            "value": 762.5787706375122,
+            "unit": "ns",
+            "range": "± 7.254881666361648"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.HostedShareRequestBenchmarks.Commit(Hosted: True, PartitionCount: 16)",
+            "value": 2610.0196590423584,
+            "unit": "ns",
+            "range": "± 63.852597881093985"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.TransactionRetryClockBenchmarks.ReadDefaultTransactionRetryClock",
+            "value": 5.006050955504179,
+            "unit": "ns",
+            "range": "± 0.0645121598109998"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPreparationReplayBenchmarks.LegacyReplayEveryColdRecord",
+            "value": 113701.98010253906,
+            "unit": "ns",
+            "range": "± 9.773600251692374"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerPreparationReplayBenchmarks.CursorRetainsDecodedBatch",
+            "value": 4054.657295227051,
+            "unit": "ns",
+            "range": "± 5.253667955719787"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CachingStringDeserializerBenchmarks.UniqueKeys",
+            "value": 20.19310514628887,
+            "unit": "ns",
+            "range": "± 0.1385848075510302"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CachingStringDeserializerBenchmarks.BoundedReusableKeys",
+            "value": 11.505624435424805,
+            "unit": "ns",
+            "range": "± 0.1880512398897306"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CachingStringDeserializerBenchmarks.RepeatedKey",
+            "value": 11.269980758428574,
+            "unit": "ns",
+            "range": "± 0.09889712824247167"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CachingStringDeserializerBenchmarks.InternCachedKeys",
+            "value": 8.531251512467861,
+            "unit": "ns",
+            "range": "± 0.018774688653802926"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CachingStringDeserializerBenchmarks.HeaderRouteValueLookup",
+            "value": 14.636928290128708,
+            "unit": "ns",
+            "range": "± 0.025997938490053305"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CachingStringDeserializerBenchmarks.RoutedHeaderSlotLookup",
+            "value": 3.810443177819252,
+            "unit": "ns",
+            "range": "± 0.011464240324266827"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollCompatibilityBatch(RecordCount: 64, AsynchronousResponse: False, AcquisitionShape: SparseRanges)",
+            "value": 75643.66485595703,
+            "unit": "ns",
+            "range": "± 268.01220764297153"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollBorrowedBatch(RecordCount: 64, AsynchronousResponse: False, AcquisitionShape: SparseRanges)",
+            "value": 60099.36120605469,
+            "unit": "ns",
+            "range": "± 108.67409289319346"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollCompatibilityBatch(RecordCount: 64, AsynchronousResponse: False, AcquisitionShape: InterleavedRanges)",
+            "value": 84113.84057617188,
+            "unit": "ns",
+            "range": "± 350.5024214728453"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollBorrowedBatch(RecordCount: 64, AsynchronousResponse: False, AcquisitionShape: InterleavedRanges)",
+            "value": 83118.64660644531,
+            "unit": "ns",
+            "range": "± 278.2274818551504"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollCompatibilityBatch(RecordCount: 64, AsynchronousResponse: True, AcquisitionShape: SparseRanges)",
+            "value": 70647.46923828125,
+            "unit": "ns",
+            "range": "± 254.54887402369903"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollBorrowedBatch(RecordCount: 64, AsynchronousResponse: True, AcquisitionShape: SparseRanges)",
+            "value": 60722.18338012695,
+            "unit": "ns",
+            "range": "± 107.25388051658766"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollCompatibilityBatch(RecordCount: 64, AsynchronousResponse: True, AcquisitionShape: InterleavedRanges)",
+            "value": 85542.86010742188,
+            "unit": "ns",
+            "range": "± 185.073504195996"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollBorrowedBatch(RecordCount: 64, AsynchronousResponse: True, AcquisitionShape: InterleavedRanges)",
+            "value": 91929.91687011719,
+            "unit": "ns",
+            "range": "± 1819.8231695974805"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollCompatibilityBatch(RecordCount: 1024, AsynchronousResponse: False, AcquisitionShape: SparseRanges)",
+            "value": 1139917.4921875,
+            "unit": "ns",
+            "range": "± 3888.4656252240206"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollBorrowedBatch(RecordCount: 1024, AsynchronousResponse: False, AcquisitionShape: SparseRanges)",
+            "value": 920909.6420898438,
+            "unit": "ns",
+            "range": "± 2651.5847189336555"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollCompatibilityBatch(RecordCount: 1024, AsynchronousResponse: False, AcquisitionShape: InterleavedRanges)",
+            "value": 1361425.6181640625,
+            "unit": "ns",
+            "range": "± 1939.9912101807938"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollBorrowedBatch(RecordCount: 1024, AsynchronousResponse: False, AcquisitionShape: InterleavedRanges)",
+            "value": 1527472.31640625,
+            "unit": "ns",
+            "range": "± 18842.63758554918"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollCompatibilityBatch(RecordCount: 1024, AsynchronousResponse: True, AcquisitionShape: SparseRanges)",
+            "value": 1115783.3251953125,
+            "unit": "ns",
+            "range": "± 3369.7963991010515"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollBorrowedBatch(RecordCount: 1024, AsynchronousResponse: True, AcquisitionShape: SparseRanges)",
+            "value": 963308.8095703125,
+            "unit": "ns",
+            "range": "± 2056.4432562177085"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollCompatibilityBatch(RecordCount: 1024, AsynchronousResponse: True, AcquisitionShape: InterleavedRanges)",
+            "value": 1351060.8095703125,
+            "unit": "ns",
+            "range": "± 6729.969702719068"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareConsumerSparsePollBenchmarks.PollBorrowedBatch(RecordCount: 1024, AsynchronousResponse: True, AcquisitionShape: InterleavedRanges)",
+            "value": 1477736.15234375,
+            "unit": "ns",
+            "range": "± 25792.5706491601"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementAllocationBenchmarks.AccumulateFreshBatch(RecordCount: 64, Mode: Implicit)",
+            "value": 1208.3846530914307,
+            "unit": "ns",
+            "range": "± 1.4843398246989594"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementAllocationBenchmarks.MaterializeWireBatch(RecordCount: 64, Mode: Implicit)",
+            "value": 1352,
+            "unit": "ns",
+            "range": "± 496.6437619003866"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementAllocationBenchmarks.AccumulateFreshBatch(RecordCount: 64, Mode: Explicit)",
+            "value": 1611.511224746704,
+            "unit": "ns",
+            "range": "± 5.327714128613133"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementAllocationBenchmarks.MaterializeWireBatch(RecordCount: 64, Mode: Explicit)",
+            "value": 4412,
+            "unit": "ns",
+            "range": "± 9033.85839692861"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementAllocationBenchmarks.AccumulateFreshBatch(RecordCount: 1024, Mode: Implicit)",
+            "value": 18196.896575927734,
+            "unit": "ns",
+            "range": "± 57.645738951662764"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementAllocationBenchmarks.MaterializeWireBatch(RecordCount: 1024, Mode: Implicit)",
+            "value": 1352,
+            "unit": "ns",
+            "range": "± 371.2376991877921"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementAllocationBenchmarks.AccumulateFreshBatch(RecordCount: 1024, Mode: Explicit)",
+            "value": 24296.3076171875,
+            "unit": "ns",
+            "range": "± 68.7772758092192"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgementAllocationBenchmarks.MaterializeWireBatch(RecordCount: 1024, Mode: Explicit)",
+            "value": 23520,
+            "unit": "ns",
+            "range": "± 434.70719425475596"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgeCommitBenchmarks.CommitMatchingPlan(ExplicitAcknowledgement: False)",
+            "value": 157.338623046875,
+            "unit": "ns",
+            "range": "± 2.0105373743283765"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgeCommitBenchmarks.CommitNonMatchingPlan(ExplicitAcknowledgement: False)",
+            "value": 172.0997314453125,
+            "unit": "ns",
+            "range": "± 3.4738537835093273"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgeCommitBenchmarks.CommitEmptyPlan(ExplicitAcknowledgement: False)",
+            "value": 118.412841796875,
+            "unit": "ns",
+            "range": "± 2.258782260281827"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgeCommitBenchmarks.CommitMatchingPlan(ExplicitAcknowledgement: True)",
+            "value": 160.80859375,
+            "unit": "ns",
+            "range": "± 4.198013964378157"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgeCommitBenchmarks.CommitNonMatchingPlan(ExplicitAcknowledgement: True)",
+            "value": 178.134521484375,
+            "unit": "ns",
+            "range": "± 6.88469467102475"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ShareAcknowledgeCommitBenchmarks.CommitEmptyPlan(ExplicitAcknowledgement: True)",
+            "value": 117.987548828125,
+            "unit": "ns",
+            "range": "± 4.626206451330895"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Snappy_Compress_1KB",
+            "value": 295.7338683605194,
+            "unit": "ns",
+            "range": "± 6.908393017119936"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Snappy_Compress_1MB",
+            "value": 97693.34259033203,
+            "unit": "ns",
+            "range": "± 236.64940216548678"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Snappy_Decompress_1KB",
+            "value": 196.75541853904724,
+            "unit": "ns",
+            "range": "± 0.88088213800128"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Snappy_Decompress_1MB",
+            "value": 119052.21472167969,
+            "unit": "ns",
+            "range": "± 1545.3615372367872"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Zstd_PreCompress_1MB",
+            "value": 1858644.40234375,
+            "unit": "ns",
+            "range": "± 9909.529394062803"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Zstd_PreCompress_5MB",
+            "value": 8366500.828125,
+            "unit": "ns",
+            "range": "± 53566.24746441487"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Lz4_PreCompress_1MB",
+            "value": 277757.9736328125,
+            "unit": "ns",
+            "range": "± 286.63740203587076"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Lz4_PreCompress_5MB",
+            "value": 1450447.46875,
+            "unit": "ns",
+            "range": "± 2817.0903600408105"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Snappy_PreCompress_1MB",
+            "value": 155296.89428710938,
+            "unit": "ns",
+            "range": "± 966.3348381197893"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Snappy_PreCompress_5MB",
+            "value": 776235.224609375,
+            "unit": "ns",
+            "range": "± 3190.735777122404"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Gzip_PreCompress_1MB",
+            "value": 2134540.15234375,
+            "unit": "ns",
+            "range": "± 8964.667282366265"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Brotli_PreCompress_1MB",
+            "value": 1043477.232421875,
+            "unit": "ns",
+            "range": "± 1631.2794189515926"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Zstd_FetchedBatchRead",
+            "value": 14758.931747436523,
+            "unit": "ns",
+            "range": "± 10.931876591867402"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Zstd_FetchedStreamedBatchRead",
+            "value": 36653.09979248047,
+            "unit": "ns",
+            "range": "± 98.20651900522753"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Gzip_FetchedBatchRead",
+            "value": 53504.44436645508,
+            "unit": "ns",
+            "range": "± 171.56047353500261"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Brotli_FetchedBatchRead",
+            "value": 58148.19372558594,
+            "unit": "ns",
+            "range": "± 426.67727997851574"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Lz4_FetchedBatchRead",
+            "value": 27646.92852783203,
+            "unit": "ns",
+            "range": "± 101.73994128122482"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.CompressionBenchmarks.Snappy_FetchedBatchRead",
+            "value": 18696.44287109375,
+            "unit": "ns",
+            "range": "± 58.156240609032835"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaFaultPlanBenchmarks.ApplyEmptyPlan",
+            "value": 8.47436997294426,
+            "unit": "ns",
+            "range": "± 0.00401372698119258"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaFaultPlanBenchmarks.MatchShareSelector",
+            "value": 16.709404230117798,
+            "unit": "ns",
+            "range": "± 0.10932203820011932"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaFaultPlanBenchmarks.RejectShareSelector",
+            "value": 14.281206831336021,
+            "unit": "ns",
+            "range": "± 0.04418671515522136"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaFaultPlanBenchmarks.RejectEmptyShareIndex",
+            "value": 3.548584282398224,
+            "unit": "ns",
+            "range": "± 0.01911877540305057"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaFaultPlanBenchmarks.ConsumeShareOneShotPlan",
+            "value": 20230.2734375,
+            "unit": "ns",
+            "range": "± 126.82725807649669"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaFaultPlanBenchmarks.ProduceEmptyPlan",
+            "value": 811.4680252075195,
+            "unit": "ns",
+            "range": "± 4.601726403657912"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaFaultPlanBenchmarks.ProduceUnrelatedFaultPlan",
+            "value": 818.6690521240234,
+            "unit": "ns",
+            "range": "± 7.612718135396133"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaFaultPlanBenchmarks.ProduceTransactionEmptyPlan",
+            "value": 1180.630846977234,
+            "unit": "ns",
+            "range": "± 4.212776514180325"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.KafkaFaultPlanBenchmarks.ProduceTransactionUnrelatedFaultPlan",
+            "value": 1164.193120956421,
+            "unit": "ns",
+            "range": "± 0.9450288434967904"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedBatchRoutingBenchmarks.RouteBatch(RecordCount: 1, FilterAll: False, Monitored: False)",
+            "value": 338.5168180465698,
+            "unit": "ns",
+            "range": "± 0.8634220240016405"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedBatchRoutingBenchmarks.RouteBatch(RecordCount: 1, FilterAll: False, Monitored: True)",
+            "value": 374.7849540710449,
+            "unit": "ns",
+            "range": "± 0.6151000861329754"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedBatchRoutingBenchmarks.RouteBatch(RecordCount: 1, FilterAll: True, Monitored: False)",
+            "value": 195.69928300380707,
+            "unit": "ns",
+            "range": "± 0.22206699673979446"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedBatchRoutingBenchmarks.RouteBatch(RecordCount: 1, FilterAll: True, Monitored: True)",
+            "value": 198.41633129119873,
+            "unit": "ns",
+            "range": "± 0.3688036922603891"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedBatchRoutingBenchmarks.RouteBatch(RecordCount: 64, FilterAll: False, Monitored: False)",
+            "value": 7318.775604248047,
+            "unit": "ns",
+            "range": "± 11.093647118007922"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedBatchRoutingBenchmarks.RouteBatch(RecordCount: 64, FilterAll: False, Monitored: True)",
+            "value": 6902.946556091309,
+            "unit": "ns",
+            "range": "± 6.743876548342409"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedBatchRoutingBenchmarks.RouteBatch(RecordCount: 64, FilterAll: True, Monitored: False)",
+            "value": 1344.5009784698486,
+            "unit": "ns",
+            "range": "± 1.8776519064849946"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.PartitionedBatchRoutingBenchmarks.RouteBatch(RecordCount: 64, FilterAll: True, Monitored: True)",
+            "value": 1332.0330791473389,
+            "unit": "ns",
+            "range": "± 2.0352549938791165"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsGroupTopologyDescriptionUpdateProtocolBenchmarks.WriteTopologyDescriptionUpdateV0",
+            "value": 234.05582749843597,
+            "unit": "ns",
+            "range": "± 0.45180939945573256"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StreamsGroupTopologyDescriptionUpdateProtocolBenchmarks.ReadTopologyDescriptionUpdateResponseV0",
+            "value": 6.7489488907158375,
+            "unit": "ns",
+            "range": "± 0.08037055184810687"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AwsKmsProviderBenchmarks.UnwrapNonExposableResponse",
+            "value": 120.68372344970703,
+            "unit": "ns",
+            "range": "± 1.1001294788843934"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSparseTransportCommitBenchmarks.NotifyWhileTransportBusy(BucketCount: 8, SetType: \"CustomSet\")",
+            "value": 16.77407644689083,
+            "unit": "ns",
+            "range": "± 0.11066471240335084"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSparseTransportCommitBenchmarks.NotifyWhileTransportBusy(BucketCount: 8, SetType: \"HashSet\")",
+            "value": 19.224485218524933,
+            "unit": "ns",
+            "range": "± 0.30386515236913614"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSparseTransportCommitBenchmarks.NotifyWhileTransportBusy(BucketCount: 8, SetType: \"SortedSet\")",
+            "value": 17.014612823724747,
+            "unit": "ns",
+            "range": "± 0.2667089564089277"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSparseTransportCommitBenchmarks.NotifyWhileTransportBusy(BucketCount: 1000001, SetType: \"CustomSet\")",
+            "value": 17.293063014745712,
+            "unit": "ns",
+            "range": "± 0.24311188598269876"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSparseTransportCommitBenchmarks.NotifyWhileTransportBusy(BucketCount: 1000001, SetType: \"HashSet\")",
+            "value": 19.706384882330894,
+            "unit": "ns",
+            "range": "± 0.17909032383660953"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.OutboxSparseTransportCommitBenchmarks.NotifyWhileTransportBusy(BucketCount: 1000001, SetType: \"SortedSet\")",
+            "value": 17.52951017022133,
+            "unit": "ns",
+            "range": "± 0.2030161357576567"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaResolutionFiniteTtlBenchmarks<Int32>.Refresh",
+            "value": 669.5282340049744,
+            "unit": "ns",
+            "range": "± 3.0499382106198305"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaResolutionFiniteTtlBenchmarks<Int32>.ResolveHit",
+            "value": 76.06632548570633,
+            "unit": "ns",
+            "range": "± 0.0757675759145939"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SchemaResolutionFiniteTtlBenchmarks<Int32>.LookupHit",
+            "value": 59.20121347904205,
+            "unit": "ns",
+            "range": "± 0.21811134819451344"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufSchemaRegistrySerializerBenchmarks.SerializeCached",
+            "value": 22.542599350214005,
+            "unit": "ns",
+            "range": "± 0.12298361168371412"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufSchemaRegistrySerializerBenchmarks.SerializeCachedHeader",
+            "value": 38.261326134204865,
+            "unit": "ns",
+            "range": "± 1.2049871508558423"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufSchemaRegistrySerializerBenchmarks.SerializeCachedLatestVersion",
+            "value": 22.323021739721298,
+            "unit": "ns",
+            "range": "± 0.15999972659225076"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufSchemaRegistrySerializerBenchmarks.SerializeCachedWithInlineValidation",
+            "value": 9211.899765014648,
+            "unit": "ns",
+            "range": "± 17.859684545809433"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufSchemaRegistrySerializerBenchmarks.SerializeCachedWithoutInlineValidation",
+            "value": 1690.2847843170166,
+            "unit": "ns",
+            "range": "± 16.94227757113713"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProtobufSchemaRegistrySerializerBenchmarks.PrepareCached",
+            "value": 4.606092445552349,
+            "unit": "ns",
+            "range": "± 0.004430423076097245"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerSingleBenchmarks.Confluent_ProduceSingleLinger5(MessageSize: 100)",
+            "value": 5597821.7109375,
+            "unit": "ns",
+            "range": "± 239682.61713081982"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerSingleBenchmarks.Dekaf_ProduceSingleLinger5(MessageSize: 100)",
+            "value": 118569.73498535156,
+            "unit": "ns",
+            "range": "± 1936.4993861037476"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerSingleBenchmarks.Confluent_ProduceSingleLinger5(MessageSize: 1000)",
+            "value": 5300362.7421875,
+            "unit": "ns",
+            "range": "± 17963.798464116735"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerSingleBenchmarks.Dekaf_ProduceSingleLinger5(MessageSize: 1000)",
+            "value": 122033.35107421875,
+            "unit": "ns",
+            "range": "± 1025.5938974600904"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerSingleBenchmarks.Confluent_ProduceSingleNoLinger(MessageSize: 100)",
+            "value": 157010.64672851562,
+            "unit": "ns",
+            "range": "± 4875.765143268378"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerSingleBenchmarks.Dekaf_ProduceSingleNoLinger(MessageSize: 100)",
+            "value": 116450.67492675781,
+            "unit": "ns",
+            "range": "± 1245.590968447205"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerSingleBenchmarks.Confluent_ProduceSingleNoLinger(MessageSize: 1000)",
+            "value": 160969.78198242188,
+            "unit": "ns",
+            "range": "± 4593.9177939349165"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerSingleBenchmarks.Dekaf_ProduceSingleNoLinger(MessageSize: 1000)",
+            "value": 120685.44750976562,
+            "unit": "ns",
+            "range": "± 1935.988552674213"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TxnOffsetCommitV5Benchmarks.Tv1ThreeRpcs(SimulatedRpcLatencyMs: 0)",
+            "value": 402.39961862564087,
+            "unit": "ns",
+            "range": "± 11.993208887802401"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TxnOffsetCommitV5Benchmarks.Tv2TwoRpcs(SimulatedRpcLatencyMs: 0)",
+            "value": 345.3054962158203,
+            "unit": "ns",
+            "range": "± 9.4433615566764"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TxnOffsetCommitV5Benchmarks.Tv1ThreeRpcs(SimulatedRpcLatencyMs: 1)",
+            "value": 3245194.271484375,
+            "unit": "ns",
+            "range": "± 12416.035765189648"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TxnOffsetCommitV5Benchmarks.Tv2TwoRpcs(SimulatedRpcLatencyMs: 1)",
+            "value": 2158433.8984375,
+            "unit": "ns",
+            "range": "± 8649.56922254597"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Confluent_ProduceBatchAllIdempotent(MessageSize: 100, BatchSize: 100)",
+            "value": 5598166.5546875,
+            "unit": "ns",
+            "range": "± 48987.53841082411"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Dekaf_ProduceBatchAllIdempotent(MessageSize: 100, BatchSize: 100)",
+            "value": 2556942.298828125,
+            "unit": "ns",
+            "range": "± 20830.425740536753"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Confluent_ProduceBatchAllIdempotent(MessageSize: 100, BatchSize: 1000)",
+            "value": 6517685.19921875,
+            "unit": "ns",
+            "range": "± 16662.74344492125"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Dekaf_ProduceBatchAllIdempotent(MessageSize: 100, BatchSize: 1000)",
+            "value": 3284172.9765625,
+            "unit": "ns",
+            "range": "± 47897.25455174504"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Confluent_ProduceBatchAllIdempotent(MessageSize: 1000, BatchSize: 100)",
+            "value": 5918243.26953125,
+            "unit": "ns",
+            "range": "± 22651.056771637286"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Dekaf_ProduceBatchAllIdempotent(MessageSize: 1000, BatchSize: 100)",
+            "value": 2441838.41796875,
+            "unit": "ns",
+            "range": "± 32255.721222767428"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Confluent_ProduceBatchAllIdempotent(MessageSize: 1000, BatchSize: 1000)",
+            "value": 7331559.515625,
+            "unit": "ns",
+            "range": "± 837686.7208064978"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Dekaf_ProduceBatchAllIdempotent(MessageSize: 1000, BatchSize: 1000)",
+            "value": 9758049.4921875,
+            "unit": "ns",
+            "range": "± 227834.45886765543"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Confluent_FireAndForgetAllIdempotent(MessageSize: 100, BatchSize: 100)",
+            "value": 66645.5386352539,
+            "unit": "ns",
+            "range": "± 2698.831827819504"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Dekaf_FireAndForgetAllIdempotent(MessageSize: 100, BatchSize: 100)",
+            "value": 80291.01965332031,
+            "unit": "ns",
+            "range": "± 2416.8491827450675"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Confluent_FireAndForgetAllIdempotent(MessageSize: 100, BatchSize: 1000)",
+            "value": 664575.4516601562,
+            "unit": "ns",
+            "range": "± 14557.298987039714"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Dekaf_FireAndForgetAllIdempotent(MessageSize: 100, BatchSize: 1000)",
+            "value": 823393.068359375,
+            "unit": "ns",
+            "range": "± 85741.56609651234"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Confluent_FireAndForgetAllIdempotent(MessageSize: 1000, BatchSize: 100)",
+            "value": 529720.1071777344,
+            "unit": "ns",
+            "range": "± 20311.53962927722"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Dekaf_FireAndForgetAllIdempotent(MessageSize: 1000, BatchSize: 100)",
+            "value": 513303.853515625,
+            "unit": "ns",
+            "range": "± 108627.6905214372"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Confluent_FireAndForgetAllIdempotent(MessageSize: 1000, BatchSize: 1000)",
+            "value": 6031317.6279296875,
+            "unit": "ns",
+            "range": "± 885414.1793455405"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerBenchmarks.Dekaf_FireAndForgetAllIdempotent(MessageSize: 1000, BatchSize: 1000)",
+            "value": 3345994.5,
+            "unit": "ns",
+            "range": "± 405211.7565284035"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerModeBenchmarks.NonIdempotent_AcksLeader(MessageSize: 100)",
+            "value": 790.9353254394531,
+            "unit": "ns",
+            "range": "± 339.03480108186983"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerModeBenchmarks.NonIdempotent_AcksAll(MessageSize: 100)",
+            "value": 531.999537109375,
+            "unit": "ns",
+            "range": "± 137.96759701375157"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerModeBenchmarks.Idempotent_AcksAll(MessageSize: 100)",
+            "value": 635.5243129882813,
+            "unit": "ns",
+            "range": "± 113.3242683601335"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerModeBenchmarks.NonIdempotent_AcksLeader(MessageSize: 1000)",
+            "value": 4523.1062421875,
+            "unit": "ns",
+            "range": "± 216.98186108982938"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerModeBenchmarks.NonIdempotent_AcksAll(MessageSize: 1000)",
+            "value": 4596.30818359375,
+            "unit": "ns",
+            "range": "± 455.25175858091285"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ProducerModeBenchmarks.Idempotent_AcksAll(MessageSize: 1000)",
+            "value": 4526.59103515625,
+            "unit": "ns",
+            "range": "± 57.92170751645802"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryDetailedClientQuotaBenchmarks.Alter(EntityCount: 1)",
+            "value": 555.2790422439575,
+            "unit": "ns",
+            "range": "± 11.062121189636047"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryDetailedClientQuotaBenchmarks.ContendedAlter(EntityCount: 1)",
+            "value": 2433.6505165100098,
+            "unit": "ns",
+            "range": "± 137.72546155692157"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryDetailedClientQuotaBenchmarks.Alter(EntityCount: 32)",
+            "value": 12732.320037841797,
+            "unit": "ns",
+            "range": "± 280.0444296331087"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.InMemoryDetailedClientQuotaBenchmarks.ContendedAlter(EntityCount: 32)",
+            "value": 41836.61535644531,
+            "unit": "ns",
+            "range": "± 1882.2626740620897"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.Collect(ResourceLabels: False)",
+            "value": 193.84409308433533,
+            "unit": "ns",
+            "range": "± 1.828451928981937"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.MetricObject(ResourceLabels: False)",
+            "value": 4.61675039678812,
+            "unit": "ns",
+            "range": "± 0.1437042421460364"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.Encode(ResourceLabels: False)",
+            "value": 917.6883659362793,
+            "unit": "ns",
+            "range": "± 18.31639059638464"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.Collect(ResourceLabels: True)",
+            "value": 184.66205501556396,
+            "unit": "ns",
+            "range": "± 2.9651578259006395"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.MetricObject(ResourceLabels: True)",
+            "value": 4.471678014844656,
+            "unit": "ns",
+            "range": "± 0.05494132469022511"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryResourceBenchmarks.Encode(ResourceLabels: True)",
+            "value": 1184.7136573791504,
+            "unit": "ns",
+            "range": "± 18.220057774709854"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerBenchmarks.Confluent_ConsumeAll(MessageCount: 100, MessageSize: 100)",
+            "value": 53061,
+            "unit": "ns",
+            "range": "± 4484.933773466555"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerBenchmarks.Dekaf_ConsumeAll(MessageCount: 100, MessageSize: 100)",
+            "value": 23075,
+            "unit": "ns",
+            "range": "± 1206.4453888139637"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerBenchmarks.Confluent_ConsumeAll(MessageCount: 100, MessageSize: 1000)",
+            "value": 62504,
+            "unit": "ns",
+            "range": "± 1541.0145853887796"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerBenchmarks.Dekaf_ConsumeAll(MessageCount: 100, MessageSize: 1000)",
+            "value": 39090,
+            "unit": "ns",
+            "range": "± 1012.5294116833395"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerBenchmarks.Confluent_ConsumeAll(MessageCount: 1000, MessageSize: 100)",
+            "value": 431986,
+            "unit": "ns",
+            "range": "± 7829.016258217157"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerBenchmarks.Dekaf_ConsumeAll(MessageCount: 1000, MessageSize: 100)",
+            "value": 150979,
+            "unit": "ns",
+            "range": "± 1918.9152193485827"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerBenchmarks.Confluent_ConsumeAll(MessageCount: 1000, MessageSize: 1000)",
+            "value": 526654,
+            "unit": "ns",
+            "range": "± 12195.356322768339"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerBenchmarks.Dekaf_ConsumeAll(MessageCount: 1000, MessageSize: 1000)",
+            "value": 252173,
+            "unit": "ns",
+            "range": "± 5367.143653751034"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.AwaitProduceCompletion(Tracing: False)",
+            "value": 153.6554069519043,
+            "unit": "ns",
+            "range": "± 0.9866180358453859"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.RecordBatchDelivered(Tracing: False)",
+            "value": 4.459406949579716,
+            "unit": "ns",
+            "range": "± 0.04792315696155238"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.EmitConsumerFetchMetrics(Tracing: False)",
+            "value": 58.92337518930435,
+            "unit": "ns",
+            "range": "± 0.5324735816850579"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.AwaitProduceCompletion(Tracing: True)",
+            "value": 324.16671323776245,
+            "unit": "ns",
+            "range": "± 2.666745694998929"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.RecordBatchDelivered(Tracing: True)",
+            "value": 4.710731722414494,
+            "unit": "ns",
+            "range": "± 0.05313187171574196"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientTelemetryMetricsBenchmarks.EmitConsumerFetchMetrics(Tracing: True)",
+            "value": 61.41875910758972,
+            "unit": "ns",
+            "range": "± 0.8105775831350932"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Fetch(Shared: False)",
+            "value": 0.963425699621439,
+            "unit": "ns",
+            "range": "± 0.006187763158644823"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Produce(Shared: False)",
+            "value": 0.962873075157404,
+            "unit": "ns",
+            "range": "± 0.0048738868945409275"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Commit(Shared: False)",
+            "value": 0.9794338094070554,
+            "unit": "ns",
+            "range": "± 0.008375693747877722"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.OffsetQuery(Shared: False)",
+            "value": 0.9821386560797691,
+            "unit": "ns",
+            "range": "± 0.0065016555762637705"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.ObservedControlContext(Shared: False)",
+            "value": 1.003842351026833,
+            "unit": "ns",
+            "range": "± 0.007436435666758807"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Fetch(Shared: True)",
+            "value": 1.0833245310932398,
+            "unit": "ns",
+            "range": "± 0.030362548409872847"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Produce(Shared: True)",
+            "value": 0.9576318617910147,
+            "unit": "ns",
+            "range": "± 0.005659000642344457"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.Commit(Shared: True)",
+            "value": 0.9635151224210858,
+            "unit": "ns",
+            "range": "± 0.008432693459510775"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.OffsetQuery(Shared: True)",
+            "value": 1.2142470963299274,
+            "unit": "ns",
+            "range": "± 0.010554253113458669"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.SharedClientTelemetryBenchmarks.ObservedControlContext(Shared: True)",
+            "value": 17.141946777701378,
+            "unit": "ns",
+            "range": "± 0.16804852316502594"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedClientQuotaBenchmarks.Alter(EntityCount: 1, Mixed: False)",
+            "value": 753.2425546646118,
+            "unit": "ns",
+            "range": "± 20.467162066554998"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedClientQuotaBenchmarks.Alter(EntityCount: 1, Mixed: True)",
+            "value": 844.3031177520752,
+            "unit": "ns",
+            "range": "± 36.614755457593866"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedClientQuotaBenchmarks.Alter(EntityCount: 32, Mixed: False)",
+            "value": 15450.490112304688,
+            "unit": "ns",
+            "range": "± 272.0929049447703"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.AdminDetailedClientQuotaBenchmarks.Alter(EntityCount: 32, Mixed: True)",
+            "value": 15451.76579284668,
+            "unit": "ns",
+            "range": "± 220.73642039259477"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerThrottleBenchmarks.ShouldClientThrottleVersionGated",
+            "value": 0.5649075452238321,
+            "unit": "ns",
+            "range": "± 0.012155095087837228"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.BrokerThrottleBenchmarks.ShouldClientThrottleSchemaDefault",
+            "value": 0.4532728302292526,
+            "unit": "ns",
+            "range": "± 0.017504305787299224"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 1, Transactional: False, SharedClient: False)",
+            "value": 162.35719833374023,
+            "unit": "ns",
+            "range": "± 1.560764111397869"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 1, Transactional: False, SharedClient: True)",
+            "value": 163.64783721923828,
+            "unit": "ns",
+            "range": "± 4.752497883377024"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 1, Transactional: True, SharedClient: False)",
+            "value": 166.08284057617186,
+            "unit": "ns",
+            "range": "± 1.5144760106733486"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 1, Transactional: True, SharedClient: True)",
+            "value": 169.60865814208984,
+            "unit": "ns",
+            "range": "± 2.7691208170292443"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 2, Transactional: False, SharedClient: False)",
+            "value": 205.29065002441405,
+            "unit": "ns",
+            "range": "± 1.018703033744699"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 2, Transactional: False, SharedClient: True)",
+            "value": 208.34575103759767,
+            "unit": "ns",
+            "range": "± 0.2998331526464484"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 2, Transactional: True, SharedClient: False)",
+            "value": 210.88505004882813,
+            "unit": "ns",
+            "range": "± 4.160877305720714"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 1, TopicCount: 2, Transactional: True, SharedClient: True)",
+            "value": 208.244612121582,
+            "unit": "ns",
+            "range": "± 0.780937011179683"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 1, Transactional: False, SharedClient: False)",
+            "value": 328.57604095458987,
+            "unit": "ns",
+            "range": "± 2.206237970316415"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 1, Transactional: False, SharedClient: True)",
+            "value": 323.2045330810547,
+            "unit": "ns",
+            "range": "± 1.4766745895442435"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 1, Transactional: True, SharedClient: False)",
+            "value": 331.98025878906253,
+            "unit": "ns",
+            "range": "± 0.7067881851046672"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 1, Transactional: True, SharedClient: True)",
+            "value": 347.2083123779297,
+            "unit": "ns",
+            "range": "± 3.7328282035423728"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 2, Transactional: False, SharedClient: False)",
+            "value": 529.1496307373047,
+            "unit": "ns",
+            "range": "± 5.298518267441762"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 2, Transactional: False, SharedClient: True)",
+            "value": 509.224997253418,
+            "unit": "ns",
+            "range": "± 2.088628924840989"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 2, Transactional: True, SharedClient: False)",
+            "value": 528.5042315673828,
+            "unit": "ns",
+            "range": "± 4.7898867067702895"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ProducerProduceAsyncHotPathBenchmarks.ProduceBatch(PartitionCount: 12, TopicCount: 2, Transactional: True, SharedClient: True)",
+            "value": 510.3509155273438,
+            "unit": "ns",
+            "range": "± 0.34701343047008476"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.QueueBatch(Subscribed: False)",
+            "value": 0.9589557480067015,
+            "unit": "ns",
+            "range": "± 0.005070708861217285"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.QueueCoalescedRequest(Subscribed: False)",
+            "value": 0.27390192286111414,
+            "unit": "ns",
+            "range": "± 0.0016783842242218182"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.CollectQueueSnapshot(Subscribed: False)",
+            "value": 23.327090233564377,
+            "unit": "ns",
+            "range": "± 0.31012412378006443"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.FetchRequest(Subscribed: False)",
+            "value": 21.626024216413498,
+            "unit": "ns",
+            "range": "± 0.20356368295231653"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.UnknownBrokerFetchRequest(Subscribed: False)",
+            "value": 21.898981273174286,
+            "unit": "ns",
+            "range": "± 0.36838834247455254"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.UnthrottledResponse(Subscribed: False)",
+            "value": 0.9579185824841261,
+            "unit": "ns",
+            "range": "± 0.004769524914269146"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.ForegroundWait(Subscribed: False)",
+            "value": 1.186284831725061,
+            "unit": "ns",
+            "range": "± 0.008034395752965589"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.Rebalance(Subscribed: False)",
+            "value": 1.1947542410343885,
+            "unit": "ns",
+            "range": "± 0.014370453594068631"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.QueueBatch(Subscribed: True)",
+            "value": 14.577228881418705,
+            "unit": "ns",
+            "range": "± 0.11607056138765351"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.QueueCoalescedRequest(Subscribed: True)",
+            "value": 2.152645520865917,
+            "unit": "ns",
+            "range": "± 0.014663698485802977"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.CollectQueueSnapshot(Subscribed: True)",
+            "value": 70.25239992141724,
+            "unit": "ns",
+            "range": "± 1.2682051963546122"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.FetchRequest(Subscribed: True)",
+            "value": 77.40111696720123,
+            "unit": "ns",
+            "range": "± 1.1399554844457358"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.UnknownBrokerFetchRequest(Subscribed: True)",
+            "value": 58.10900270938873,
+            "unit": "ns",
+            "range": "± 0.1925290979954653"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.UnthrottledResponse(Subscribed: True)",
+            "value": 10.057621821761131,
+            "unit": "ns",
+            "range": "± 0.08278366386138214"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.ForegroundWait(Subscribed: True)",
+            "value": 67.06241607666016,
+            "unit": "ns",
+            "range": "± 1.0301860904478455"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.StandardClientTelemetryBenchmarks.Rebalance(Subscribed: True)",
+            "value": 64.63872319459915,
+            "unit": "ns",
+            "range": "± 0.634910723023794"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerPollBenchmarks.Confluent_PollSingle(PollsPerIteration: 400000, MessageSize: 100)",
+            "value": 5476.57827125,
+            "unit": "ns",
+            "range": "± 50.84376544243604"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerPollBenchmarks.Dekaf_PollSingle(PollsPerIteration: 400000, MessageSize: 100)",
+            "value": 197.77407,
+            "unit": "ns",
+            "range": "± 5.633431226090714"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerPollBenchmarks.Confluent_PollSingle(PollsPerIteration: 400000, MessageSize: 1000)",
+            "value": 3256.299915,
+            "unit": "ns",
+            "range": "± 1057.4189002804674"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.ConsumerPollBenchmarks.Dekaf_PollSingle(PollsPerIteration: 400000, MessageSize: 1000)",
+            "value": 477.3938275,
+            "unit": "ns",
+            "range": "± 21.57371852803041"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientInstanceIdentityBenchmarks.ReadUnavailable",
+            "value": 1.1713330373167992,
+            "unit": "ns",
+            "range": "± 0.016244270723270404"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.ClientInstanceIdentityBenchmarks.ReadAvailable",
+            "value": 1.197199273854494,
+            "unit": "ns",
+            "range": "± 0.007022036954216879"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Unit.VaultTransitHttpClientBenchmarks.EncryptAsync",
+            "value": 1352.7625722885132,
+            "unit": "ns",
+            "range": "± 17.187960632328483"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.AsyncProducerSerdePoolingBenchmarks.FireAsync_CompletedSerializerWithCapacityTightHeaders",
+            "value": 4056,
+            "unit": "ns",
+            "range": "± 1465.2899694068901"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.AsyncProducerSerdePoolingBenchmarks.FireAsync_CompletedSerializer",
+            "value": 250.20686782836913,
+            "unit": "ns",
+            "range": "± 3.7536048420032446"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.AsyncProducerSerdePoolingBenchmarks.FireAsync_CompletedSerializerWithHeaders",
+            "value": 279.1692207336426,
+            "unit": "ns",
+            "range": "± 4.114121380230099"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.AsyncProducerSerdePoolingBenchmarks.FireAsync_YieldingSerializer",
+            "value": 1341.3033575439454,
+            "unit": "ns",
+            "range": "± 46.96442545769184"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.AsyncProducerSerdePoolingBenchmarks.HeaderPool_SaturatedSupportedConcurrency",
+            "value": 19.859468364715575,
+            "unit": "ns",
+            "range": "± 0.08024204868923215"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.ProducerProduceAsync(UsePreparedSerializer: False, TracingEnabled: False)",
+            "value": 931.29146,
+            "unit": "ns",
+            "range": "± 34.57228849406956"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsync(UsePreparedSerializer: False, TracingEnabled: False)",
+            "value": 927.5773200000001,
+            "unit": "ns",
+            "range": "± 37.55154143578632"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsyncComponentwise(UsePreparedSerializer: False, TracingEnabled: False)",
+            "value": 938.0008399999999,
+            "unit": "ns",
+            "range": "± 38.31269767196924"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsyncComponentwiseCancellable(UsePreparedSerializer: False, TracingEnabled: False)",
+            "value": 950.87328,
+            "unit": "ns",
+            "range": "± 23.922503334004954"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.ProducerProduceAsync(UsePreparedSerializer: False, TracingEnabled: True)",
+            "value": 8403.31588,
+            "unit": "ns",
+            "range": "± 958.236566819185"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsync(UsePreparedSerializer: False, TracingEnabled: True)",
+            "value": 1725.36804,
+            "unit": "ns",
+            "range": "± 45.65208122485084"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsyncComponentwise(UsePreparedSerializer: False, TracingEnabled: True)",
+            "value": 1777.2453799999998,
+            "unit": "ns",
+            "range": "± 62.35424433493482"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsyncComponentwiseCancellable(UsePreparedSerializer: False, TracingEnabled: True)",
+            "value": 1772.4497900000001,
+            "unit": "ns",
+            "range": "± 35.881931143084856"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.ProducerProduceAsync(UsePreparedSerializer: True, TracingEnabled: False)",
+            "value": 931.4046800000001,
+            "unit": "ns",
+            "range": "± 33.29003004378266"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsync(UsePreparedSerializer: True, TracingEnabled: False)",
+            "value": 918.46164,
+            "unit": "ns",
+            "range": "± 24.976319664596296"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsyncComponentwise(UsePreparedSerializer: True, TracingEnabled: False)",
+            "value": 947.97132,
+            "unit": "ns",
+            "range": "± 33.74250162216481"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsyncComponentwiseCancellable(UsePreparedSerializer: True, TracingEnabled: False)",
+            "value": 973.7249,
+            "unit": "ns",
+            "range": "± 23.12903397809438"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.ProducerProduceAsync(UsePreparedSerializer: True, TracingEnabled: True)",
+            "value": 6845.16472,
+            "unit": "ns",
+            "range": "± 1336.6420682236637"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsync(UsePreparedSerializer: True, TracingEnabled: True)",
+            "value": 1800.61983,
+            "unit": "ns",
+            "range": "± 29.443382272320992"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsyncComponentwise(UsePreparedSerializer: True, TracingEnabled: True)",
+            "value": 1780.08897,
+            "unit": "ns",
+            "range": "± 43.66905722131814"
+          },
+          {
+            "name": "Dekaf.Benchmarks.Benchmarks.Client.TransactionalProduceAllocationBenchmarks.TransactionProduceAsyncComponentwiseCancellable(UsePreparedSerializer: True, TracingEnabled: True)",
+            "value": 1824.7044799999999,
+            "unit": "ns",
+            "range": "± 37.47798077945351"
           }
         ]
       }
