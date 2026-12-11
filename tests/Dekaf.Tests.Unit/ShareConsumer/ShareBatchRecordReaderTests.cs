@@ -81,6 +81,104 @@ public sealed class ShareBatchRecordReaderTests
         await Assert.That(() => Parse(input[..^1])).Throws<InsufficientDataException>();
     }
 
+    [Test]
+    public async Task Read_Headerless_ReturnsEmptyHeaderBytesAndConsumesOneRecord()
+    {
+        ReadOnlyMemory<byte> first = Encode(new Record { OffsetDelta = 1, IsKeyNull = true, Value = "a"u8.ToArray() });
+        ReadOnlyMemory<byte> second = Encode(new Record { OffsetDelta = 2, IsKeyNull = true, Value = "b"u8.ToArray() });
+        byte[] data = [.. first.Span, .. second.Span];
+        (ShareBatchRecordData parsed, long firstEnd, ShareBatchRecordData next, bool end) = ReadTwo(data);
+
+        await Assert.That(parsed.HeaderCount).IsEqualTo(0);
+        await Assert.That(parsed.HeaderBytes.IsEmpty).IsTrue();
+        await Assert.That(firstEnd).IsEqualTo(first.Length);
+        await Assert.That(next.OffsetDelta).IsEqualTo(2);
+        await Assert.That(next.Value.Span.SequenceEqual("b"u8)).IsTrue();
+        await Assert.That(end).IsTrue();
+    }
+
+    private static (ShareBatchRecordData First, long FirstEnd, ShareBatchRecordData Second, bool End) ReadTwo(byte[] data)
+    {
+        var reader = new KafkaProtocolReader(data);
+        ShareBatchRecordData first = ShareBatchRecordReader.Read(ref reader);
+        long firstEnd = reader.Consumed;
+        ShareBatchRecordData second = ShareBatchRecordReader.Read(ref reader);
+        return (first, firstEnd, second, reader.End);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(2)]
+    public async Task Read_BodyWithTrailingBytes_ThrowsMalformed(int headerCount)
+    {
+        var body = new ArrayBufferWriter<byte>();
+        var bodyWriter = new KafkaProtocolWriter(body);
+        bodyWriter.WriteInt8(0);
+        bodyWriter.WriteVarLong(0);
+        bodyWriter.WriteVarInt(0);
+        bodyWriter.WriteVarInt(-1);
+        bodyWriter.WriteVarInt(-1);
+        bodyWriter.WriteVarInt(headerCount);
+        for (int index = 0; index < headerCount; index++)
+        {
+            bodyWriter.WriteVarInt(1);
+            bodyWriter.WriteInt8((sbyte)'k');
+            bodyWriter.WriteVarInt(-1);
+        }
+
+        bodyWriter.WriteInt8(0); // One byte past the last field.
+        bodyWriter.WriteInt8(0);
+        ReadOnlyMemory<byte> input = Frame(body.WrittenSpan);
+
+        await Assert.That(() => Parse(input)).Throws<MalformedProtocolDataException>();
+    }
+
+    [Test]
+    public async Task Read_FieldPastDeclaredBody_ThrowsMalformedWithoutConsumingTheNextRecord()
+    {
+        // The value length claims more bytes than the body holds; the next record's bytes follow.
+        var body = new ArrayBufferWriter<byte>();
+        var bodyWriter = new KafkaProtocolWriter(body);
+        bodyWriter.WriteInt8(0);
+        bodyWriter.WriteVarLong(0);
+        bodyWriter.WriteVarInt(0);
+        bodyWriter.WriteVarInt(-1);
+        bodyWriter.WriteVarInt(4);
+        byte[] data = [.. Frame(body.WrittenSpan).Span, .. Encode(new Record { IsKeyNull = true, IsValueNull = true }).Span];
+
+        await Assert.That(() =>
+        {
+            var reader = new KafkaProtocolReader(data);
+            _ = ShareBatchRecordReader.Read(ref reader);
+        }).Throws<MalformedProtocolDataException>();
+    }
+
+    [Test]
+    public async Task Read_NullHeaderKey_ThrowsMalformed()
+    {
+        var body = new ArrayBufferWriter<byte>();
+        var bodyWriter = new KafkaProtocolWriter(body);
+        bodyWriter.WriteInt8(0);
+        bodyWriter.WriteVarLong(0);
+        bodyWriter.WriteVarInt(0);
+        bodyWriter.WriteVarInt(-1);
+        bodyWriter.WriteVarInt(-1);
+        bodyWriter.WriteVarInt(1);
+        bodyWriter.WriteVarInt(-1);
+        bodyWriter.WriteVarInt(-1);
+
+        await Assert.That(() => Parse(Frame(body.WrittenSpan))).Throws<MalformedProtocolDataException>();
+    }
+
+    private static ReadOnlyMemory<byte> Frame(ReadOnlySpan<byte> body)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        writer.WriteVarInt(body.Length);
+        writer.WriteRawBytes(body);
+        return buffer.WrittenMemory;
+    }
+
     private static ShareBatchRecordData Parse(ReadOnlyMemory<byte> data)
     {
         var reader = new KafkaProtocolReader(data);

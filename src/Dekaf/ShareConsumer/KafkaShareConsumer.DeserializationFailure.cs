@@ -60,14 +60,16 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     {
         RecordBatch batch = parserState.CurrentBatch!;
         Record record = batch.Records[parserState.RecordIndex];
-        int deliveryCount = FindDeliveryCount(
+        ActiveAcquiredRange acquiredRange = default;
+        int deliveryCount = acquiredRange.GetDeliveryCount(
             partition.AcquiredRecords, batch.BaseOffset + record.OffsetDelta, ref parserState.AcquiredRecordIndex);
         CaptureDeserializationFailure(component, topicInfo, partition, batch, in record, deliveryCount, exception);
         parserState.RecordIndex++;
         if (parserState.RecordIndex >= batch.Records.Count)
         {
             // Finish the partition as the parser does, so the next poll fetches instead of resuming here.
-            parserState.DisposeCurrentBatch();
+            // The poll window can already have found a truncated tail, whose offsets must not become gaps.
+            CompleteParsedBatch(topicInfo, partition, ref parserState);
             TrackTrailingGaps(topicInfo, partition, ref parserState);
         }
 

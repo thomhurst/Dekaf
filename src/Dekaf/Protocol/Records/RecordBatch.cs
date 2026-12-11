@@ -938,6 +938,59 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     internal bool HasTruncatedRecordTail =>
         _recordTailTruncated || (_records is LazyRecordList lazyRecords && lazyRecords.HasTruncatedTail);
 
+    /// <summary>
+    /// Parses this lazy batch's records from <paramref name="firstIndex"/> up to <paramref name="lastIndex"/>,
+    /// clamped to the record count, with one reader for the whole run, and returns how many records are parsed.
+    /// A truncated tail shortens <see cref="LazyRecordCount"/>, so the result can stop short of
+    /// <paramref name="lastIndex"/>. Corruption surfaces as the indexer would surface it: only when the caller
+    /// reaches the corrupt record. A run that parses at least one record from <paramref name="firstIndex"/> on
+    /// before it hits corruption returns that prefix, and the next call, which starts at the corrupt record,
+    /// throws. The last index is a <see cref="long"/> so a window end computed from a large poll budget cannot overflow.
+    /// </summary>
+    internal int ParseLazyRecordsUpTo(int firstIndex, long lastIndex)
+    {
+        ThrowIfNotLazyRecordList();
+        if (lastIndex >= _recordCount)
+        {
+            lastIndex = _recordCount - 1;
+        }
+
+        if (lastIndex >= _parsedRecordCount)
+        {
+            try
+            {
+                EnsureLazyRecordsParsedUpTo((int)lastIndex);
+            }
+            catch (Exception)
+            {
+                // Not an exception filter: a filter runs before the parse's finally commits its progress.
+                if (_parsedRecordCount <= firstIndex)
+                {
+                    throw;
+                }
+
+                // Look-ahead corruption: the caller first handles the records before it, which can
+                // stop the poll (a deserialization failure, for example) before it reaches the bad one.
+                // Parsing is deterministic, so the call that resumes at the corrupt record throws again.
+            }
+        }
+
+        return _parsedRecordCount;
+    }
+
+    /// <summary>The lazy batch's record count, shortened once parsing finds a truncated tail.</summary>
+    internal int LazyRecordCount => _recordCount;
+
+    /// <summary>
+    /// Returns a parsed record without the indexer's disposal, bounds and parse checks. Only valid
+    /// for an index below the count <see cref="ParseLazyRecordsUpTo"/> returned.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal ref readonly Record GetParsedLazyRecord(int index)
+    {
+        return ref _parsedRecords![_parsedRecordsOffset + index];
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Record[]? GetParsedRecordsArray()
     {

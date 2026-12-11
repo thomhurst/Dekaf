@@ -57,12 +57,22 @@ public readonly struct ShareBatchHeaders
                 return false;
             }
 
-            var reader = new KafkaProtocolReader(_bytes[_position..]);
-            ReadOnlyMemory<byte> key = reader.ReadContiguousMemorySlice(reader.ReadVarInt());
-            int valueLength = reader.ReadVarInt();
-            ReadOnlyMemory<byte> value = valueLength < 0 ? ReadOnlyMemory<byte>.Empty : reader.ReadContiguousMemorySlice(valueLength);
+            // The record reader validated these bytes, so walk them in place without a reader.
+            ReadOnlySpan<byte> bytes = _bytes.Span;
+            int position = _position;
+            int keyLength = KafkaProtocolReader.ReadVarInt(bytes, ref position);
+            ReadOnlyMemory<byte> key = _bytes.Slice(position, keyLength);
+            position += keyLength;
+            int valueLength = KafkaProtocolReader.ReadVarInt(bytes, ref position);
+            ReadOnlyMemory<byte> value = ReadOnlyMemory<byte>.Empty;
+            if (valueLength > 0)
+            {
+                value = _bytes.Slice(position, valueLength);
+                position += valueLength;
+            }
+
             Current = new ShareBatchHeader(key, value, valueLength < 0);
-            _position += checked((int)reader.Consumed);
+            _position = position;
             _remaining--;
             return true;
         }
@@ -372,19 +382,23 @@ internal sealed class ShareBatchStorage<TKey, TValue>
         OpenLeases++;
     }
 
+    // IKafkaShareConsumer requires serialized access to its operations, batch disposal included,
+    // as ShareRecordBatchOwner relies on for its references.
     internal void Retain()
     {
-        Interlocked.Increment(ref _references);
+        _references++;
     }
 
     internal void Release()
     {
-        if (Interlocked.Decrement(ref _references) != 0)
+        if (--_references != 0)
         {
             return;
         }
 
-        ArrayPool<ShareBatchEntry<TKey, TValue>>.Shared.Return(Entries, clearArray: true);
+        // Only the first Count entries were written; the rest of the rented array is already clear.
+        Entries.AsSpan(0, Count).Clear();
+        ArrayPool<ShareBatchEntry<TKey, TValue>>.Shared.Return(Entries, clearArray: false);
         _source.DisposeAndReturnUnownedConsumerBatch();
     }
 

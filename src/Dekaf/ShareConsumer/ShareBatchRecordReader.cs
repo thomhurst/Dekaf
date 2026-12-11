@@ -24,44 +24,39 @@ internal static class ShareBatchRecordReader
             throw new InsufficientDataException();
         }
 
-        ReadOnlyMemory<byte> body = reader.ReadContiguousMemorySlice(length);
-        var bodyReader = new KafkaProtocolReader(body);
+        // Parse in place: every slice is bounded by the body end, as a reader sliced to the
+        // body would bound it, and the fixed fields are checked against it once they are read.
+        long bodyEnd = reader.Consumed + length;
         try
         {
-            _ = bodyReader.ReadInt8();
-            long timestampDelta = bodyReader.ReadVarLong();
-            int offsetDelta = bodyReader.ReadVarInt();
-            int keyLength = bodyReader.ReadVarInt();
-            ReadOnlyMemory<byte> key = keyLength < 0 ? ReadOnlyMemory<byte>.Empty : bodyReader.ReadContiguousMemorySlice(keyLength);
-            int valueLength = bodyReader.ReadVarInt();
-            ReadOnlyMemory<byte> value = valueLength < 0 ? ReadOnlyMemory<byte>.Empty : bodyReader.ReadContiguousMemorySlice(valueLength);
-            int headerCount = bodyReader.ReadVarInt();
-            if (headerCount < 0 || headerCount > Record.MaxReasonableHeaderCount
-                || headerCount > bodyReader.Remaining / 2)
+            _ = reader.ReadInt8();
+            long timestampDelta = reader.ReadVarLong();
+            int offsetDelta = reader.ReadVarInt();
+            int keyLength = reader.ReadVarInt();
+            ReadOnlyMemory<byte> key = keyLength < 0 ? ReadOnlyMemory<byte>.Empty : reader.ReadMemorySlice(keyLength, bodyEnd);
+            int valueLength = reader.ReadVarInt();
+            ReadOnlyMemory<byte> value = valueLength < 0 ? ReadOnlyMemory<byte>.Empty : reader.ReadMemorySlice(valueLength, bodyEnd);
+            int headerCount = reader.ReadVarInt();
+            long headerLength = bodyEnd - reader.Consumed;
+            if (headerLength < 0)
+            {
+                KafkaProtocolReader.ThrowInsufficientData();
+            }
+
+            if (headerCount < 0 || headerCount > Record.MaxReasonableHeaderCount || headerCount > headerLength / 2)
             {
                 throw new MalformedProtocolDataException($"Invalid record header count {headerCount}");
             }
 
-            ReadOnlyMemory<byte> headerBytes = body[(int)bodyReader.Consumed..];
-            for (int index = 0; index < headerCount; index++)
+            ReadOnlyMemory<byte> headerBytes = ReadOnlyMemory<byte>.Empty;
+            if (headerCount != 0)
             {
-                int headerKeyLength = bodyReader.ReadVarInt();
-                if (headerKeyLength < 0)
-                {
-                    throw new MalformedProtocolDataException("Record header keys cannot be null");
-                }
-
-                bodyReader.Skip(headerKeyLength);
-                int headerValueLength = bodyReader.ReadVarInt();
-                if (headerValueLength >= 0)
-                {
-                    bodyReader.Skip(headerValueLength);
-                }
+                headerBytes = reader.ReadMemorySlice((int)headerLength, bodyEnd);
+                ValidateHeaders(headerBytes.Span, headerCount);
             }
-
-            if (!bodyReader.End)
+            else if (headerLength != 0)
             {
-                throw new MalformedProtocolDataException("Record body has trailing bytes");
+                ThrowTrailingBytes();
             }
 
             return new ShareBatchRecordData(
@@ -73,6 +68,47 @@ internal static class ShareBatchRecordReader
             throw new MalformedProtocolDataException(
                 "Record body cannot be parsed within its declared length", exception);
         }
+    }
+
+    // The header section must hold exactly headerCount non-null-key headers.
+    private static void ValidateHeaders(ReadOnlySpan<byte> headers, int headerCount)
+    {
+        int position = 0;
+        for (int index = 0; index < headerCount; index++)
+        {
+            int keyLength = KafkaProtocolReader.ReadVarInt(headers, ref position);
+            if (keyLength < 0)
+            {
+                throw new MalformedProtocolDataException("Record header keys cannot be null");
+            }
+
+            Skip(headers, ref position, keyLength);
+            int valueLength = KafkaProtocolReader.ReadVarInt(headers, ref position);
+            if (valueLength > 0)
+            {
+                Skip(headers, ref position, valueLength);
+            }
+        }
+
+        if (position != headers.Length)
+        {
+            ThrowTrailingBytes();
+        }
+    }
+
+    private static void Skip(ReadOnlySpan<byte> span, ref int position, int count)
+    {
+        if (count > span.Length - position)
+        {
+            KafkaProtocolReader.ThrowInsufficientData();
+        }
+
+        position += count;
+    }
+
+    private static void ThrowTrailingBytes()
+    {
+        throw new MalformedProtocolDataException("Record body has trailing bytes");
     }
 }
 

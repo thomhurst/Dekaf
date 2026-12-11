@@ -28,6 +28,11 @@ internal sealed class AcknowledgementTracker
     private PartitionAcknowledgements? _freePartitions;
     private int _peakPendingPartitions;
     private PollBatchPool? _pollBatchPool;
+    // The partition the last implicit delivery tracked. A poll yields runs of records from one
+    // partition, so most deliveries skip the dictionary. Flushes reset or detach every pending
+    // partition, so they clear it before a pooled instance can be reused for another key.
+    private AcquiredPartition _lastDeliveredKey;
+    private PartitionAcknowledgements? _lastDeliveredPartition;
 
     private sealed class PollBatchPool(int capacity)
     {
@@ -67,7 +72,32 @@ internal sealed class AcknowledgementTracker
     /// </summary>
     internal void TrackDeliveredRecords(TopicPartition tp, long firstOffset, long lastOffset, TopicInfo? acquisitionTopic = null)
     {
+        // Bypasses the last-delivery cache, which stays valid: until the next flush, a key maps to the
+        // same instance. Keeping this path cache-free lets a short-lived tracker stay stack-allocated.
         GetOrAddPartition(tp, acquisitionTopic).TrackRange(firstOffset, lastOffset, ImplicitDelivery);
+    }
+
+    /// <summary>
+    /// Tracks a delivered record awaiting implicit acceptance, reusing the partition the previous
+    /// delivery tracked when the record comes from the same acquisition.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void TrackDeliveredRecord(in AcquiredPartition partition, long offset)
+    {
+        TrackDeliveredRecord(partition, offset, offset);
+    }
+
+    private void TrackDeliveredRecord(in AcquiredPartition partition, long firstOffset, long lastOffset)
+    {
+        PartitionAcknowledgements? partitionAcks = _lastDeliveredPartition;
+        if (partitionAcks is null || !_lastDeliveredKey.Equals(partition))
+        {
+            partitionAcks = GetOrAddPartition(partition);
+            _lastDeliveredKey = partition;
+            _lastDeliveredPartition = partitionAcks;
+        }
+
+        partitionAcks.TrackRange(firstOffset, lastOffset, ImplicitDelivery);
     }
 
     // Subscription changes can relinquish whole acquired ranges without allocating one
@@ -156,6 +186,7 @@ internal sealed class AcknowledgementTracker
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Dictionary<TopicPartition, List<AcknowledgementBatchData>> Flush(bool releaseImplicit = false)
     {
+        _lastDeliveredPartition = null;
         Dictionary<AcquiredPartition, PartitionAcknowledgements> pending = _pendingAcks;
         int count = pending.Count;
         bool reusePending = count >= _peakPendingPartitions / 4;
@@ -208,6 +239,7 @@ internal sealed class AcknowledgementTracker
 
     private Dictionary<TopicPartition, List<AcknowledgementBatchData>> FlushCore(bool releaseImplicit, bool reuseForPoll)
     {
+        _lastDeliveredPartition = null;
         Dictionary<AcquiredPartition, PartitionAcknowledgements> pending = _pendingAcks;
         int count = pending.Count;
         bool reusePending = count >= _peakPendingPartitions / 4;
@@ -373,7 +405,11 @@ internal sealed class AcknowledgementTracker
 
     private PartitionAcknowledgements GetOrAddPartition(TopicPartition tp, TopicInfo? acquisitionTopic)
     {
-        var key = new AcquiredPartition(tp, acquisitionTopic);
+        return GetOrAddPartition(new AcquiredPartition(tp, acquisitionTopic));
+    }
+
+    private PartitionAcknowledgements GetOrAddPartition(in AcquiredPartition key)
+    {
 #if NET6_0_OR_GREATER
         ref PartitionAcknowledgements? entry = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(_pendingAcks, key, out _);
         PartitionAcknowledgements partition = entry ??= RentPartition();

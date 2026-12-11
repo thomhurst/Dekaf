@@ -517,14 +517,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         var reader = new KafkaProtocolReader(bytes[byteOffset..]);
         try
         {
-            // No ResponseParsingContext is active here: RecordBatch owns a copy
-            // (or decompressed buffer), so replay does not borrow the response frame.
-            // Bounding by the remaining bytes reports a last batch the broker cut at the
+            // RecordBatch owns a copy (or decompressed buffer) from the consumer's record buffer
+            // pool, so replay does not borrow the response frame, and PollAsync reuses the same
+            // arrays. Bounding by the remaining bytes reports a last batch the broker cut at the
             // response byte limit as InsufficientDataException instead of malformed data.
-            batch = RecordBatch.Read(
+            batch = RecordBatch.ReadForShareConsumer(
                 ref reader,
                 _compressionCodecs,
-                bytes.Length - byteOffset,
+                _recordBuffers ??= new ShareRecordBufferPool(_options.FetchMaxBytes),
                 _options.MaxDecompressedBatchBytes);
             byteOffset += checked((int)reader.Consumed);
             return true;
@@ -718,7 +718,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 : ParseBorrowedRecordsCore<RecordTelemetryDisabled>(partition, source, storage, acquiredRecords,
                     capacity, cancellationToken, ref state, out pending);
         }
-        catch (Exception exception) when (state.Stage != BorrowedRecordStage.Parse
+        catch (Exception exception) when (state.Stage == BorrowedRecordStage.Read
+            && RecordBatch.IsTruncatedRecordTail(exception, source.GetUnparsedRecordData().Length - state.ByteOffset))
+        {
+            // The records section ended inside a record: the batch ends after its complete records.
+            pending = default;
+            return false;
+        }
+        catch (Exception exception) when (state.Stage >= BorrowedRecordStage.Key
             && exception is not OperationCanceledException)
         {
             CaptureBatchDeserializationFailure(partition, source, in state, exception);
@@ -737,29 +744,24 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         ReadOnlyMemory<byte> data = source.GetUnparsedRecordData();
         int segmentOffset = state.ByteOffset;
         var reader = new KafkaProtocolReader(data[segmentOffset..]);
+        ActiveAcquiredRange acquiredRange = default;
         while (!reader.End && storage.Count < capacity
             && state.ParsedCount < source.UnparsedLazyRecordCount)
         {
             state.Stage = BorrowedRecordStage.Parse;
             cancellationToken.ThrowIfCancellationRequested();
-            ShareBatchRecordData raw;
-            try
+            int startOffset = state.ByteOffset;
+            state.RecordByteOffset = startOffset;
+            // ParseBorrowedRecords ends the batch when this read finds a truncated tail.
+            state.Stage = BorrowedRecordStage.Read;
+            ShareBatchRecordData raw = ShareBatchRecordReader.Read(ref reader);
+            state.Stage = BorrowedRecordStage.Parse;
+            // Commit only complete records. A cold preparer resumes here with a new
+            // reader; a truncated tail is still classified from the record's start.
+            state.ByteOffset = segmentOffset + checked((int)reader.Consumed);
+            if (typeof(TRecordTelemetry) == typeof(RecordTelemetryEnabled))
             {
-                int startOffset = state.ByteOffset;
-                state.RecordByteOffset = startOffset;
-                raw = ShareBatchRecordReader.Read(ref reader);
-                // Commit only complete records. A cold preparer resumes here with a new
-                // reader; a truncated tail is still classified from the record's start.
-                state.ByteOffset = segmentOffset + checked((int)reader.Consumed);
-                if (typeof(TRecordTelemetry) == typeof(RecordTelemetryEnabled))
-                {
-                    state.CurrentRecordBytes = state.ByteOffset - startOffset;
-                }
-            }
-            catch (Exception exception) when (RecordBatch.IsTruncatedRecordTail(
-                exception, data.Length - state.ByteOffset))
-            {
-                break;
+                state.CurrentRecordBytes = state.ByteOffset - startOffset;
             }
 
             if (raw.OffsetDelta <= state.PreviousOffsetDelta
@@ -778,7 +780,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
             state.PreviousOffsetDelta = raw.OffsetDelta;
             state.ParsedCount++;
-            int deliveryCount = FindDeliveryCount(acquiredRecords, source.BaseOffset + raw.OffsetDelta, ref state.AcquiredIndex);
+            int deliveryCount = acquiredRange.GetDeliveryCount(
+                acquiredRecords, source.BaseOffset + raw.OffsetDelta, ref state.AcquiredIndex);
             if (deliveryCount < 0)
             {
                 continue;
@@ -858,6 +861,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     private enum BorrowedRecordStage : byte
     {
         Parse,
+        Read,
         Key,
         Value
     }

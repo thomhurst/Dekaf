@@ -108,4 +108,65 @@ public class VarIntOverflowTests
             return "insufficient";
         }
     }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(-1)]
+    [Arguments(63)]
+    [Arguments(-64)]
+    [Arguments(64)]
+    [Arguments(8191)]
+    [Arguments(1_048_575)]
+    [Arguments(int.MaxValue)]
+    [Arguments(int.MinValue)]
+    public async Task SpanVarInt_DecodesLikeTheReader(int value)
+    {
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        writer.WriteVarInt(value);
+        writer.WriteVarInt(value);
+        byte[] data = buffer.WrittenSpan.ToArray();
+        int position = 0;
+        int first = KafkaProtocolReader.ReadVarInt(data, ref position);
+        int firstEnd = position;
+        int second = KafkaProtocolReader.ReadVarInt(data, ref position);
+        (int expected, int expectedEnd) = ReadWithReader(data);
+
+        await Assert.That(first).IsEqualTo(expected);
+        await Assert.That(second).IsEqualTo(value);
+        await Assert.That(firstEnd).IsEqualTo(expectedEnd);
+        await Assert.That(position).IsEqualTo(data.Length);
+    }
+
+    private static (int Value, int Consumed) ReadWithReader(byte[] data)
+    {
+        var reader = new KafkaProtocolReader(data);
+        int value = reader.ReadVarInt();
+        return (value, (int)reader.Consumed);
+    }
+
+    [Test]
+    [Arguments(new byte[] { 0x80, 0x80, 0x80, 0x80, 0x10 })]
+    [Arguments(new byte[] { 0x80, 0x80, 0x80, 0x80, 0x80, 0x01 })]
+    public async Task SpanVarInt_Overflow_ThrowsMalformed(byte[] data)
+    {
+        await Assert.That(() =>
+        {
+            int position = 0;
+            _ = KafkaProtocolReader.ReadVarInt(data, ref position);
+        }).Throws<MalformedProtocolDataException>();
+    }
+
+    [Test]
+    [Arguments(new byte[] { })]
+    [Arguments(new byte[] { 0x80 })]
+    [Arguments(new byte[] { 0x80, 0x80, 0x80 })]
+    public async Task SpanVarInt_Truncated_ThrowsInsufficientData(byte[] data)
+    {
+        await Assert.That(() =>
+        {
+            int position = 0;
+            _ = KafkaProtocolReader.ReadVarInt(data, ref position);
+        }).Throws<InsufficientDataException>();
+    }
 }

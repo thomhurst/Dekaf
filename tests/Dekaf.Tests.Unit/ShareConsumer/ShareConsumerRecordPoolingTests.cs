@@ -417,6 +417,165 @@ public sealed class ShareConsumerRecordPoolingTests
         return ParsePartition(consumer, partition, prepared, values.Length);
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ParsePartitionRecords_CorruptRecordPastPollBudget_DeliversBudgetWithoutThrowing(bool prepared)
+    {
+        // Each poll parses only the records its budget can deliver, so corruption after them
+        // surfaces when a poll reaches it, not earlier.
+        KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer = CreateBorrowedConsumer(out MetadataManager metadata);
+        await using MetadataManager metadataScope = metadata;
+        await using KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumerScope = consumer;
+        using KafkaShareConsumer<string, ReadOnlyMemory<byte>>.RecordBatchScope recordScope = consumer.BeginRecordBatchScope();
+        ShareFetchResponsePartition partition = CreateNullRecordPartition(4, corruptRecord: 2, acquiredOffsets: [0, 1, 2, 3]);
+
+        List<ShareConsumeResult<string, ReadOnlyMemory<byte>>> records = ParsePartition(consumer, partition, prepared, maxRecords: 2);
+
+        await Assert.That(records.Count).IsEqualTo(2);
+        await Assert.That(records[0].Offset).IsEqualTo(0L);
+        await Assert.That(records[1].Offset).IsEqualTo(1L);
+        Exception? thrown = null;
+        try
+        {
+            _ = ParsePartition(consumer, partition, prepared, maxRecords: 3);
+        }
+        catch (Exception exception)
+        {
+            thrown = exception is TargetInvocationException { InnerException: { } inner } ? inner : exception;
+        }
+
+        await Assert.That(thrown).IsTypeOf<MalformedProtocolDataException>();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ParsePartitionRecords_DeserializationFailureBeforeCorruptRecordInWindow_ReportsTheFailure(bool prepared)
+    {
+        // The window parse reads ahead of the deserializer. Corruption it finds there must not hide an
+        // earlier deserialization failure, which the caller can reject or release.
+        IDeserializer<ReadOnlyMemory<byte>> valueDeserializer = Substitute.For<IDeserializer<ReadOnlyMemory<byte>>>();
+        valueDeserializer.Deserialize(Arg.Any<ReadOnlyMemory<byte>>(), Arg.Any<SerializationContext>())
+            .Returns(_ => throw new InvalidOperationException("Deserializer failure"));
+        KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer = CreateBorrowedConsumer(out MetadataManager metadata, valueDeserializer);
+        await using MetadataManager metadataScope = metadata;
+        await using KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumerScope = consumer;
+        using KafkaShareConsumer<string, ReadOnlyMemory<byte>>.RecordBatchScope recordScope = consumer.BeginRecordBatchScope();
+
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var batch = new RecordBatch
+        {
+            BaseOffset = 0,
+            Records =
+            [
+                new Record { IsKeyNull = true, IsValueNull = true },
+                new Record { OffsetDelta = 1, IsKeyNull = true, Value = "failure"u8.ToArray() },
+                new Record { OffsetDelta = 2, IsKeyNull = true, IsValueNull = true }
+            ]
+        })
+        {
+            batch.Write(buffer);
+        }
+
+        byte[] bytes = buffer.WrittenSpan.ToArray();
+        bytes[^1] = 0x01; // the last record's header count becomes -1
+        var partition = new ShareFetchResponsePartition
+        {
+            PartitionIndex = 0,
+            CurrentLeader = new ShareFetchLeaderIdAndEpoch(),
+            RecordBytes = bytes,
+            AcquiredRecords = [new ShareFetchAcquiredRecords { FirstOffset = 0, LastOffset = 2, DeliveryCount = 1 }]
+        };
+
+        Exception? thrown = null;
+        List<ShareConsumeResult<string, ReadOnlyMemory<byte>>>? records = null;
+        try
+        {
+            records = ParsePartition(consumer, partition, prepared, maxRecords: 3);
+        }
+        catch (Exception exception)
+        {
+            thrown = exception is TargetInvocationException { InnerException: { } inner } ? inner : exception;
+        }
+
+        if (prepared)
+        {
+            // The preparation-aware parser leaves the failure for the poll to throw after its records.
+            await Assert.That(thrown).IsNull();
+            await Assert.That(records!.Count).IsEqualTo(1);
+            await Assert.That(records[0].Offset).IsEqualTo(0L);
+            thrown = (Exception?)typeof(KafkaShareConsumer<string, ReadOnlyMemory<byte>>)
+                .GetField("_deserializationFailure", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(consumer);
+        }
+
+        await Assert.That(thrown).IsTypeOf<Dekaf.Errors.RecordDeserializationException>();
+        await Assert.That(((Dekaf.Errors.RecordDeserializationException)thrown!).Offset).IsEqualTo(1L);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ParsePartitionRecords_UnacquiredRecordsExtendTheParseWindow(bool prepared)
+    {
+        KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer = CreateBorrowedConsumer(out MetadataManager metadata);
+        await using MetadataManager metadataScope = metadata;
+        await using KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumerScope = consumer;
+        using KafkaShareConsumer<string, ReadOnlyMemory<byte>>.RecordBatchScope recordScope = consumer.BeginRecordBatchScope();
+        ShareFetchResponsePartition partition = CreateNullRecordPartition(6, corruptRecord: -1, acquiredOffsets: [0, 4, 5]);
+
+        List<ShareConsumeResult<string, ReadOnlyMemory<byte>>> records = ParsePartition(consumer, partition, prepared, maxRecords: 2);
+
+        await Assert.That(records.Count).IsEqualTo(2);
+        await Assert.That(records[0].Offset).IsEqualTo(0L);
+        await Assert.That(records[1].Offset).IsEqualTo(4L);
+        await Assert.That(records[1].DeliveryCount).IsEqualTo(5);
+    }
+
+    // One batch of null-key, null-value records at offsets 0..count-1. corruptRecord gets an invalid
+    // header count inside a complete body; each acquired offset is its own range with delivery count offset + 1.
+    private static ShareFetchResponsePartition CreateNullRecordPartition(int count, int corruptRecord, long[] acquiredOffsets)
+    {
+        var records = new Record[count];
+        for (int index = 0; index < count; index++)
+        {
+            records[index] = new Record { OffsetDelta = index, IsKeyNull = true, IsValueNull = true };
+        }
+
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var batch = new RecordBatch { BaseOffset = 0, Records = records })
+        {
+            batch.Write(buffer);
+        }
+
+        byte[] bytes = buffer.WrittenSpan.ToArray();
+        const int RecordSize = 7; // length varint + six body bytes
+        if (bytes.Length != 61 + count * RecordSize)
+        {
+            throw new InvalidOperationException("Unexpected record encoding.");
+        }
+
+        if (corruptRecord >= 0)
+        {
+            bytes[61 + corruptRecord * RecordSize + RecordSize - 1] = 0x01; // header count -1
+        }
+
+        var acquired = new ShareFetchAcquiredRecords[acquiredOffsets.Length];
+        for (int index = 0; index < acquired.Length; index++)
+        {
+            long offset = acquiredOffsets[index];
+            acquired[index] = new ShareFetchAcquiredRecords { FirstOffset = offset, LastOffset = offset, DeliveryCount = (short)(offset + 1) };
+        }
+
+        return new ShareFetchResponsePartition
+        {
+            PartitionIndex = 0,
+            CurrentLeader = new ShareFetchLeaderIdAndEpoch(),
+            RecordBytes = bytes,
+            AcquiredRecords = acquired
+        };
+    }
+
     private static List<ShareConsumeResult<string, ReadOnlyMemory<byte>>> ParsePartition(
         KafkaShareConsumer<string, ReadOnlyMemory<byte>> consumer, ShareFetchResponsePartition partition,
         bool prepared, int maxRecords = 2)

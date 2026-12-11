@@ -209,7 +209,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
                 if (parsed.Count != 0)
                 {
                     _pendingPartitionLastParsedOffset = parsed[parsed.Count - 1].Offset;
-                    BufferPartitionRecords(parsed, firstOwner, fetch.ReceivedTimestamp);
+                    BufferPartitionRecords(parsed, firstOwner, fetch.ReceivedTimestamp,
+                        new AcquiredPartition(new TopicPartition(topicInfo.Name, partition.PartitionIndex), topicInfo));
                 }
 
                 if (_deserializationFailure is { } failure)
@@ -508,7 +509,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     }
 
     private void BufferPartitionRecords(List<ShareConsumeResult<TKey, TValue>> records,
-        int firstOwner, long receivedTimestamp)
+        int firstOwner, long receivedTimestamp, AcquiredPartition acquiredPartition)
     {
         int ownerCount = _polledBatchOwners.Count - firstOwner;
         int firstBufferedOwner = _bufferedBatchOwners?.Count ?? 0;
@@ -523,16 +524,21 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
             }
         }
 
-        (_bufferedPartitions ??= []).Add(new(records, 0, firstBufferedOwner, ownerCount, receivedTimestamp, _recordBatchScopeId));
+        (_bufferedPartitions ??= []).Add(new(records, 0, firstBufferedOwner, ownerCount, receivedTimestamp,
+            _recordBatchScopeId, acquiredPartition));
         _bufferedRecordCount += records.Count;
     }
 
+    // Every record of a buffered partition shares its acquisition, returned once per record
+    // instead of rebuilding it from the record's topic and partition.
     private bool TryTakeBufferedRecord(
-        ref ShareRecordBatchOwner? pinnedOwner, out ShareConsumeResult<TKey, TValue> result)
+        ref ShareRecordBatchOwner? pinnedOwner, out ShareConsumeResult<TKey, TValue> result,
+        out AcquiredPartition acquiredPartition)
     {
         if (_bufferedPartitions is { Count: > 0 })
         {
             BufferedSharePartition partition = _bufferedPartitions[_bufferedPartitionIndex];
+            acquiredPartition = partition.AcquiredPartition;
             int recordIndex = Math.Max(_bufferedRecordIndex, partition.FirstRecord);
             result = partition.Records[recordIndex];
             if (partition.CreatedScopeId != _recordBatchScopeId)
@@ -570,6 +576,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
         }
 
         result = default!;
+        acquiredPartition = default;
         return false;
     }
 
@@ -763,5 +770,6 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
 
     private readonly record struct BufferedSharePartition(
         List<ShareConsumeResult<TKey, TValue>> Records, int FirstRecord,
-        int FirstOwner, int OwnerCount, long ReceivedTimestamp, long CreatedScopeId);
+        int FirstOwner, int OwnerCount, long ReceivedTimestamp, long CreatedScopeId,
+        AcquiredPartition AcquiredPartition);
 }
