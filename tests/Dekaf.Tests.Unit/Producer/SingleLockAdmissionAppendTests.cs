@@ -219,6 +219,45 @@ public sealed class SingleLockAdmissionAppendTests
     }
 
     [Test]
+    public async Task QueuedAppend_ReclaimsUnusedBatchLeases_WhenOnlyTheLeasesKeepItOut()
+    {
+        // An open batch's unassigned lease must not make a record that fits BufferMemory wait
+        // until that batch seals (linger is 60 s here, longer than the wait below).
+        const int BufferMemory = 16_384;
+        RecordAccumulator accumulator = CreateAccumulator(
+            CreateOptions(capOverride: 1_000_000, batchSize: BufferMemory, bufferMemory: BufferMemory));
+        byte[] small = new byte[100];
+
+        try
+        {
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            long smallRecordSize = accumulator.BufferedBytes;
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            long withLease = accumulator.BufferedBytes;
+            long unusedLease = withLease - (2 * smallRecordSize);
+            await Assert.That(unusedLease).IsGreaterThan(64);
+
+            // Fits beside the two records, but not beside their batch's unused lease.
+            long overhead = smallRecordSize - small.Length;
+            byte[] large = new byte[BufferMemory - withLease + (unusedLease / 2) - overhead];
+            ValueTask<bool> append = AppendSpansAsync(accumulator, large, partition: 1);
+
+            await Assert.That(await append.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+            await Assert.That(accumulator.BufferedBytes).IsLessThanOrEqualTo(BufferMemory);
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
+            await Assert.That(CountRecords(batches)).IsEqualTo(3);
+            RetireAll(accumulator, batches);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
     public async Task FastPath_WithMaxBufferedRecords_ReservesBufferMemoryPerRecord()
     {
         // MaxBufferedRecords needs a record slot per record, so the batch takes no lease.

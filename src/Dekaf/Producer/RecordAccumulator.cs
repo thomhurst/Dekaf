@@ -1558,6 +1558,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private const int MaximumBufferLeaseBytes = 64 * 1024;
     private const int MinimumBufferLeaseShareDivisor = 16;
 
+    // 1 once a chunk was granted since the last ReclaimBufferLeases scan, so an append that
+    // queues for BufferMemory scans the open batches only when one may hold a lease.
+    private int _bufferLeasesMayBeOutstanding;
+
     /// <summary>
     /// Serializes mute reference acquisition and release with partition retirement.
     /// Never acquire a deque lock while holding this lock.
@@ -4256,12 +4260,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         Volatile.Write(ref GetOrCreateDeque(topic, partition).QueueBytes.Value, bytes);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal int GetOpenBatchRecordCountForTest(string topic, int partition)
     {
         return GetOrCreateDeque(topic, partition).CurrentBatch?.RecordCount ?? 0;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal int ResolvePartitionDequeForTest(string topic, int partition)
     {
         return GetOrCreateDeque(topic, partition).Partition + 1;
@@ -6195,7 +6199,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // Close the release TOCTOU window for the first queued operation. Later waiters are
         // woken by terminal broker-byte or BufferMemory release, unless a release drained while
         // this append's failed reservation was still charged and nothing releases again.
-        if (wasQueueEmpty || (!enqueueRejected && HasRoomForQueuedAppend()))
+        // A reclaim that released unassigned batch leases has drained the queue already.
+        if (!enqueueRejected
+            && !ReclaimBufferLeases()
+            && (wasQueueEmpty || HasRoomForQueuedAppend()))
         {
             DrainPendingAppends();
         }
@@ -6270,7 +6277,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 ReportFailedRecords(topicPartition, recordCount: 1, disposedException);
             }
         }
-        else if (wasQueueEmpty || HasRoomForQueuedAppend())
+        else if (!ReclaimBufferLeases() && (wasQueueEmpty || HasRoomForQueuedAppend()))
         {
             DrainPendingAppends();
         }
@@ -9989,7 +9996,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// capped at <see cref="MaximumBufferLeaseBytes"/>, at the batch's remaining capacity (twice
     /// it, since each record reserves its worst-case size), and at
     /// BufferMemory / max(16, 4 * open batches), so unassigned leases hold about a quarter of
-    /// BufferMemory at most. The batch returns what it did not assign when it seals.
+    /// BufferMemory at most. The batch returns what it did not assign when it seals, or earlier
+    /// when an append queues for BufferMemory (<see cref="ReclaimBufferLeases"/>). No chunk is
+    /// granted while appends are queued.
     /// </remarks>
     private int ReserveBufferLeaseUnderLock(PartitionBatch batch, int recordSize)
     {
@@ -10001,12 +10010,65 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int chunk = (int)Math.Min(
             Math.Min(MaximumBufferLeaseBytes, 2 * remainingCapacity),
             (long)Math.Min(maxBufferMemory / shareDivisor, MaximumBufferLeaseBytes));
-        if (chunk > recordSize && TryReserveMemory(chunk))
+        // Appends queued for BufferMemory come first: a new chunk would take bytes they wait for.
+        if (chunk > recordSize && _pendingAppends.IsEmpty && TryReserveMemory(chunk))
         {
+            if (Volatile.Read(ref _bufferLeasesMayBeOutstanding) == 0)
+            {
+                Volatile.Write(ref _bufferLeasesMayBeOutstanding, 1);
+            }
+
             return chunk;
         }
 
         return TryReserveMemory(recordSize) ? recordSize : 0;
+    }
+
+    /// <summary>
+    /// Returns the unassigned BufferMemory leases of every open batch, so an append that queued
+    /// for BufferMemory is not held back by credit that no record uses until those batches seal.
+    /// Returns <see langword="true"/> when it released bytes, which also drained the queue.
+    /// </summary>
+    /// <remarks>
+    /// Slow path only: runs when an append queues for BufferMemory, and scans only when a chunk
+    /// was granted since the last scan. Chunks are not granted while appends are queued
+    /// (<see cref="ReserveBufferLeaseUnderLock"/>), so sustained backpressure does not rescan.
+    /// Must not run under a partition lock or inside the pending-append drain.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool ReclaimBufferLeases()
+    {
+        if (Volatile.Read(ref _bufferLeasesMayBeOutstanding) == 0
+            || Interlocked.Exchange(ref _bufferLeasesMayBeOutstanding, 0) == 0)
+        {
+            return false;
+        }
+
+        long reclaimed = 0;
+        foreach (KeyValuePair<TopicPartition, PartitionDeque> entry in _partitionDeques)
+        {
+            PartitionDeque pd = entry.Value;
+            int leaseBytes;
+            using (var guard = new SpinLockGuard(ref pd.Lock))
+            {
+                leaseBytes = pd.CurrentBatch?.TakeBufferLease() ?? 0;
+            }
+
+            if (leaseBytes != 0)
+            {
+                ReleaseMemoryWithoutDrain(leaseBytes);
+                reclaimed += leaseBytes;
+            }
+        }
+
+        if (reclaimed == 0)
+        {
+            return false;
+        }
+
+        DrainPendingAppends();
+        SignalBufferSpaceAvailable();
+        return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -13003,6 +13065,17 @@ internal sealed class PartitionBatch
     {
         Debug.Assert(bytes <= _bufferLeaseBytes);
         _bufferLeaseBytes -= bytes;
+    }
+
+    /// <summary>
+    /// Removes the batch's unassigned BufferMemory lease and returns its size, which the caller
+    /// releases. Under the partition lock, while the batch is the partition's current batch.
+    /// </summary>
+    internal int TakeBufferLease()
+    {
+        int bytes = _bufferLeaseBytes;
+        _bufferLeaseBytes = 0;
+        return bytes;
     }
 
     /// <summary>Adds reserved BufferMemory that later records of this batch may consume.</summary>
