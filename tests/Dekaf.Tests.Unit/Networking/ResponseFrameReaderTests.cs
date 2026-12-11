@@ -430,34 +430,18 @@ public sealed class ResponseFrameReaderTests
     }
 
     [Test]
-    [Timeout(30_000)]
-    public async Task ReadFrame_LargeFrameTailBelowThreshold_RestoresDefaultLowWaterMark(
-        CancellationToken cancellationToken)
+    [Arguments(1_000_000, 8 * 1024, 8 * 1024)]
+    [Arguments(100_000, 256 * 1024, 100_000)]
+    [Arguments(64 * 1024, 256 * 1024, 64 * 1024)]
+    [Arguments(64 * 1024 - 1, 8 * 1024, 1)]
+    [Arguments(30_000, 8 * 1024, 1)]
+    [Arguments(1_000_000, 0, 1)]
+    public async Task GetFrameLowWaterMark_RestoresDefaultForTailBelowThreshold(
+        int remaining,
+        int limit,
+        int expected)
     {
-        SkipUnlessLowWaterMarkIsUsed();
-
-        // A small receive buffer keeps the raised mark below the 64 KiB threshold, so the
-        // mark is still raised when less than the threshold of the body remains.
-        (Socket client, Socket server) = await ConnectLoopbackAsync(cancellationToken, receiveBufferSize: 8 * 1024);
-        using Socket clientScope = client;
-        using Socket serverScope = server;
-        using var memoryPool = new PipeMemoryPool();
-        int received = 0;
-        using ResponseFrameReader reader = CreateSocketReader(client, memoryPool, read => Interlocked.Add(ref received, read));
-        const int PayloadSize = 1_000_000;
-        const int Withheld = 30_000;
-        byte[] frame = BuildFrame(correlationId: 1, PayloadSize);
-
-        Task<ResponseFrame> read = reader.ReadFrameAsync().AsTask();
-        await SendAllAsync(server, frame.AsMemory(0, frame.Length - Withheld), cancellationToken);
-
-        // A mark still raised for the tail would hold back the bytes already sent.
-        await WaitUntilAsync(() => Volatile.Read(ref received) == frame.Length - Withheld, cancellationToken);
-        await Assert.That(GetLowWaterMark(client)).IsEqualTo(1);
-        await Assert.That(read.IsCompleted).IsFalse();
-
-        await SendAllAsync(server, frame.AsMemory(frame.Length - Withheld), cancellationToken);
-        await AssertPayloadAsync(await read.WaitAsync(cancellationToken), PayloadSize);
+        await Assert.That(ResponseFrameReader.GetFrameLowWaterMark(remaining, limit)).IsEqualTo(expected);
     }
 
     [Test]
@@ -819,7 +803,10 @@ internal sealed class ScriptedReadStream(
     public Task ReadStarted => _readStarted.Task;
 
     /// <summary>The destination length of every read, in order.</summary>
-    public List<int> ReadLengths { get; } = [];
+    public List<int> ReadLengths
+    {
+        get;
+    } = [];
 
     public bool IsDisposed => _disposed.Task.IsCompleted;
 

@@ -450,17 +450,24 @@ internal sealed class ResponseFrameReader : IDisposable
             // so read its size again for every frame.
             _frameLowWaterMarkLimit = Math.Min(GetReceiveBufferSize() / 2, MaxLowWaterMarkBytes);
         }
-        else if (remaining < LowWaterMarkThresholdBytes)
-        {
-            SetLowWaterMark(DefaultLowWaterMarkBytes);
-            return;
-        }
 
-        int mark = Math.Min(remaining, _frameLowWaterMarkLimit);
-        if (mark > 0 && mark != _lowWaterMark)
+        int mark = GetFrameLowWaterMark(remaining, _frameLowWaterMarkLimit);
+        if (mark != _lowWaterMark)
         {
             SetLowWaterMark(mark);
         }
+    }
+
+    /// <summary>
+    /// The low-water mark for a frame body that still needs <paramref name="remaining"/> bytes,
+    /// given the frame's <paramref name="limit"/>: the default below
+    /// <see cref="LowWaterMarkThresholdBytes"/>, otherwise the smaller of the two.
+    /// </summary>
+    internal static int GetFrameLowWaterMark(int remaining, int limit)
+    {
+        return remaining < LowWaterMarkThresholdBytes
+            ? DefaultLowWaterMarkBytes
+            : Math.Max(DefaultLowWaterMarkBytes, Math.Min(remaining, limit));
     }
 
     /// <summary>
