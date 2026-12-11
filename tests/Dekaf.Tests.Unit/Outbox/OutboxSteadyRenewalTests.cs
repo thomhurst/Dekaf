@@ -65,6 +65,21 @@ public sealed class OutboxSteadyRenewalTests
     }
 
     [Test]
+    public async Task FirstAcquisition_WithNoBuckets_SendsEmptyOwnershipSnapshot()
+    {
+        // A standby relay owns nothing. Until it says so, the notifier treats every bucket as
+        // owned and wakes the standby for commits to other relays' buckets.
+        using var fixture = new Fixture(NotifierKind.Custom, pollInterval: TimeSpan.FromMinutes(5));
+        fixture.Store.Owned = [];
+        await fixture.Cycle();
+        await Assert.That(fixture.Custom!.OwnedSnapshots).IsEqualTo(1);
+
+        fixture.Time.Advance(s_renewInterval);
+        await fixture.Cycle();
+        await Assert.That(fixture.Custom.OwnedSnapshots).IsEqualTo(1);
+    }
+
+    [Test]
     [Arguments(NotifierKind.None)]
     [Arguments(NotifierKind.BucketHints)]
     [Arguments(NotifierKind.Custom)]
@@ -174,20 +189,21 @@ public sealed class OutboxSteadyRenewalTests
     {
         var time = new ManualTimeProvider();
         var store = new Store();
-        using var relay = new OutboxRelayService(store, new Publisher { Asynchronous = true },
+        var publisher = new Publisher { Held = true };
+        using var relay = new OutboxRelayService(store, publisher,
             new OutboxRelayOptions { RelayId = "relay-a", BucketCount = 1 },
             NullLogger<OutboxRelayService>.Instance, time);
         store.Owned = [0];
         Func<Task> cycle = OutboxTestCycle.Bind(relay);
         store.Add(0, 1);
-        await cycle();
+        await CycleWithHeldPublishAsync(cycle, publisher, time);
         await Assert.That(store.Rows[0]).IsEmpty();
 
         // The carried timer, armed by that publish, fires after the next refresh renewed
         // the leases. It counts from the old lease, so it must not renew them again.
         time.Advance(s_renewInterval);
         store.Add(0, 1);
-        await cycle();
+        await CycleWithHeldPublishAsync(cycle, publisher, time);
 
         await Assert.That(store.Acquisitions).IsEqualTo(2);
         await Assert.That(store.Renewals).IsEqualTo(0);
@@ -199,7 +215,8 @@ public sealed class OutboxSteadyRenewalTests
     {
         var time = new ManualTimeProvider();
         var store = new Store();
-        using var relay = new OutboxRelayService(store, new Publisher { Asynchronous = true },
+        var publisher = new Publisher { Held = true };
+        using var relay = new OutboxRelayService(store, publisher,
             new OutboxRelayOptions { RelayId = "relay-a", BucketCount = 1, PollInterval = TimeSpan.FromMilliseconds(100) },
             NullLogger<OutboxRelayService>.Instance, time);
         store.Owned = [0];
@@ -209,17 +226,31 @@ public sealed class OutboxSteadyRenewalTests
         // A publish halfway through the lease arms the carried timer for 10 s later.
         time.Advance(TimeSpan.FromSeconds(5));
         store.Add(0, 1);
-        await cycle();
+        await CycleWithHeldPublishAsync(cycle, publisher, time);
         // The refresh renews the leases before that timer is due; it then fires while idle.
         time.Advance(TimeSpan.FromSeconds(5));
         await cycle();
         time.Advance(TimeSpan.FromSeconds(6));
         store.Add(0, 1);
-        await cycle();
+        await CycleWithHeldPublishAsync(cycle, publisher, time);
 
         await Assert.That(store.Acquisitions).IsEqualTo(2);
         await Assert.That(store.Renewals).IsEqualTo(0);
         await Assert.That(store.Rows[0]).IsEmpty();
+    }
+
+    /// <summary>
+    /// Runs a cycle whose publish stays pending until the relay has armed a renewal timer for
+    /// it, so the relay always waits on that timer rather than finding the publish complete.
+    /// </summary>
+    private static async Task CycleWithHeldPublishAsync(Func<Task> cycle, Publisher publisher, ManualTimeProvider time)
+    {
+        Task run = cycle();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        Action release = await publisher.HeldPublishes.Reader.ReadAsync(timeout.Token);
+        await time.WaitForArmedTimerAsync(s_renewInterval);
+        release();
+        await run;
     }
 
     public enum NotifierKind
@@ -393,12 +424,17 @@ public sealed class OutboxSteadyRenewalTests
 
     private sealed class Publisher : IOutboxPublisher
     {
-        // Completes off the calling thread, so the relay races the publish against its
-        // renewal timer.
-        public bool Asynchronous
+        // Leaves each publish pending until the test releases it, so the relay waits on its
+        // renewal timer while publication is in flight.
+        public bool Held
         {
             get; init;
         }
+
+        public Channel<Action> HeldPublishes
+        {
+            get;
+        } = Channel.CreateUnbounded<Action>();
 
         public ValueTask InitializeAsync(CancellationToken cancellationToken = default)
         {
@@ -413,7 +449,14 @@ public sealed class OutboxSteadyRenewalTests
         public ValueTask<OutboxPublishResult> PublishAsync(IReadOnlyList<OutboxMessage> messages, string messageIdHeaderName, CancellationToken cancellationToken = default)
         {
             var result = new OutboxPublishResult(messages.Count, null);
-            return Asynchronous ? new(Task.Run(() => result, CancellationToken.None)) : new(result);
+            if (!Held)
+            {
+                return new(result);
+            }
+
+            var pending = new TaskCompletionSource<OutboxPublishResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            HeldPublishes.Writer.TryWrite(() => pending.TrySetResult(result));
+            return new(pending.Task);
         }
     }
 }

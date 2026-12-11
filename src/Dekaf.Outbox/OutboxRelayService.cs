@@ -53,9 +53,11 @@ public sealed partial class OutboxRelayService : BackgroundService
     // Membership of _ownedBuckets by bucket number: lets a renewal tell gained buckets from
     // kept ones without a scan, and filters bucket hints.
     private readonly bool[] _ownedBucketFlags;
-    // Set when the notifier failed to take the last ownership snapshot, so the next renewal
-    // sends it again even if ownership did not change.
-    private bool _ownedSnapshotFailed;
+    // Set until the notifier has taken an ownership snapshot, and again when it failed to take
+    // the last one, so the next renewal sends it even if ownership did not change. A relay
+    // whose first acquisition is empty must still say so: until then the notifier treats
+    // every bucket as owned and wakes this relay for commits to other relays' buckets.
+    private bool _ownedSnapshotPending = true;
     private bool _discoveryRequired = true;
     // Only one publisher call is in flight per relay. Its observer writes this
     // before completing the awaited operation, including during a blocked renewal.
@@ -987,17 +989,18 @@ public sealed partial class OutboxRelayService : BackgroundService
     {
         if (_notifier is not IOutboxBucketNotifier bucketNotifier)
         {
+            _ownedSnapshotPending = false;
             return;
         }
 
         try
         {
             bucketNotifier.SetOwnedBuckets(buckets);
-            _ownedSnapshotFailed = false;
+            _ownedSnapshotPending = false;
         }
         catch (Exception ex)
         {
-            _ownedSnapshotFailed = true;
+            _ownedSnapshotPending = true;
             // The snapshot only filters wake-ups. A relay that cannot publish it still finds
             // its rows by polling, and must not stop over a hint.
             LogNotifierFailed(ex);
@@ -1143,7 +1146,7 @@ public sealed partial class OutboxRelayService : BackgroundService
         }
 
         UpdateMetricsLease();
-        if (ownershipChanged || _ownedSnapshotFailed)
+        if (ownershipChanged || _ownedSnapshotPending)
         {
             PublishOwnedBuckets(acquired);
         }
