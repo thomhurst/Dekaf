@@ -7953,14 +7953,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// Publishes the position of a record delivered from <paramref name="pending"/>. The partition
     /// is fixed for the fetch and the leader epoch for its batch, so after the first publication the
     /// fetch keeps the version it published under: while that version is unchanged, the slot still
-    /// holds this partition and epoch, and one store plus one version check publishes the position.
+    /// holds this partition and epoch, and one store between two version checks publishes the position.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void PublishActiveConsumedPositionForFetch(PendingFetchData pending, long position)
     {
         int leaderEpoch = pending.LastYieldedLeaderEpoch;
         int publishedVersion = pending.PublishedActiveConsumedPositionVersion;
-        if ((publishedVersion & 1) == 0 && pending.PublishedActiveConsumedLeaderEpoch == leaderEpoch)
+        // Check the version before the store: once another partition has taken the slot (a pause
+        // and resume, for example), the cached version is stale but still even, and writing first
+        // would let a concurrent reader pair this position with the other partition's identity.
+        if ((publishedVersion & 1) == 0
+            && pending.PublishedActiveConsumedLeaderEpoch == leaderEpoch
+            && Volatile.Read(ref _activeConsumedPositionVersion) == publishedVersion)
         {
             Volatile.Write(ref _activeConsumedPosition, position);
 
