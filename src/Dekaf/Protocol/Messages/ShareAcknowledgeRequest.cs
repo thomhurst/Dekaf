@@ -200,9 +200,7 @@ public sealed class ShareAcknowledgeBatch
     {
         writer.WriteInt64(FirstOffset);
         writer.WriteInt64(LastOffset);
-        writer.WriteCompactArray(
-            AcknowledgeTypes,
-            static (ref KafkaProtocolWriter w, byte ackType) => w.WriteInt8((sbyte)ackType));
+        ShareFetchAcknowledgementBatch.WriteAcknowledgeTypes(ref writer, AcknowledgeTypes);
         writer.WriteEmptyTaggedFields();
     }
 

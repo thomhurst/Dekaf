@@ -6,12 +6,14 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
 /// Compares the share-consumer acknowledgement range tracker against a
-/// per-offset dictionary baseline for a contiguous poll result.
+/// per-offset dictionary baseline for a contiguous poll result, and measures a
+/// reused tracker acknowledging each record explicitly in delivery order.
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 1, iterationCount: 3)]
 public class AcknowledgementTrackerBenchmarks
 {
+    private readonly AcknowledgementTracker _explicitTracker = new();
     private TopicPartition _topicPartition;
 
     [Params(100, 1_000, 10_000)]
@@ -34,7 +36,22 @@ public class AcknowledgementTrackerBenchmarks
         tracker.TrackDeliveredRecords(_topicPartition, 0, RecordCount - 1);
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
-        return result[_topicPartition][0].AcknowledgeTypes.Length;
+        return result[_topicPartition][0].OffsetCount;
+    }
+
+    // Steady state of an explicit-mode consumer: one Acknowledge per record, one flush per poll.
+    [Benchmark]
+    public int RangeTracker_ExplicitAcknowledgeAndFlush()
+    {
+        AcknowledgementTracker tracker = _explicitTracker;
+        for (long offset = 0; offset < RecordCount; offset++)
+        {
+            tracker.Acknowledge(_topicPartition, offset, AcknowledgeType.Accept, requireTracked: false);
+        }
+
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
+
+        return result[_topicPartition][0].OffsetCount;
     }
 
     [Benchmark(Baseline = true)]
@@ -45,7 +62,7 @@ public class AcknowledgementTrackerBenchmarks
         tracker.TrackDeliveredRecords(_topicPartition, 0, RecordCount - 1);
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> result = tracker.Flush();
 
-        return result[_topicPartition][0].AcknowledgeTypes.Length;
+        return result[_topicPartition][0].OffsetCount;
     }
 
     private sealed class DictionaryAcknowledgementTracker

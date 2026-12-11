@@ -106,7 +106,8 @@ public sealed partial class ShareConsumerRenewalTests
 
         await Assert.That(async () => await poll.MoveNextAsync()).Throws<OperationCanceledException>();
         Dictionary<TopicPartition, List<AcknowledgementBatchData>> outcomes = FlushPendingAcknowledgements(fixture.Consumer);
-        await Assert.That(outcomes[new("topic", 0)][0].AcknowledgeTypes)
+        AcknowledgementBatchData delivered = outcomes[new("topic", 0)][0];
+        await Assert.That(ExpandAcknowledgementTypes(delivered.FirstOffset, delivered.LastOffset, delivered.AcknowledgeTypes))
             .IsEquivalentTo([(byte)AcknowledgeType.Accept, (byte)AcknowledgeType.Accept]);
         AcknowledgementBatchData undisclosed = outcomes[new("topic", 1)][0];
         await Assert.That(ExpandAcknowledgementTypes(undisclosed.FirstOffset, undisclosed.LastOffset, undisclosed.AcknowledgeTypes))

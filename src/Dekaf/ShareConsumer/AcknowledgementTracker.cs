@@ -1,4 +1,5 @@
 using Dekaf.Metadata;
+using System.Buffers;
 using System.Runtime.CompilerServices;
 
 #if !NET9_0_OR_GREATER
@@ -444,6 +445,11 @@ internal sealed class AcknowledgementTracker
         // append into an ordered insert. Allocated on the first gap: most partitions
         // never see a control record or a compacted offset.
         private List<AckRange>? _gaps;
+        // Explicit outcomes recorded in ascending offset order, as ordered disjoint runs of one
+        // type. Callers usually acknowledge in delivery order, so this is the common shape and
+        // keeps its capacity across flushes. An offset at or below the last run moves every
+        // outcome into _explicitAcks; at most one of the two holds outcomes.
+        private readonly List<AckRange> _explicitRuns = [];
         private Dictionary<long, AcknowledgeType>? _explicitAcks;
         internal PartitionAcknowledgements? Next;
 
@@ -451,6 +457,7 @@ internal sealed class AcknowledgementTracker
         {
             _ranges.Clear();
             _gaps?.Clear();
+            _explicitRuns.Clear();
             // Explicit dictionaries can be large and need not follow a pooled state to
             // another partition. Retain only the range scratch storage between flushes.
             _explicitAcks = null;
@@ -536,7 +543,7 @@ internal sealed class AcknowledgementTracker
             // gap can cover it; the gap outcome wins there.
             if (_ranges.Count != 0 && _ranges[^1].LastOffset >= incoming.FirstOffset)
             {
-                RemoveFromRanges(incoming);
+                RemoveFrom(_ranges, incoming);
             }
 
             List<AckRange> gaps = _gaps ??= [];
@@ -572,12 +579,12 @@ internal sealed class AcknowledgementTracker
             gaps.Insert(index, incoming);
         }
 
-        private void RemoveFromRanges(AckRange removed)
+        private static void RemoveFrom(List<AckRange> ranges, AckRange removed)
         {
             int index = 0;
-            while (index < _ranges.Count)
+            while (index < ranges.Count)
             {
-                AckRange current = _ranges[index];
+                AckRange current = ranges[index];
                 if (!Overlaps(current, removed))
                 {
                     if (current.FirstOffset > removed.LastOffset)
@@ -589,10 +596,10 @@ internal sealed class AcknowledgementTracker
                     continue;
                 }
 
-                _ranges.RemoveAt(index);
+                ranges.RemoveAt(index);
                 if (current.FirstOffset < removed.FirstOffset)
                 {
-                    _ranges.Insert(index++, current with
+                    ranges.Insert(index++, current with
                     {
                         LastOffset = removed.FirstOffset - 1
                     });
@@ -600,7 +607,7 @@ internal sealed class AcknowledgementTracker
 
                 if (current.LastOffset > removed.LastOffset)
                 {
-                    _ranges.Insert(index++, current with
+                    ranges.Insert(index++, current with
                     {
                         FirstOffset = removed.LastOffset + 1
                     });
@@ -699,7 +706,9 @@ internal sealed class AcknowledgementTracker
                 return true;
             }
 
-            return IndexOf(_ranges, offset) >= 0 || (_gaps is not null && IndexOf(_gaps, offset) >= 0);
+            return IndexOf(_ranges, offset) >= 0
+                || (_explicitRuns.Count != 0 && IndexOf(_explicitRuns, offset) >= 0)
+                || (_gaps is not null && IndexOf(_gaps, offset) >= 0);
         }
 
         // Delivery and gap ranges are each ordered and disjoint, so a lookup is a binary search.
@@ -730,19 +739,66 @@ internal sealed class AcknowledgementTracker
 
         internal void Discard(long offset)
         {
+            var removed = new AckRange(offset, offset, AcknowledgeType.Release);
             _explicitAcks?.Remove(offset);
-            RemoveFromRanges(new AckRange(offset, offset, AcknowledgeType.Release));
+            RemoveFrom(_explicitRuns, removed);
+            RemoveFrom(_ranges, removed);
         }
 
         internal void SetExplicit(long offset, AcknowledgeType type)
         {
-            _explicitAcks ??= new Dictionary<long, AcknowledgeType>();
-            _explicitAcks[offset] = type;
+            Dictionary<long, AcknowledgeType>? explicitAcks = _explicitAcks;
+            if (explicitAcks is null)
+            {
+                List<AckRange> runs = _explicitRuns;
+                if (runs.Count == 0)
+                {
+                    runs.Add(new AckRange(offset, offset, type));
+                    return;
+                }
+
+                AckRange last = runs[^1];
+                if (offset > last.LastOffset)
+                {
+                    if (offset == last.LastOffset + 1 && last.AcknowledgeType == type)
+                    {
+                        runs[^1] = last with
+                        {
+                            LastOffset = offset
+                        };
+                    }
+                    else
+                    {
+                        runs.Add(new AckRange(offset, offset, type));
+                    }
+
+                    return;
+                }
+
+                // Out of order or replacing an outcome: keep per-offset outcomes until the flush.
+                explicitAcks = _explicitAcks = new Dictionary<long, AcknowledgeType>();
+                foreach (AckRange run in runs)
+                {
+                    for (long runOffset = run.FirstOffset; runOffset <= run.LastOffset; runOffset++)
+                    {
+                        explicitAcks[runOffset] = run.AcknowledgeType;
+                    }
+                }
+
+                runs.Clear();
+            }
+
+            explicitAcks[offset] = type;
         }
 
         internal AcquisitionBatches BuildBatches(AcknowledgeType implicitDisposition, List<AcknowledgementBatchData>? scratch = null)
         {
-            int capacity = _ranges.Count + (_gaps?.Count ?? 0);
+            List<AckRange> runs = _explicitRuns;
+            // Runs outside every tracked range are sent as they are, one shared byte each.
+            bool standaloneRuns = runs.Count != 0
+                && !AnyOverlap(runs, _ranges)
+                && (_gaps is null || !AnyOverlap(runs, _gaps));
+            int capacity = _ranges.Count + (_gaps?.Count ?? 0) + (standaloneRuns ? runs.Count : 0);
             if (capacity == 0 && _explicitAcks?.Count == 1)
             {
                 capacity = 1;
@@ -753,35 +809,42 @@ internal sealed class AcknowledgementTracker
             // Explicit outcomes are sorted once. Each range then reads only the outcomes
             // inside it, so a flush is O((N + R + G) log N) rather than O(N x (R + G)) when
             // transaction markers split the delivered offsets into many ranges.
-            KeyValuePair<long, AcknowledgeType>[]? explicitAcks = null;
-            bool[]? applied = null;
-            if (_explicitAcks is not null)
+            ExplicitOutcomes explicitOutcomes = _explicitAcks is not null
+                ? ExplicitOutcomes.From(_explicitAcks)
+                : runs.Count != 0 && !standaloneRuns ? ExplicitOutcomes.From(runs) : default;
+            try
             {
-                explicitAcks = new KeyValuePair<long, AcknowledgeType>[_explicitAcks.Count];
-                ((ICollection<KeyValuePair<long, AcknowledgeType>>)_explicitAcks).CopyTo(explicitAcks, 0);
-                System.Array.Sort(explicitAcks, static (left, right) => left.Key.CompareTo(right.Key));
-                applied = new bool[explicitAcks.Length];
-            }
-
-            foreach (AckRange range in _ranges)
-            {
-                batches.Add(BuildRangeBatch(range, implicitDisposition, explicitAcks, applied));
-            }
-            // A gap range can span a large compacted hole, so it stays single-type unless an
-            // explicit outcome falls inside it.
-            if (_gaps is not null)
-            {
-                foreach (AckRange gap in _gaps)
+                foreach (AckRange range in _ranges)
                 {
-                    batches.Add(explicitAcks is null || !HasExplicitAckIn(explicitAcks, gap)
-                        ? new(gap.FirstOffset, gap.LastOffset, AcknowledgementBatchData.GapTypes)
-                        : BuildRangeBatch(gap, implicitDisposition, explicitAcks, applied));
+                    batches.Add(BuildRangeBatch(range, implicitDisposition, explicitOutcomes));
+                }
+
+                // A gap range can span a large compacted hole, so it stays single-type unless an
+                // explicit outcome falls inside it.
+                if (_gaps is not null)
+                {
+                    foreach (AckRange gap in _gaps)
+                    {
+                        batches.Add(BuildRangeBatch(gap, implicitDisposition, explicitOutcomes));
+                    }
+                }
+
+                if (standaloneRuns)
+                {
+                    foreach (AckRange run in runs)
+                    {
+                        batches.Add(new AcknowledgementBatchData(
+                            run.FirstOffset, run.LastOffset, AcknowledgementBatchData.UniformTypes((byte)run.AcknowledgeType)));
+                    }
+                }
+                else if (explicitOutcomes.Count != 0)
+                {
+                    AddStandaloneExplicitBatches(batches, explicitOutcomes);
                 }
             }
-
-            if (explicitAcks is not null)
+            finally
             {
-                AddStandaloneExplicitBatches(batches, explicitAcks, applied!);
+                explicitOutcomes.Return();
             }
 
             if (batches.Count <= 1)
@@ -793,34 +856,56 @@ internal sealed class AcknowledgementTracker
             return MergeConsecutiveBatches(batches);
         }
 
+        // Both lists are ordered and disjoint, so one merge walk finds any shared offset.
+        private static bool AnyOverlap(List<AckRange> left, List<AckRange> right)
+        {
+            int leftIndex = 0;
+            int rightIndex = 0;
+            while (leftIndex < left.Count && rightIndex < right.Count)
+            {
+                AckRange leftRange = left[leftIndex];
+                AckRange rightRange = right[rightIndex];
+                if (leftRange.LastOffset < rightRange.FirstOffset)
+                {
+                    leftIndex++;
+                }
+                else if (rightRange.LastOffset < leftRange.FirstOffset)
+                {
+                    rightIndex++;
+                }
+                else
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static AcknowledgementBatchData BuildRangeBatch(
             AckRange range,
             AcknowledgeType implicitDisposition,
-            KeyValuePair<long, AcknowledgeType>[]? explicitAcks,
-            bool[]? applied)
+            ExplicitOutcomes explicitOutcomes)
         {
-            int length = checked((int)(range.LastOffset - range.FirstOffset + 1));
-            // Kafka accepts one disposition for a whole range. Undisclosed acquisitions
-            // need no per-offset storage; explicit outcomes still use the mixed path.
-            if (range.AcknowledgeType == AcknowledgeType.Release && explicitAcks is null)
+            byte rangeType = (byte)(range.AcknowledgeType == ImplicitDelivery
+                ? implicitDisposition
+                : range.AcknowledgeType);
+            // Kafka applies a single disposition to a whole range, so a range without
+            // explicit outcomes needs no per-offset storage.
+            int index = explicitOutcomes.LowerBound(range.FirstOffset);
+            if (index >= explicitOutcomes.Count || explicitOutcomes.Offsets![index] > range.LastOffset)
             {
-                return new(range.FirstOffset, range.LastOffset, AcknowledgementBatchData.ReleaseTypes);
+                return new AcknowledgementBatchData(range.FirstOffset, range.LastOffset, AcknowledgementBatchData.UniformTypes(rangeType));
             }
 
-            byte[] acknowledgeTypes = new byte[length];
-            Array.Fill(acknowledgeTypes, (byte)(range.AcknowledgeType == ImplicitDelivery
-                ? implicitDisposition
-                : range.AcknowledgeType));
-
-            if (explicitAcks is not null)
+            long[] offsets = explicitOutcomes.Offsets;
+            byte[] types = explicitOutcomes.Types!;
+            byte[] acknowledgeTypes = new byte[checked((int)(range.LastOffset - range.FirstOffset + 1))];
+            Array.Fill(acknowledgeTypes, rangeType);
+            for (; index < explicitOutcomes.Count && offsets[index] <= range.LastOffset; index++)
             {
-                for (int index = LowerBound(explicitAcks, range.FirstOffset);
-                     index < explicitAcks.Length && explicitAcks[index].Key <= range.LastOffset;
-                     index++)
-                {
-                    acknowledgeTypes[explicitAcks[index].Key - range.FirstOffset] = (byte)explicitAcks[index].Value;
-                    applied![index] = true;
-                }
+                acknowledgeTypes[offsets[index] - range.FirstOffset] = (byte)(types[index] & ~ExplicitOutcomes.Applied);
+                types[index] |= ExplicitOutcomes.Applied;
             }
 
             return new AcknowledgementBatchData(range.FirstOffset, range.LastOffset, acknowledgeTypes);
@@ -829,69 +914,37 @@ internal sealed class AcknowledgementTracker
         // Outcomes outside every range are sent as their own batches, in offset order.
         private static void AddStandaloneExplicitBatches(
             List<AcknowledgementBatchData> batches,
-            KeyValuePair<long, AcknowledgeType>[] explicitAcks,
-            bool[] applied)
+            ExplicitOutcomes explicitOutcomes)
         {
-            List<byte>? runTypes = null;
-            long runStart = 0L;
-            long previousOffset = 0L;
-            for (int index = 0; index < explicitAcks.Length; index++)
+            long[] offsets = explicitOutcomes.Offsets!;
+            byte[] types = explicitOutcomes.Types!;
+            int count = explicitOutcomes.Count;
+            int index = 0;
+            while (index < count)
             {
-                if (applied[index])
+                byte type = types[index];
+                if ((type & ExplicitOutcomes.Applied) != 0)
                 {
+                    index++;
                     continue;
                 }
 
-                (long offset, AcknowledgeType type) = explicitAcks[index];
-                if (runTypes is not null && offset == previousOffset + 1)
+                bool uniform = true;
+                int end = index + 1;
+                while (end < count
+                       && (types[end] & ExplicitOutcomes.Applied) == 0
+                       && offsets[end] == offsets[end - 1] + 1)
                 {
-                    runTypes.Add((byte)type);
-                }
-                else
-                {
-                    if (runTypes is not null)
-                    {
-                        batches.Add(new AcknowledgementBatchData(runStart, previousOffset, runTypes.ToArray()));
-                    }
-
-                    runStart = offset;
-                    runTypes = [(byte)type];
+                    uniform &= types[end] == type;
+                    end++;
                 }
 
-                previousOffset = offset;
+                batches.Add(new AcknowledgementBatchData(
+                    offsets[index],
+                    offsets[end - 1],
+                    uniform ? AcknowledgementBatchData.UniformTypes(type) : types.AsSpan(index, end - index).ToArray()));
+                index = end;
             }
-
-            if (runTypes is not null)
-            {
-                batches.Add(new AcknowledgementBatchData(runStart, previousOffset, runTypes.ToArray()));
-            }
-        }
-
-        private static bool HasExplicitAckIn(KeyValuePair<long, AcknowledgeType>[] explicitAcks, AckRange range)
-        {
-            int index = LowerBound(explicitAcks, range.FirstOffset);
-            return index < explicitAcks.Length && explicitAcks[index].Key <= range.LastOffset;
-        }
-
-        // First index whose offset is at least the given offset.
-        private static int LowerBound(KeyValuePair<long, AcknowledgeType>[] explicitAcks, long offset)
-        {
-            int low = 0;
-            int high = explicitAcks.Length;
-            while (low < high)
-            {
-                int mid = low + ((high - low) >> 1);
-                if (explicitAcks[mid].Key < offset)
-                {
-                    low = mid + 1;
-                }
-                else
-                {
-                    high = mid;
-                }
-            }
-
-            return low;
         }
 
         // Joins touching batches into one wire batch. A multi-offset gap batch absorbs
@@ -923,12 +976,14 @@ internal sealed class AcknowledgementTracker
                     continue;
                 }
 
-                int offsetCount = first.OffsetCount;
+                // Touching batches that share one disposition stay a single shared byte.
+                bool uniform = first.AcknowledgeTypes.Length == 1;
                 while (end < batches.Count
                        && batches[end].FirstOffset == batches[end - 1].LastOffset + 1
                        && !batches[end].IsGapRange)
                 {
-                    offsetCount = checked(offsetCount + batches[end].OffsetCount);
+                    byte[] types = batches[end].AcknowledgeTypes;
+                    uniform &= types.Length == 1 && types[0] == first.AcknowledgeTypes[0];
                     end++;
                 }
 
@@ -936,8 +991,21 @@ internal sealed class AcknowledgementTracker
                 {
                     batches[writeIndex++] = first;
                 }
+                else if (uniform)
+                {
+                    batches[writeIndex++] = new AcknowledgementBatchData(
+                        first.FirstOffset,
+                        batches[end - 1].LastOffset,
+                        AcknowledgementBatchData.UniformTypes(first.AcknowledgeTypes[0]));
+                }
                 else
                 {
+                    int offsetCount = 0;
+                    for (int i = index; i < end; i++)
+                    {
+                        offsetCount = checked(offsetCount + batches[i].OffsetCount);
+                    }
+
                     byte[] combinedTypes = new byte[offsetCount];
                     int position = 0;
                     for (int i = index; i < end; i++)
@@ -960,6 +1028,95 @@ internal sealed class AcknowledgementTracker
     }
 
     private readonly record struct AckRange(long FirstOffset, long LastOffset, AcknowledgeType AcknowledgeType);
+
+    // Explicit outcomes sorted by offset in pooled scratch arrays, for ranges they fall inside.
+    // A type with the Applied bit set was written into such a range.
+    private readonly struct ExplicitOutcomes(long[]? offsets, byte[]? types, int count)
+    {
+        internal const byte Applied = 0x80;
+
+        internal long[]? Offsets
+        {
+            get;
+        } = offsets;
+        internal byte[]? Types
+        {
+            get;
+        } = types;
+        internal int Count
+        {
+            get;
+        } = count;
+
+        internal static ExplicitOutcomes From(Dictionary<long, AcknowledgeType> explicitAcks)
+        {
+            int count = explicitAcks.Count;
+            long[] offsets = ArrayPool<long>.Shared.Rent(count);
+            byte[] types = ArrayPool<byte>.Shared.Rent(count);
+            int index = 0;
+            foreach (KeyValuePair<long, AcknowledgeType> explicitAck in explicitAcks)
+            {
+                offsets[index] = explicitAck.Key;
+                types[index++] = (byte)explicitAck.Value;
+            }
+
+            System.Array.Sort(offsets, types, 0, count);
+            return new ExplicitOutcomes(offsets, types, count);
+        }
+
+        internal static ExplicitOutcomes From(List<AckRange> runs)
+        {
+            int count = 0;
+            foreach (AckRange run in runs)
+            {
+                count = checked(count + (int)(run.LastOffset - run.FirstOffset + 1));
+            }
+
+            long[] offsets = ArrayPool<long>.Shared.Rent(count);
+            byte[] types = ArrayPool<byte>.Shared.Rent(count);
+            int index = 0;
+            foreach (AckRange run in runs)
+            {
+                for (long offset = run.FirstOffset; offset <= run.LastOffset; offset++)
+                {
+                    offsets[index] = offset;
+                    types[index++] = (byte)run.AcknowledgeType;
+                }
+            }
+
+            return new ExplicitOutcomes(offsets, types, count);
+        }
+
+        // First index whose offset is at least the given offset.
+        internal int LowerBound(long offset)
+        {
+            int low = 0;
+            int high = Count;
+            while (low < high)
+            {
+                int mid = low + ((high - low) >> 1);
+                if (Offsets![mid] < offset)
+                {
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid;
+                }
+            }
+
+            return low;
+        }
+
+        internal void Return()
+        {
+            if (Offsets is not null)
+            {
+                ArrayPool<long>.Shared.Return(Offsets);
+                ArrayPool<byte>.Shared.Return(Types!);
+            }
+        }
+    }
 }
 
 /// <summary>
@@ -967,13 +1124,34 @@ internal sealed class AcknowledgementTracker
 /// </summary>
 internal readonly record struct AcknowledgementBatchData(long FirstOffset, long LastOffset, byte[] AcknowledgeTypes)
 {
-    internal static readonly byte[] ReleaseTypes = [(byte)AcknowledgeType.Release];
     internal static readonly byte[] GapTypes = [(byte)AcknowledgeType.Gap];
-    private static readonly IReadOnlyList<byte> s_readOnlyReleaseTypes = System.Array.AsReadOnly(ReleaseTypes);
-    private static readonly IReadOnlyList<byte> s_readOnlyGapTypes = System.Array.AsReadOnly(GapTypes);
-    internal IReadOnlyList<byte> PublicAcknowledgeTypes => ReferenceEquals(AcknowledgeTypes, ReleaseTypes)
-        ? s_readOnlyReleaseTypes
-        : ReferenceEquals(AcknowledgeTypes, GapTypes) ? s_readOnlyGapTypes : AcknowledgeTypes;
+    internal static readonly byte[] AcceptTypes = [(byte)AcknowledgeType.Accept];
+    internal static readonly byte[] ReleaseTypes = [(byte)AcknowledgeType.Release];
+    internal static readonly byte[] RejectTypes = [(byte)AcknowledgeType.Reject];
+    internal static readonly byte[] RenewTypes = [(byte)AcknowledgeType.Renew];
+    // Indexed by acknowledge type. One shared byte applies to every offset of a batch. Never
+    // write to these arrays: requests expose them only through read-only wrappers.
+    private static readonly byte[][] s_uniformTypes = [GapTypes, AcceptTypes, ReleaseTypes, RejectTypes, RenewTypes];
+    private static readonly IReadOnlyList<byte>[] s_readOnlyUniformTypes =
+    [
+        System.Array.AsReadOnly(GapTypes),
+        System.Array.AsReadOnly(AcceptTypes),
+        System.Array.AsReadOnly(ReleaseTypes),
+        System.Array.AsReadOnly(RejectTypes),
+        System.Array.AsReadOnly(RenewTypes)
+    ];
+
+    internal IReadOnlyList<byte> PublicAcknowledgeTypes => AcknowledgeTypes.Length == 1
+        && AcknowledgeTypes[0] < s_uniformTypes.Length
+        && ReferenceEquals(AcknowledgeTypes, s_uniformTypes[AcknowledgeTypes[0]])
+            ? s_readOnlyUniformTypes[AcknowledgeTypes[0]]
+            : AcknowledgeTypes;
+
+    internal static byte[] UniformTypes(byte type)
+    {
+        return s_uniformTypes[type];
+    }
+
     internal bool IsGapOnly => AcknowledgeTypes.Length == 1 && AcknowledgeTypes[0] == (byte)AcknowledgeType.Gap;
     // One shared gap byte covering more than one offset; a compacted hole can be large.
     internal bool IsGapRange => IsGapOnly && LastOffset > FirstOffset;

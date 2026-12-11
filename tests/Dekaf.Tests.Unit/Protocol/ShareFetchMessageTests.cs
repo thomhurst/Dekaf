@@ -44,6 +44,39 @@ public sealed class ShareFetchMessageTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task AcknowledgementBatch_Write_ArrayAndListEncodeIdentically(bool shareAcknowledge)
+    {
+        byte[] types = [1, 3, 2];
+        byte[] fromArray = WriteAcknowledgementBatch(shareAcknowledge, types);
+        byte[] fromList = WriteAcknowledgementBatch(shareAcknowledge, Array.AsReadOnly(types));
+
+        await Assert.That(fromList.AsSpan().SequenceEqual(fromArray)).IsTrue();
+        // First and last offset, compact array length + 1, the types, then empty tagged fields.
+        await Assert.That(fromArray.Length).IsEqualTo(8 + 8 + 1 + types.Length + 1);
+        await Assert.That(fromArray[16]).IsEqualTo((byte)(types.Length + 1));
+        await Assert.That(fromArray.AsSpan(17, types.Length).SequenceEqual(types)).IsTrue();
+        await Assert.That(fromArray[^1]).IsEqualTo((byte)0);
+    }
+
+    private static byte[] WriteAcknowledgementBatch(bool shareAcknowledge, IReadOnlyList<byte> types)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        if (shareAcknowledge)
+        {
+            new ShareAcknowledgeBatch { FirstOffset = 10, LastOffset = 12, AcknowledgeTypes = types }.Write(ref writer);
+        }
+        else
+        {
+            new ShareFetchAcknowledgementBatch { FirstOffset = 10, LastOffset = 12, AcknowledgeTypes = types }.Write(ref writer);
+        }
+
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task RequestPartition_PooledSnapshotRetainsRequestData(bool multipleRanges)
     {
         var tracker = new Dekaf.ShareConsumer.AcknowledgementTracker();
@@ -65,7 +98,7 @@ public sealed class ShareFetchMessageTests
         await Assert.That(batches.Count).IsEqualTo(multipleRanges ? 2 : 1);
         await Assert.That(batches[0].FirstOffset).IsEqualTo(10);
         await Assert.That(batches[0].LastOffset).IsEqualTo(12);
-        await Assert.That(batches[0].AcknowledgeTypes).IsEquivalentTo(new byte[] { 1, 1, 1 });
+        await Assert.That(batches[0].AcknowledgeTypes).IsEquivalentTo(new byte[] { 1 });
         if (multipleRanges)
         {
             await Assert.That(batches[1].FirstOffset).IsEqualTo(20);

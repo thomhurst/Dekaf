@@ -3400,6 +3400,12 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     continue;
                 }
 
+                if (batch.AcknowledgeTypes.Length == 1)
+                {
+                    releasedBatches.Add(new AcknowledgementBatchData(batch.FirstOffset, batch.LastOffset, AcknowledgementBatchData.ReleaseTypes));
+                    continue;
+                }
+
                 byte[] types = (byte[])batch.AcknowledgeTypes.Clone();
                 for (int i = 0; i < types.Length; i++)
                 {
@@ -4010,9 +4016,11 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             var acquired = new AcquiredPartition(partition, (batches as AcquisitionBatches)?.AcquisitionTopic);
             foreach (AcknowledgementBatchData batch in batches)
             {
-                for (int index = 0; index < batch.AcknowledgeTypes.Length; index++)
+                // A compact batch carries one type for all its offsets.
+                int offsetCount = batch.OffsetCount;
+                for (int index = 0; index < offsetCount; index++)
                 {
-                    if (batch.AcknowledgeTypes[index] == (byte)AcknowledgeType.Renew
+                    if (batch.GetAcknowledgeType(index) == (byte)AcknowledgeType.Renew
                         && _renewedRecords.TryGetValue(new RenewedRecordKey(acquired, batch.FirstOffset + index), out RenewedRecordState? state))
                     {
                         state.ReceiptTimestamp = -receivedTimestamp;
