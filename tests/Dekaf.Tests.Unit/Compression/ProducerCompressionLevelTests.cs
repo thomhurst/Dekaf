@@ -147,12 +147,6 @@ public sealed class ProducerCompressionLevelTests
     private static int GetLevel(ICompressionCodec codec)
     {
         const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        if (codec is Lz4CompressionCodec)
-        {
-            var settings = (LZ4EncoderSettings)codec.GetType().GetField("_encoderSettings", Flags)!.GetValue(codec)!;
-            return (int)settings.CompressionLevel;
-        }
-
         return Convert.ToInt32(codec.GetType().GetField("_compressionLevel", Flags)!.GetValue(codec));
     }
 

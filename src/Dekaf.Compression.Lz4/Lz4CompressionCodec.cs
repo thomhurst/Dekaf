@@ -15,7 +15,7 @@ public sealed class Lz4CompressionCodec : ICompressionCodecWithLevel
     [ThreadStatic]
     private static ExceptionTrackingBufferWriter? s_threadDecompressionDestination;
 
-    private readonly LZ4EncoderSettings _encoderSettings;
+    private readonly LZ4Level _compressionLevel;
 
     /// <summary>
     /// Creates a new LZ4 compression codec with the specified compression level.
@@ -23,13 +23,9 @@ public sealed class Lz4CompressionCodec : ICompressionCodecWithLevel
     /// <param name="compressionLevel">The compression level to use. Default is LZ4Level.L00_FAST.</param>
     public Lz4CompressionCodec(LZ4Level compressionLevel = LZ4Level.L00_FAST)
     {
-        _encoderSettings = new LZ4EncoderSettings
-        {
-            CompressionLevel = compressionLevel,
-            // Kafka does not support dependent-block compression (block linking).
-            // Independent blocks are required for Kafka compatibility.
-            ChainBlocks = false,
-        };
+        // Kafka does not support dependent-block compression (block linking), so every frame this
+        // codec writes uses independent blocks.
+        _compressionLevel = compressionLevel;
     }
 
     /// <inheritdoc />
@@ -70,11 +66,23 @@ public sealed class Lz4CompressionCodec : ICompressionCodecWithLevel
     /// <inheritdoc />
     public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
-        LZ4Frame.Encode(source, destination, _encoderSettings);
+        Lz4IndependentBlockFrame.Encode(source, destination, _compressionLevel);
     }
 
     /// <inheritdoc />
     public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+    {
+        if (source.IsSingleSegment && Lz4IndependentBlockFrame.TryDecode(source.FirstSpan, destination))
+        {
+            return;
+        }
+
+        DecompressGeneral(source, destination);
+    }
+
+    // Frames the independent-block reader does not handle: multi-segment input, chained blocks,
+    // larger blocks, content checksums, dictionaries and malformed headers.
+    private static void DecompressGeneral(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
         ExceptionTrackingBufferWriter trackedDestination = GetTrackedDestination(destination);
         try

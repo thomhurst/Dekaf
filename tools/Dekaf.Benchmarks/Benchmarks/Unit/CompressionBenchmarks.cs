@@ -50,6 +50,8 @@ public class CompressionBenchmarks
     private PooledResponseMemory _gzipBatchFrame = null!;
     private byte[] _brotliBatchWire = null!;
     private PooledResponseMemory _brotliBatchFrame = null!;
+    private byte[] _lz4BatchWire = null!;
+    private PooledResponseMemory _lz4BatchFrame = null!;
     private Dekaf.Consumer.FetchBufferMemoryPool _fetchBudget = null!;
 
     [GlobalSetup]
@@ -85,6 +87,8 @@ public class CompressionBenchmarks
         _gzipBatchFrame = PooledResponseMemory.Create(_gzipBatchWire, _gzipBatchWire.Length, isPooled: false, offset: 0);
         _brotliBatchWire = CreateBatchWire(registry, CompressionType.Brotli);
         _brotliBatchFrame = PooledResponseMemory.Create(_brotliBatchWire, _brotliBatchWire.Length, isPooled: false, offset: 0);
+        _lz4BatchWire = CreateBatchWire(registry, CompressionType.Lz4);
+        _lz4BatchFrame = PooledResponseMemory.Create(_lz4BatchWire, _lz4BatchWire.Length, isPooled: false, offset: 0);
         _fetchBudget = new Dekaf.Consumer.FetchBufferMemoryPool(100L * 1024 * 1024);
 
         _outputBuffer = new ArrayBufferWriter<byte>(2 * 1024 * 1024);
@@ -215,6 +219,12 @@ public class CompressionBenchmarks
         return ReadFetchedBatch(_brotliBatchFrame, _brotliBatchWire);
     }
 
+    [Benchmark]
+    public long Lz4_FetchedBatchRead()
+    {
+        return ReadFetchedBatch(_lz4BatchFrame, _lz4BatchWire);
+    }
+
     private long ReadFetchedBatch(PooledResponseMemory frame, byte[] wire)
     {
         using ResponseParsingContext.ParsingScope scope = ResponseParsingContext.SetPooledMemory(
@@ -268,6 +278,7 @@ public class CompressionBenchmarks
         _zstdStreamedBatchFrame.Dispose();
         _gzipBatchFrame.Dispose();
         _brotliBatchFrame.Dispose();
+        _lz4BatchFrame.Dispose();
         _fetchBudget.Dispose();
     }
 
