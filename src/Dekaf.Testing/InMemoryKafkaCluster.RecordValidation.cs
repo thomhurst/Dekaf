@@ -33,7 +33,6 @@ public sealed partial class InMemoryKafkaCluster
             isValueNull,
             value.Length,
             headers,
-            headers?.Length ?? 0,
             maxRequestSize,
             ProduceRequestSizeCalculator.GetConservativeSingleBatchFixedSize(transactionalId, topic));
     }

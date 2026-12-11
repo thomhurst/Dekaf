@@ -14,6 +14,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// built-in <c>byte[]</c> and <see cref="ReadOnlyMemory{T}"/> serdes, whose payload is copied straight
 /// from caller memory into the batch (issue #4913). The large case is above the 1 MiB cap of the
 /// thread-local serialization buffer, which used to allocate a new buffer for every such record.
+/// With <see cref="HeaderCount"/> above zero every record carries headers, which append on the
+/// single-lock path without renting a pooled header array (issue #4935).
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 3)]
@@ -30,6 +32,8 @@ public class ProducerBytesSerdeHotPathBenchmarks
     private Thread _drainerThread = null!;
     private byte[][] _keys = null!;
     private byte[] _value = null!;
+    private ProducerMessage<byte[], byte[]>[] _byteArrayMessages = [];
+    private ProducerMessage<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>[] _rawBytesMessages = [];
 
     public enum BytesSerde
     {
@@ -45,6 +49,12 @@ public class ProducerBytesSerdeHotPathBenchmarks
 
     [Params(1_000, 2_097_152)]
     public int ValueSize
+    {
+        get; set;
+    }
+
+    [Params(0, 2)]
+    public int HeaderCount
     {
         get; set;
     }
@@ -103,6 +113,10 @@ public class ProducerBytesSerdeHotPathBenchmarks
 
         _value = new byte[ValueSize];
         Random.Shared.NextBytes(_value);
+        if (HeaderCount > 0)
+        {
+            CreateMessages();
+        }
 
         _drainerCts = new CancellationTokenSource();
         _drainerThread = new Thread(() => DrainLoop(_drainerCts.Token))
@@ -138,17 +152,55 @@ public class ProducerBytesSerdeHotPathBenchmarks
     public void FireBatch()
     {
         KafkaProducer<byte[], byte[]>? byteArrayProducer = _byteArrayProducer;
+        bool withHeaders = HeaderCount > 0;
         for (int i = 0; i < FiresPerInvoke; i++)
         {
-            ValueTask result = byteArrayProducer is not null
-                ? byteArrayProducer.FireAsync(Topic, _keys[i], _value)
-                : _rawBytesProducer!.FireAsync(Topic, _keys[i], _value);
+            ValueTask result = (byteArrayProducer is not null, withHeaders) switch
+            {
+                (true, false) => byteArrayProducer!.FireAsync(Topic, _keys[i], _value),
+                (true, true) => byteArrayProducer!.FireAsync(_byteArrayMessages[i]),
+                (false, false) => _rawBytesProducer!.FireAsync(Topic, _keys[i], _value),
+                (false, true) => _rawBytesProducer!.FireAsync(_rawBytesMessages[i]),
+            };
             if (!result.IsCompletedSuccessfully)
             {
                 throw new InvalidOperationException(
                     $"Producer front-end became asynchronous; benchmark fixture failed to keep its drainer ahead. " +
                     $"BufferedBytes={_accumulator.BufferedBytes}, PendingAppends={_accumulator.PendingAppendCountForTest}.");
             }
+        }
+    }
+
+    /// <summary>
+    /// One message per key, reused across invocations, so the header-bearing cases measure the
+    /// append rather than message and header construction.
+    /// </summary>
+    private void CreateMessages()
+    {
+        _byteArrayMessages = new ProducerMessage<byte[], byte[]>[FiresPerInvoke];
+        _rawBytesMessages = new ProducerMessage<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>[FiresPerInvoke];
+        for (int i = 0; i < FiresPerInvoke; i++)
+        {
+            var headers = new Headers(HeaderCount);
+            for (int h = 0; h < HeaderCount; h++)
+            {
+                headers.Add($"header-{h}", $"value-{h}-{i}");
+            }
+
+            _byteArrayMessages[i] = new ProducerMessage<byte[], byte[]>
+            {
+                Topic = Topic,
+                Key = _keys[i],
+                Value = _value,
+                Headers = headers,
+            };
+            _rawBytesMessages[i] = new ProducerMessage<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>
+            {
+                Topic = Topic,
+                Key = _keys[i],
+                Value = _value,
+                Headers = headers,
+            };
         }
     }
 

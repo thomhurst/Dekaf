@@ -2,9 +2,7 @@ using System.Buffers;
 using System.Collections;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
-#if NETSTANDARD2_0
 using System.Runtime.InteropServices;
-#endif
 using System.Text;
 
 namespace Dekaf.Serialization;
@@ -164,7 +162,7 @@ public sealed class Headers : IReadOnlyList<Header>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal void CopySerializationHeadersTo(Header[] destination)
+    internal void CopySerializationHeadersTo(Span<Header> destination)
     {
         Headers? source = _serializationSource;
         List<Header> headers = source?._headers ?? _headers;
@@ -1529,6 +1527,13 @@ public readonly record struct Header
     }
 
     internal ReadOnlyMemory<byte> RawValue => _value;
+
+    /// <summary>
+    /// Whether reading the value runs caller code: a <see cref="MemoryManager{T}"/>-backed value
+    /// produces its span in <see cref="MemoryManager{T}.GetSpan"/>. A type check, so it runs none.
+    /// </summary>
+    internal bool HasMemoryManagerValue
+        => MemoryMarshal.TryGetMemoryManager<byte, MemoryManager<byte>>(_value, out _);
 
     internal object? DeferredValue => _deferredValue;
 

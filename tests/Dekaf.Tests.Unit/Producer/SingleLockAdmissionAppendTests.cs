@@ -1,6 +1,11 @@
+using System.Buffers;
+using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 using Dekaf.Producer;
+using Dekaf.Protocol;
+using Dekaf.Protocol.Records;
+using Dekaf.Serialization;
 
 namespace Dekaf.Tests.Unit.Producer;
 
@@ -603,7 +608,6 @@ public sealed class SingleLockAdmissionAppendTests
 
             await Assert.That(admitted).IsFalse();
             await Assert.That(budget.AdmissionBlockEvents).IsGreaterThan(blockEventsBefore);
-            pool.Return(completion);
 
             // Nothing was reserved by the refused attempt.
             List<ReadyBatch> sealedBatches = DrainAll(accumulator);
@@ -666,6 +670,289 @@ public sealed class SingleLockAdmissionAppendTests
         finally
         {
             await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task FastPath_HeaderBearingRecords_CommitOnSingleLock_WithIdenticalHeaders()
+    {
+        const int BatchSize = 64 * 1024;
+        RecordAccumulator accumulator = CreateAccumulator(CreateOptions(capOverride: 1_000_000, BatchSize));
+        var pool = new ValueTaskSourcePool<RecordMetadata>();
+        using Activity activity = new Activity("single-lock-headers").SetIdFormat(ActivityIdFormat.W3C).Start();
+        int twoPhaseEncodes = 0;
+        accumulator.AfterReservedAppendEncodedForTest = () => twoPhaseEncodes++;
+        byte[] value = new byte[100];
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Header[] expected =
+        [
+            new("app", "first"u8.ToArray()),
+            new("null-value", (byte[]?)null),
+            new("non-ascii-\u00fc", new byte[] { 1, 2, 3 }),
+            Header.CreateDeferredTraceparent("traceparent", activity),
+        ];
+
+        try
+        {
+            // The first record creates the batch on the two-phase path.
+            await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            int twoPhaseEncodesBefore = twoPhaseEncodes;
+
+            // Borrowed headers on the fire-and-forget path. The caller reuses its buffer as soon as
+            // the call returns, so the record must already carry its own encoding.
+            var borrowed = (Header[])expected.Clone();
+            await Assert.That(await accumulator.AppendFromSpansAsync(
+                Topic, 0, timestamp, keyData: default, keyIsNull: true, value, valueIsNull: false,
+                borrowed, callback: null, partitionCount: 0, RecordAccumulator.NoTransactionalGeneration,
+                CancellationToken.None)).IsTrue();
+            borrowed.AsSpan().Fill(new Header("overwritten", "x"u8.ToArray()));
+
+            // Borrowed headers on the awaited path.
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            borrowed = (Header[])expected.Clone();
+            await Assert.That(accumulator.TryAppendFromSpansWithCompletion(
+                Topic, 0, timestamp, keyData: default, keyIsNull: true, value, valueIsNull: false,
+                borrowed, completion, partitionCount: 0, RecordAccumulator.NoTransactionalGeneration)).IsTrue();
+            borrowed.AsSpan().Fill(new Header("overwritten", "x"u8.ToArray()));
+
+            // A pooled array (a record with more headers than the producer's stack buffer).
+            Header[] pooled = RecordAccumulator.RentPooledHeaders(expected);
+            await Assert.That(await accumulator.AppendFromSpansAsync(
+                Topic, 0, timestamp, keyData: default, keyIsNull: true, value, valueIsNull: false,
+                pooled, expected.Length, callback: null, CancellationToken.None)).IsTrue();
+
+            await Assert.That(twoPhaseEncodes).IsEqualTo(twoPhaseEncodesBefore);
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
+            await Assert.That(batches.Count).IsEqualTo(1);
+            List<Header[]> encoded = ReadRecordHeaders(batches[0]);
+            await Assert.That(encoded.Count).IsEqualTo(4);
+            for (int record = 1; record < encoded.Count; record++)
+            {
+                await AssertHeadersEncodedAsync(encoded[record], expected, activity);
+            }
+
+            RetireAll(accumulator, batches);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+            RecordMetadata metadata = await completion.Task;
+            await Assert.That(metadata.Topic).IsEqualTo(Topic);
+        }
+        finally
+        {
+            accumulator.AfterReservedAppendEncodedForTest = null;
+            await accumulator.DisposeAsync();
+            await pool.DisposeAsync();
+        }
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task BorrowedHeaders_RecordMissesFastPath_QueuedRecordOwnsItsHeaderCopy(
+        CancellationToken cancellationToken)
+    {
+        const int BatchSize = 4_096;
+        RecordAccumulator accumulator = CreateAccumulator(CreateOptions(capOverride: 1, BatchSize));
+        var pool = new ValueTaskSourcePool<RecordMetadata>();
+        byte[] value = new byte[100];
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Header[] expected =
+        [
+            new("app", "first"u8.ToArray()),
+            new("null-value", (byte[]?)null),
+            new("non-ascii-\u00fc", new byte[] { 1, 2, 3 }),
+        ];
+        var overwrite = new Header("overwritten", "x"u8.ToArray());
+
+        try
+        {
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            await Assert.That(await AppendSpansAsync(accumulator, value, partition: 0, cancellationToken)).IsTrue();
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> charged = DrainAll(accumulator);
+            await Assert.That(budget.IsOverBudget()).IsTrue();
+
+            // Over budget: the awaited entry declines the record, and the caller keeps its headers
+            // untouched to hand to the queued path.
+            var awaitedBorrowed = (Header[])expected.Clone();
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            await Assert.That(accumulator.TryAppendFromSpansWithCompletion(
+                Topic, 0, timestamp, keyData: default, keyIsNull: true, value, valueIsNull: false,
+                awaitedBorrowed, completion, partitionCount: 0,
+                RecordAccumulator.NoTransactionalGeneration)).IsFalse();
+            for (int i = 0; i < expected.Length; i++)
+            {
+                await Assert.That(awaitedBorrowed[i].Key).IsEqualTo(expected[i].Key);
+            }
+
+            // The fire-and-forget entry queues the record. The caller reuses its buffer before the
+            // record lands, so the queued record must own a copy of the headers.
+            var borrowed = (Header[])expected.Clone();
+            ValueTask<bool> blocked = accumulator.AppendFromSpansAsync(
+                Topic, 0, timestamp, keyData: default, keyIsNull: true, value, valueIsNull: false,
+                borrowed, callback: null, partitionCount: 0, RecordAccumulator.NoTransactionalGeneration,
+                cancellationToken);
+            await Assert.That(blocked.IsCompleted).IsFalse();
+            borrowed.AsSpan().Fill(overwrite);
+
+            await SealAllAsync(accumulator);
+            RetireAll(accumulator, charged);
+            await Assert.That(await blocked).IsTrue();
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> landed = DrainAll(accumulator);
+            await Assert.That(CountRecords(landed)).IsEqualTo(1);
+            List<Header[]> encoded = ReadRecordHeaders(landed[0]);
+            await AssertHeadersEncodedAsync(encoded[0], expected, activity: null);
+
+            RetireAll(accumulator, landed);
+            await Assert.That(budget.UnackedBytes).IsEqualTo(0);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+            await pool.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task MemoryManagerHeaderValue_TakesReservationPath_AndEncodesOutsideLock()
+    {
+        const int BatchSize = 64 * 1024;
+        RecordAccumulator accumulator = CreateAccumulator(CreateOptions(capOverride: 1_000_000, BatchSize));
+        int twoPhaseEncodes = 0;
+        accumulator.AfterReservedAppendEncodedForTest = () => twoPhaseEncodes++;
+        byte[] value = new byte[100];
+        using var manager = new ArrayMemoryManager([7, 8, 9]);
+        Header[] headers = [new("managed", manager.Memory)];
+
+        try
+        {
+            await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            int twoPhaseEncodesBefore = twoPhaseEncodes;
+
+            await Assert.That(await accumulator.AppendFromSpansAsync(
+                Topic, 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), keyData: default, keyIsNull: true,
+                value, valueIsNull: false, headers, callback: null, partitionCount: 0,
+                RecordAccumulator.NoTransactionalGeneration, CancellationToken.None)).IsTrue();
+
+            // GetSpan is caller code; the reservation path runs it outside the partition lock.
+            await Assert.That(twoPhaseEncodes).IsEqualTo(twoPhaseEncodesBefore + 1);
+            await Assert.That(manager.GetSpanCalls).IsGreaterThan(0);
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
+            List<Header[]> encoded = ReadRecordHeaders(batches[0]);
+            await Assert.That(encoded[1][0].Key).IsEqualTo("managed");
+            await Assert.That(encoded[1][0].Value.ToArray()).IsEquivalentTo(new byte[] { 7, 8, 9 });
+
+            RetireAll(accumulator, batches);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            accumulator.AfterReservedAppendEncodedForTest = null;
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task EstimateRecordSize_ReturnsHeaderSizeThatComputeBodySizeAccepts()
+    {
+        using var manager = new ArrayMemoryManager([1, 2]);
+        Header[] headers =
+        [
+            new("a", "value"u8.ToArray()),
+            new("null", (byte[]?)null),
+            new("\u00fc", new byte[300]),
+        ];
+
+        int estimate = PartitionBatch.EstimateRecordSize(
+            3, 10, headers, out int headersEncodedSize, out bool encodeUnderLock);
+
+        await Assert.That(headersEncodedSize).IsEqualTo(Record.CalculateHeadersSize(headers));
+        await Assert.That(estimate).IsEqualTo(PartitionBatch.EstimateRecordSize(3, 10, headers, headers.Length));
+        await Assert.That(encodeUnderLock).IsTrue();
+        await Assert.That(Record.ComputeBodySize(5, 2, false, 3, false, 10, headers.Length, headersEncodedSize))
+            .IsEqualTo(Record.ComputeBodySize(5, 2, false, 3, false, 10, headers, headers.Length));
+
+        Header[] managed = [headers[0], new("managed", manager.Memory)];
+        PartitionBatch.EstimateRecordSize(3, 10, managed, out _, out bool managedEncodeUnderLock);
+        await Assert.That(managedEncodeUnderLock).IsFalse();
+    }
+
+    private static List<Header[]> ReadRecordHeaders(ReadyBatch batch)
+    {
+        var writer = new ArrayBufferWriter<byte>();
+        batch.RecordBatch.Write(writer);
+        var reader = new KafkaProtocolReader(writer.WrittenMemory);
+        using var parsed = RecordBatch.Read(ref reader);
+        var result = new List<Header[]>(parsed.Records.Count);
+        for (int i = 0; i < parsed.Records.Count; i++)
+        {
+            Record record = parsed.Records[i];
+            var headers = new Header[record.EffectiveHeaderCount];
+            for (int h = 0; h < headers.Length; h++)
+            {
+                Header header = record.Headers![h];
+                headers[h] = new Header(header.Key, header.IsValueNull ? null : header.Value.ToArray());
+            }
+
+            result.Add(headers);
+        }
+
+        return result;
+    }
+
+    private static async Task AssertHeadersEncodedAsync(Header[] actual, Header[] expected, Activity? activity)
+    {
+        await Assert.That(actual.Length).IsEqualTo(expected.Length);
+        for (int i = 0; i < expected.Length; i++)
+        {
+            await Assert.That(actual[i].Key).IsEqualTo(expected[i].Key);
+            await Assert.That(actual[i].IsValueNull).IsEqualTo(expected[i].IsValueNull);
+            byte[]? expectedValue = expected[i].HasDeferredTraceparent
+                ? EncodeTraceparent(activity!)
+                : expected[i].IsValueNull ? null : expected[i].Value.ToArray();
+            if (expectedValue is not null)
+            {
+                await Assert.That(actual[i].Value.ToArray()).IsEquivalentTo(expectedValue);
+            }
+        }
+    }
+
+    private static byte[] EncodeTraceparent(Activity activity)
+    {
+        byte[] traceparent = new byte[Header.TraceparentLength];
+        Dekaf.Diagnostics.TraceContextPropagator.WriteTraceparentUnchecked(activity, traceparent);
+        return traceparent;
+    }
+
+    private sealed class ArrayMemoryManager(byte[] buffer) : MemoryManager<byte>
+    {
+        public int GetSpanCalls
+        {
+            get; private set;
+        }
+
+        public override Span<byte> GetSpan()
+        {
+            GetSpanCalls++;
+            return buffer;
+        }
+
+        public override MemoryHandle Pin(int elementIndex = 0)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Unpin()
+        {
+        }
+
+        protected override void Dispose(bool disposing)
+        {
         }
     }
 }

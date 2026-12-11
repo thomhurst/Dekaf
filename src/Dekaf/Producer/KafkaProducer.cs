@@ -1283,6 +1283,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             preparationLease = await prepare.ConfigureAwait(false);
             ThrowIfTransactionAbortedSince(transactionalGeneration);
+            // The synchronous fast path that follows relies on the entry point's disposal check,
+            // and the producer may have been disposed while preparation was pending.
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                throw new ObjectDisposedException(nameof(KafkaProducer<TKey, TValue>));
+            }
         }
         catch (Exception ex)
         {
@@ -1592,6 +1598,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         {
             preparationLease = await prepare.ConfigureAwait(false);
             ThrowIfTransactionAbortedSince(transactionalGeneration);
+            // The synchronous fast path that follows relies on the entry point's disposal check,
+            // and the producer may have been disposed while preparation was pending.
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                throw new ObjectDisposedException(nameof(KafkaProducer<TKey, TValue>));
+            }
         }
         catch (Exception ex)
         {
@@ -1851,25 +1863,30 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         // A published snapshot can precede the appends of callers that waited for it.
         // Join those callers even if the topic is already visible in the cache.
-        if (_metadataManager.Metadata.LastRefreshed == default ||
-            (_hasMetadataAdmissions && _metadataAdmissions.ContainsKey(topic)))
+        if (_hasMetadataAdmissions && _metadataAdmissions.ContainsKey(topic))
         {
             return false;
         }
 
         // FAST PATH: Check thread-local cached topic metadata first.
         // Avoids MetadataManager dictionary lookup for consecutive messages to the same topic.
+        // One thread-cache read and one clock read serve the topic cache and the record timestamp.
+        ProducerThreadCache cache = GetOrCreateCache();
+        long nowMs = MonotonicClock.GetMilliseconds();
         TopicInfo? topicInfo;
-        if (!TryGetCachedTopicInfo(topic, out topicInfo))
+        if (!TryGetCachedTopicInfo(topic, cache, nowMs, out topicInfo))
         {
-            // Cache miss - try MetadataManager
-            if (!_metadataManager.TryGetCachedTopicMetadata(topic, out topicInfo) || topicInfo is null)
+            // Cache miss - try MetadataManager. A thread-local hit implies a completed refresh,
+            // so only a miss needs to wait out the initial one.
+            if (_metadataManager.Metadata.LastRefreshed == default
+                || !_metadataManager.TryGetCachedTopicMetadata(topic, out topicInfo)
+                || topicInfo is null)
             {
                 return false; // Cache miss, need async refresh
             }
 
             // Update thread-local cache for next call
-            UpdateCachedTopicInfo(topic, topicInfo);
+            UpdateCachedTopicInfo(topic, topicInfo, cache, nowMs);
         }
 
         if (topicInfo!.PartitionCount == 0)
@@ -1892,6 +1909,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 completion,
                 preparationLease,
                 transactionalGeneration,
+                cache,
+                nowMs,
                 cancellationToken);
         }
         catch (Exception ex)
@@ -1954,7 +1973,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             UpdateCachedTopicInfo(message.Topic, topicInfo);
             TryProduceSyncCore(
                 message.Topic, message.Key, message.Value, headers, message.Partition, message.Timestamp,
-                topicInfo, completion, preparationLease, transactionalGeneration, cancellationToken);
+                topicInfo, completion, preparationLease, transactionalGeneration,
+                GetOrCreateCache(), MonotonicClock.GetMilliseconds(), cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -2116,13 +2136,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         // Fast path: try thread-local cached topic metadata first
-        bool inThreadLocalCache = TryGetCachedTopicInfo(message.Topic, out TopicInfo? topicInfo);
+        // One thread-cache read and one clock read serve the topic cache and the record timestamp.
+        ProducerThreadCache cache = GetOrCreateCache();
+        long nowMs = MonotonicClock.GetMilliseconds();
+        bool inThreadLocalCache = TryGetCachedTopicInfo(message.Topic, cache, nowMs, out TopicInfo? topicInfo);
         if (inThreadLocalCache ||
             (_metadataManager.TryGetCachedTopicMetadata(message.Topic, out topicInfo) && topicInfo is not null && topicInfo.PartitionCount > 0))
         {
             if (!inThreadLocalCache)
             {
-                UpdateCachedTopicInfo(message.Topic, topicInfo!);
+                UpdateCachedTopicInfo(message.Topic, topicInfo!, cache, nowMs);
             }
 
             try
@@ -2137,7 +2160,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         message.Timestamp?.ToUnixTimeMilliseconds(),
                         topicInfo!,
                         null,
-                        transactionalGeneration)
+                        transactionalGeneration,
+                        cache,
+                        nowMs)
                     : SerializePreparedAndAppendFromSpansAsync(
                         message.Topic,
                         message.Key,
@@ -2148,6 +2173,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         topicInfo!,
                         null,
                         transactionalGeneration,
+                        cache,
+                        nowMs,
                         in preparationLease);
 
                 if (appendResult.IsCompleted)
@@ -2307,13 +2334,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         // Fast path: no ProducerMessage allocation, no interceptors, no activity tracing
-        bool inThreadLocalCache = TryGetCachedTopicInfo(topic, out TopicInfo? topicInfo);
+        // One thread-cache read and one clock read serve the topic cache and the record timestamp.
+        ProducerThreadCache cache = GetOrCreateCache();
+        long nowMs = MonotonicClock.GetMilliseconds();
+        bool inThreadLocalCache = TryGetCachedTopicInfo(topic, cache, nowMs, out TopicInfo? topicInfo);
         if (inThreadLocalCache ||
             (_metadataManager.TryGetCachedTopicMetadata(topic, out topicInfo) && topicInfo is not null && topicInfo.PartitionCount > 0))
         {
             if (!inThreadLocalCache)
             {
-                UpdateCachedTopicInfo(topic, topicInfo!);
+                UpdateCachedTopicInfo(topic, topicInfo!, cache, nowMs);
             }
 
             try
@@ -2328,7 +2358,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         timestamp?.ToUnixTimeMilliseconds(),
                         topicInfo!,
                         callback: null,
-                        transactionalGeneration)
+                        transactionalGeneration,
+                        cache,
+                        nowMs)
                     : SerializePreparedAndAppendFromSpansAsync(
                         topic,
                         key,
@@ -2339,6 +2371,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         topicInfo!,
                         callback: null,
                         transactionalGeneration,
+                        cache,
+                        nowMs,
                         in preparationLease);
 
                 if (appendResult.IsCompleted)
@@ -2385,23 +2419,42 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         return TryGetCachedTopicInfo(topic, GetOrCreateCache(), out topicInfo);
     }
 
+    /// <summary>
+    /// <see cref="TryGetCachedTopicInfo(string, ProducerThreadCache, long, out TopicInfo?)"/> for
+    /// callers that resumed after an await, so the producer may have been disposed since its
+    /// public entry point checked.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryGetCachedTopicInfo(
         string topic,
         ProducerThreadCache cache,
         out TopicInfo? topicInfo)
     {
-        topicInfo = null;
-
         // Early exit if disposed - prevents using stale cache from disposed producer
         if (Volatile.Read(ref _disposed) != 0)
         {
+            topicInfo = null;
             return false;
         }
 
+        return TryGetCachedTopicInfo(topic, cache, MonotonicClock.GetMilliseconds(), out topicInfo);
+    }
+
+    /// <summary>
+    /// Thread-local topic lookup for the synchronous produce paths, whose public entry point has
+    /// already rejected a disposed producer; the accumulator rejects appends after disposal.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryGetCachedTopicInfo(
+        string topic,
+        ProducerThreadCache cache,
+        long currentTicks,
+        out TopicInfo? topicInfo)
+    {
+        topicInfo = null;
+
         // Check if cache is for this metadata manager, topic, and still valid
         // Use signed comparison to handle TickCount64 wraparound (every ~292 million years)
-        long currentTicks = Dekaf.MonotonicClock.GetMilliseconds();
         if (cache.TopicCacheIdentity == _topicCacheIdentity &&
             cache.CachedTopicName == topic &&
             cache.CachedTopicInfo is not null &&
@@ -2432,7 +2485,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TopicInfo topicInfo,
         ProducerThreadCache cache)
     {
-        long now = MonotonicClock.GetMilliseconds();
+        UpdateCachedTopicInfo(topic, topicInfo, cache, MonotonicClock.GetMilliseconds());
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void UpdateCachedTopicInfo(
+        string topic,
+        TopicInfo topicInfo,
+        ProducerThreadCache cache,
+        long now)
+    {
         cache.TopicActivity = _sharedTopics?.RecordUse(topic, now) ?? topicInfo.ProducerActivity;
         cache.TopicCacheIdentity = _topicCacheIdentity;
         cache.CachedTopicName = topic;
@@ -2467,6 +2529,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             completion,
             default,
             transactionalGeneration,
+            GetOrCreateCache(),
+            MonotonicClock.GetMilliseconds(),
             cancellationToken);
     }
 
@@ -2512,34 +2576,32 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         PooledValueTaskSource<RecordMetadata> completion,
         in SerializerPreparationLease preparationLease,
         int transactionalGeneration,
+        ProducerThreadCache cache,
+        long nowMs,
         CancellationToken cancellationToken,
         bool recordHeadersPrepared = false)
     {
         if (_producesRecordHeaders && !recordHeadersPrepared)
         {
-            ProducerThreadCache headerCache = GetOrCreateCache();
             Headers? serializationHeaders = PrepareSerializationHeaders(
-                headers, headerCache, out Headers.Checkpoint headerCheckpoint, out bool usesHeaderWorkspace);
+                headers, cache, out Headers.Checkpoint headerCheckpoint, out bool usesHeaderWorkspace);
             try
             {
                 TryProduceSyncCore(
                     topic, key, value, serializationHeaders, partition, timestamp, topicInfo,
-                    completion, in preparationLease, transactionalGeneration, cancellationToken,
+                    completion, in preparationLease, transactionalGeneration, cache, nowMs, cancellationToken,
                     recordHeadersPrepared: true);
             }
             finally
             {
                 RestoreSerializationHeaders(
-                    serializationHeaders, in headerCheckpoint, headerCache, usesHeaderWorkspace);
+                    serializationHeaders, in headerCheckpoint, cache, usesHeaderWorkspace);
             }
 
             return;
         }
 
-        Header[]? pooledHeaderArray = null;
-        int headerCount = 0;
         byte[]? customPartitionerKeyBuffer = null;
-        ProducerThreadCache cache = GetOrCreateCache();
 
         try
         {
@@ -2573,43 +2635,15 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
 
             // Get timestamp - use fast cached timestamp when no override provided
-            long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
-
-            // Convert headers
-            if (headers is not null && headers.SerializationCount > 0)
-            {
-                RentAndFillHeaders(headers, out pooledHeaderArray, out headerCount);
-            }
+            long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs(cache, nowMs);
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Append to accumulator synchronously (non-blocking memory reservation).
-            // Returns false when buffer is full OR accumulator is disposed.
-            if (!_accumulator.TryAppendFromSpansWithCompletion(
-                topic,
-                resolvedPartition,
-                timestampMs,
-                keySpan,
-                keyIsNull,
-                valueSpan,
-                valueIsNull,
-                pooledHeaderArray,
-                headerCount,
-                completion,
-                batchCompletionPartitionCount,
-                transactionalGeneration))
+            if (headers is null || headers.SerializationCount == 0)
             {
-                // BufferMemory or admission-window backpressure. Hand the already-serialized
-                // record to the slow-path append worker with the same rented completion instead
-                // of restarting on the async path: that restart allocated a ProducerMessage plus
-                // async state machines per message and re-serialized the record (issue #2444).
-                // The accumulator owns every handed-off resource from this call on, including
-                // when it throws synchronously; null the locals so the catch below cannot
-                // double-return them.
-                Header[]? headersOwned = pooledHeaderArray;
-                pooledHeaderArray = null;
-
-                _accumulator.EnqueueAppendFromSpans(
+                // Append to accumulator synchronously (non-blocking memory reservation).
+                // Returns false when buffer is full OR accumulator is disposed.
+                if (!_accumulator.TryAppendFromSpansWithCompletion(
                     topic,
                     resolvedPartition,
                     timestampMs,
@@ -2617,21 +2651,29 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     keyIsNull,
                     valueSpan,
                     valueIsNull,
-                    headersOwned,
-                    headerCount,
+                    headers: null,
+                    headerCount: 0,
                     completion,
-                    cancellationToken,
                     batchCompletionPartitionCount,
-                    transactionalGeneration);
-                RestoreCustomPartitionerKeyBuffer(cache, ref customPartitionerKeyBuffer);
-                return;
+                    transactionalGeneration))
+                {
+                    EnqueueSerializedAppend(
+                        topic, resolvedPartition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+                        pooledHeaders: null, headerCount: 0, completion, batchCompletionPartitionCount,
+                        transactionalGeneration, cancellationToken);
+                }
+            }
+            else
+            {
+                AppendOrEnqueueWithHeaders(
+                    topic, resolvedPartition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+                    headers, completion, batchCompletionPartitionCount, transactionalGeneration, cancellationToken);
             }
 
             RestoreCustomPartitionerKeyBuffer(cache, ref customPartitionerKeyBuffer);
         }
         catch (Exception ex)
         {
-            RecordAccumulator.ReturnPooledHeaders(pooledHeaderArray, headerCount);
             RestoreCustomPartitionerKeyBuffer(cache, ref customPartitionerKeyBuffer);
             OnAwaitedProduceFailedBeforeAppend(ex, transactionalGeneration);
             if (ex is not ObjectDisposedException)
@@ -3099,13 +3141,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         // Fast path: try thread-local cached topic metadata first
-        bool inThreadLocalCache = TryGetCachedTopicInfo(topic, out TopicInfo? topicInfo);
+        // One thread-cache read and one clock read serve the topic cache and the record timestamp.
+        ProducerThreadCache cache = GetOrCreateCache();
+        long nowMs = MonotonicClock.GetMilliseconds();
+        bool inThreadLocalCache = TryGetCachedTopicInfo(topic, cache, nowMs, out TopicInfo? topicInfo);
         if (inThreadLocalCache ||
             (_metadataManager.TryGetCachedTopicMetadata(topic, out topicInfo) && topicInfo is not null && topicInfo.PartitionCount > 0))
         {
             if (!inThreadLocalCache)
             {
-                UpdateCachedTopicInfo(topic, topicInfo!);
+                UpdateCachedTopicInfo(topic, topicInfo!, cache, nowMs);
             }
 
             try
@@ -3120,7 +3165,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         explicitTimestampMs,
                         topicInfo!,
                         deliveryHandler,
-                        transactionalGeneration)
+                        transactionalGeneration,
+                        cache,
+                        nowMs)
                     : SerializePreparedAndAppendFromSpansAsync(
                         topic,
                         key,
@@ -3131,6 +3178,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         topicInfo!,
                         deliveryHandler,
                         transactionalGeneration,
+                        cache,
+                        nowMs,
                         in preparationLease);
 
                 if (appendResult.IsCompleted)
@@ -7802,7 +7851,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 return;
             }
 
-            UpdateCachedTopicInfo(message.Topic, topicInfo);
+            ProducerThreadCache cache = GetOrCreateCache();
+            long nowMs = MonotonicClock.GetMilliseconds();
+            UpdateCachedTopicInfo(message.Topic, topicInfo, cache, nowMs);
             ThrowIfTransactionAbortedSince(transactionalGeneration);
 
             bool appendResult = await (_keyPreparer is null && _valuePreparer is null
@@ -7815,7 +7866,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     message.Timestamp?.ToUnixTimeMilliseconds(),
                     topicInfo,
                     callback: null,
-                    transactionalGeneration)
+                    transactionalGeneration,
+                    cache,
+                    nowMs)
                 : SerializePreparedAndAppendFromSpansAsync(
                     message.Topic,
                     message.Key,
@@ -7826,6 +7879,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     topicInfo,
                     callback: null,
                     transactionalGeneration,
+                    cache,
+                    nowMs,
                     in preparationLease)).ConfigureAwait(false);
 
             if (!appendResult)
@@ -7905,7 +7960,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 throw NoUsablePartitionsException(message.Topic, topicInfo);
             }
 
-            UpdateCachedTopicInfo(message.Topic, topicInfo);
+            ProducerThreadCache cache = GetOrCreateCache();
+            long nowMs = MonotonicClock.GetMilliseconds();
+            UpdateCachedTopicInfo(message.Topic, topicInfo, cache, nowMs);
             ThrowIfTransactionAbortedSince(transactionalGeneration);
 
             bool appendResult = await (_keyPreparer is null && _valuePreparer is null
@@ -7918,7 +7975,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     explicitTimestampMs,
                     topicInfo,
                     deliveryHandler,
-                    transactionalGeneration)
+                    transactionalGeneration,
+                    cache,
+                    nowMs)
                 : SerializePreparedAndAppendFromSpansAsync(
                     message.Topic,
                     message.Key,
@@ -7929,6 +7988,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     topicInfo,
                     deliveryHandler,
                     transactionalGeneration,
+                    cache,
+                    nowMs,
                     in preparationLease)).ConfigureAwait(false);
 
             if (!appendResult)
@@ -7959,15 +8020,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         string topic, TKey? key, TValue value, Headers? headers, int? partition, long? explicitTimestampMs,
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
-        int transactionalGeneration)
+        int transactionalGeneration,
+        ProducerThreadCache cache,
+        long nowMs)
     {
         if (_producesRecordHeaders)
         {
             return SerializeAndAppendWithRecordHeadersAsync(
-                topic, key, value, headers, partition, explicitTimestampMs, topicInfo, callback, transactionalGeneration);
+                topic, key, value, headers, partition, explicitTimestampMs, topicInfo, callback, transactionalGeneration,
+                cache, nowMs);
         }
 
-        ProducerThreadCache cache = GetOrCreateCache();
         bool keyIsNull = key is null;
         ReadOnlySpan<byte> keySpan = ReadOnlySpan<byte>.Empty;
 
@@ -7987,24 +8050,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int resolvedPartition = ResolvePartition(
             topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount, out int batchCompletionPartitionCount);
 
-        long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
+        long timestampMs = explicitTimestampMs ?? GetFastTimestampMs(cache, nowMs);
 
-        Header[]? pooledHeaderArray = null;
-        int headerCount = 0;
-        if (headers is not null && headers.SerializationCount > 0)
-        {
-            RentAndFillHeaders(headers, out pooledHeaderArray, out headerCount);
-        }
-
-        // CancellationToken.None is intentional: fire-and-forget callers have no per-call token.
-        // Backpressure is bounded by MaxBlockMs inside ReserveMemoryAsync, which enforces its
-        // own deadline independently of the cancellation token.
-        return _accumulator.AppendFromSpansAsync(
-            topic, resolvedPartition, timestampMs,
-            keySpan, keyIsNull,
-            valueSpan,
-            valueIsNull,
-            pooledHeaderArray, headerCount, callback, CancellationToken.None, batchCompletionPartitionCount, transactionalGeneration);
+        return AppendSerializedAsync(
+            topic, resolvedPartition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+            headers, callback, batchCompletionPartitionCount, transactionalGeneration);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -8012,9 +8062,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         string topic, TKey? key, TValue value, Headers? headers, int? partition, long? explicitTimestampMs,
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
-        int transactionalGeneration)
+        int transactionalGeneration,
+        ProducerThreadCache cache,
+        long nowMs)
     {
-        ProducerThreadCache cache = GetOrCreateCache();
         Headers? serializationHeaders = PrepareSerializationHeaders(
             headers, cache, out Headers.Checkpoint headerCheckpoint, out bool usesHeaderWorkspace);
         try
@@ -8022,7 +8073,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             if (partition is null && _usesCustomPartitioner)
             {
                 return SerializeAndAppendWithCustomPartitionerAsync(
-                    topic, key, value, serializationHeaders, explicitTimestampMs, topicInfo, callback, transactionalGeneration);
+                    topic, key, value, serializationHeaders, explicitTimestampMs, topicInfo, callback, transactionalGeneration,
+                    cache, nowMs);
             }
 
             bool keyIsNull = key is null;
@@ -8044,24 +8096,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             int resolvedPartition = ResolvePartition(
                 topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount, out int batchCompletionPartitionCount);
 
-            long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
+            long timestampMs = explicitTimestampMs ?? GetFastTimestampMs(cache, nowMs);
 
-            Header[]? pooledHeaderArray = null;
-            int headerCount = 0;
-            if (serializationHeaders is not null && serializationHeaders.SerializationCount > 0)
-            {
-                RentAndFillHeaders(serializationHeaders, out pooledHeaderArray, out headerCount);
-            }
-
-            // CancellationToken.None is intentional: fire-and-forget callers have no per-call token.
-            // Backpressure is bounded by MaxBlockMs inside ReserveMemoryAsync, which enforces its
-            // own deadline independently of the cancellation token.
-            return _accumulator.AppendFromSpansAsync(
-                topic, resolvedPartition, timestampMs,
-                keySpan, keyIsNull,
-                valueSpan,
-                valueIsNull,
-                pooledHeaderArray, headerCount, callback, CancellationToken.None, batchCompletionPartitionCount, transactionalGeneration);
+            return AppendSerializedAsync(
+                topic, resolvedPartition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+                serializationHeaders, callback, batchCompletionPartitionCount, transactionalGeneration);
         }
         finally
         {
@@ -8075,11 +8114,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         string topic, TKey? key, TValue value, Headers? headers, long? explicitTimestampMs,
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
-        int transactionalGeneration)
+        int transactionalGeneration,
+        ProducerThreadCache cache,
+        long nowMs)
     {
         var preparationLease = default(SerializerPreparationLease);
         return SerializeAndAppendWithCustomPartitionerCoreAsync(
-            topic, key, value, headers, explicitTimestampMs, topicInfo, callback, transactionalGeneration, in preparationLease);
+            topic, key, value, headers, explicitTimestampMs, topicInfo, callback, transactionalGeneration,
+            cache, nowMs, in preparationLease);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -8088,9 +8130,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
         int transactionalGeneration,
+        ProducerThreadCache cache,
+        long nowMs,
         in SerializerPreparationLease preparationLease)
     {
-        ProducerThreadCache cache = GetOrCreateCache();
         SerializerPreparationAdmission keyPreparationAdmission = preparationLease.Key;
         SerializerPreparationAdmission valuePreparationAdmission = preparationLease.Value;
         bool keyIsNull = key is null;
@@ -8126,21 +8169,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 valueSpan = SerializeValueToSpan(value!, topic, headers, cache, in valuePreparationAdmission);
             }
 
-            long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
-            Header[]? pooledHeaderArray = null;
-            int headerCount = 0;
-            if (headers is not null && headers.SerializationCount > 0)
-            {
-                RentAndFillHeaders(headers, out pooledHeaderArray, out headerCount);
-            }
-
+            long timestampMs = explicitTimestampMs ?? GetFastTimestampMs(cache, nowMs);
             // AppendFromSpansAsync copies both spans before returning, including its slow path.
-            return _accumulator.AppendFromSpansAsync(
-                topic, resolvedPartition, timestampMs,
-                keySpan, keyIsNull,
-                valueSpan, valueIsNull,
-                pooledHeaderArray, headerCount, callback, CancellationToken.None,
-                batchCompletionPartitionCount, transactionalGeneration);
+            return AppendSerializedAsync(
+                topic, resolvedPartition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+                headers, callback, batchCompletionPartitionCount, transactionalGeneration);
         }
         finally
         {
@@ -8153,10 +8186,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
         int transactionalGeneration,
+        ProducerThreadCache cache,
+        long nowMs,
         in SerializerPreparationLease preparationLease,
         bool recordHeadersPrepared = false)
     {
-        ProducerThreadCache cache = GetOrCreateCache();
         if (_producesRecordHeaders && !recordHeadersPrepared)
         {
             Headers? serializationHeaders = PrepareSerializationHeaders(
@@ -8173,6 +8207,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                     topicInfo,
                     callback,
                     transactionalGeneration,
+                    cache,
+                    nowMs,
                     in preparationLease,
                     recordHeadersPrepared: true);
             }
@@ -8194,6 +8230,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 topicInfo,
                 callback,
                 transactionalGeneration,
+                cache,
+                nowMs,
                 in preparationLease);
         }
 
@@ -8218,24 +8256,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         int resolvedPartition = ResolvePartition(
             topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount, out int batchCompletionPartitionCount);
 
-        long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
+        long timestampMs = explicitTimestampMs ?? GetFastTimestampMs(cache, nowMs);
 
-        Header[]? pooledHeaderArray = null;
-        int headerCount = 0;
-        if (headers is not null && headers.SerializationCount > 0)
-        {
-            RentAndFillHeaders(headers, out pooledHeaderArray, out headerCount);
-        }
-
-        // CancellationToken.None is intentional: fire-and-forget callers have no per-call token.
-        // Backpressure is bounded by MaxBlockMs inside ReserveMemoryAsync, which enforces its
-        // own deadline independently of the cancellation token.
-        return _accumulator.AppendFromSpansAsync(
-            topic, resolvedPartition, timestampMs,
-            keySpan, keyIsNull,
-            valueSpan,
-            valueIsNull,
-            pooledHeaderArray, headerCount, callback, CancellationToken.None, batchCompletionPartitionCount, transactionalGeneration);
+        return AppendSerializedAsync(
+            topic, resolvedPartition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+            headers, callback, batchCompletionPartitionCount, transactionalGeneration);
     }
 
     /// <summary>
@@ -9054,20 +9079,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             topic, explicitPartition, keySpan, keyIsNull, topicInfo.PartitionCount, out int batchCompletionPartitionCount);
         long timestampMs = explicitTimestampMs ?? GetFastTimestampMs(cache);
 
-        Header[]? pooledHeaderArray = null;
-        int headerCount = 0;
-        if (headers is not null && headers.SerializationCount > 0)
-        {
-            RentAndFillHeaders(headers, out pooledHeaderArray, out headerCount);
-        }
-
-        // CancellationToken.None is intentional: fire-and-forget callers have no per-call token.
-        // Backpressure is bounded by MaxBlockMs inside ReserveMemoryAsync.
-        return _accumulator.AppendFromSpansAsync(
-            topic, partition, timestampMs,
-            keySpan, keyIsNull,
-            value.Span, valueIsNull,
-            pooledHeaderArray, headerCount, callback, CancellationToken.None, batchCompletionPartitionCount, transactionalGeneration);
+        return AppendSerializedAsync(
+            topic, partition, timestampMs, keySpan, keyIsNull, value.Span, valueIsNull,
+            headers, callback, batchCompletionPartitionCount, transactionalGeneration);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -9146,18 +9160,21 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// This is ~10x faster than DateTimeOffset.UtcNow for high-throughput scenarios.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static long GetFastTimestampMs()
+    private static long GetFastTimestampMs(ProducerThreadCache cache)
     {
-        return GetFastTimestampMs(GetOrCreateCache());
+        return GetFastTimestampMs(cache, MonotonicClock.GetMilliseconds());
     }
 
+    /// <param name="cache">This thread's producer cache.</param>
+    /// <param name="currentTicks">
+    /// A <see cref="MonotonicClock"/> reading the caller already took for this record.
+    /// </param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static long GetFastTimestampMs(ProducerThreadCache cache)
+    private static long GetFastTimestampMs(ProducerThreadCache cache, long currentTicks)
     {
         // Use a cheap monotonic counter to determine if we need to refresh.
         // TickCount64 increments every ~15.6ms on Windows, ~1ms on Linux, but checking
         // the difference is still much cheaper than calling DateTimeOffset.UtcNow.
-        long currentTicks = Dekaf.MonotonicClock.GetMilliseconds();
 
         // Refresh if more than ~1ms has passed (or on first call when CachedTimestampTicks is 0)
         if (currentTicks - cache.CachedTimestampTicks > 1 || cache.CachedTimestampTicks == 0)
@@ -9188,9 +9205,193 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Header[] result = ProducerContainerPools.Headers.Rent(count);
         pooledArray = result;
 
-        headers.CopySerializationHeadersTo(result);
+        FillHeaders(headers, result);
+    }
 
+    /// <summary>
+    /// Copies the record's serialization headers into <paramref name="destination"/> and detaches
+    /// the deferred trace context from <paramref name="headers"/>, which the copy now carries.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void FillHeaders(Headers headers, Span<Header> destination)
+    {
+        headers.CopySerializationHeadersTo(destination);
         headers.RemoveDeferredTraceContext();
+    }
+
+    /// <summary>
+    /// Appends a serialized record on the fire-and-forget path. CancellationToken.None is
+    /// intentional: fire-and-forget callers have no per-call token, and MaxBlockMs inside
+    /// ReserveMemoryAsync bounds backpressure with its own deadline.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ValueTask<bool> AppendSerializedAsync(
+        string topic,
+        int partition,
+        long timestampMs,
+        ReadOnlySpan<byte> keySpan,
+        bool keyIsNull,
+        ReadOnlySpan<byte> valueSpan,
+        bool valueIsNull,
+        Headers? headers,
+        Action<RecordMetadata, Exception?>? callback,
+        int batchCompletionPartitionCount,
+        int transactionalGeneration)
+    {
+        if (headers is null || headers.SerializationCount == 0)
+        {
+            return _accumulator.AppendFromSpansAsync(
+                topic, partition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+                headers: null, headerCount: 0, callback, CancellationToken.None,
+                batchCompletionPartitionCount, transactionalGeneration);
+        }
+
+        return AppendSerializedWithHeadersAsync(
+            topic, partition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+            headers, callback, batchCompletionPartitionCount, transactionalGeneration);
+    }
+
+    /// <summary>
+    /// Header-bearing half of <see cref="AppendSerializedAsync"/>. Separate so that the stack
+    /// header buffer, which the JIT zeroes on entry, costs nothing on headerless records.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private ValueTask<bool> AppendSerializedWithHeadersAsync(
+        string topic,
+        int partition,
+        long timestampMs,
+        ReadOnlySpan<byte> keySpan,
+        bool keyIsNull,
+        ReadOnlySpan<byte> valueSpan,
+        bool valueIsNull,
+        Headers headers,
+        Action<RecordMetadata, Exception?>? callback,
+        int batchCompletionPartitionCount,
+        int transactionalGeneration)
+    {
+#if NET
+        int stackHeaderCount = headers.SerializationCount;
+        if (stackHeaderCount <= HeaderStackBuffer.Capacity)
+        {
+            // The accumulator encodes these on its single-lock path and copies them into a
+            // pooled array only when the record has to wait.
+            HeaderStackBuffer buffer = default;
+            Span<Header> borrowedHeaders = ((Span<Header>)buffer)[..stackHeaderCount];
+            FillHeaders(headers, borrowedHeaders);
+            return _accumulator.AppendFromSpansAsync(
+                topic, partition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+                borrowedHeaders, callback, batchCompletionPartitionCount, transactionalGeneration,
+                CancellationToken.None);
+        }
+#endif
+
+        RentAndFillHeaders(headers, out Header[] pooledHeaders, out int headerCount);
+        return _accumulator.AppendFromSpansAsync(
+            topic, partition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+            pooledHeaders, headerCount, callback, CancellationToken.None,
+            batchCompletionPartitionCount, transactionalGeneration);
+    }
+
+    /// <summary>
+    /// ProduceAsync fast path for a serialized record with headers: appends it synchronously, or
+    /// under BufferMemory or admission-window backpressure hands it to the slow-path append worker.
+    /// Separate so that the stack header buffer costs nothing on headerless records.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AppendOrEnqueueWithHeaders(
+        string topic,
+        int partition,
+        long timestampMs,
+        ReadOnlySpan<byte> keySpan,
+        bool keyIsNull,
+        ReadOnlySpan<byte> valueSpan,
+        bool valueIsNull,
+        Headers headers,
+        PooledValueTaskSource<RecordMetadata> completion,
+        int batchCompletionPartitionCount,
+        int transactionalGeneration,
+        CancellationToken cancellationToken)
+    {
+#if NET
+        int stackHeaderCount = headers.SerializationCount;
+        if (stackHeaderCount <= HeaderStackBuffer.Capacity)
+        {
+            HeaderStackBuffer buffer = default;
+            Span<Header> borrowedHeaders = ((Span<Header>)buffer)[..stackHeaderCount];
+            FillHeaders(headers, borrowedHeaders);
+            if (!_accumulator.TryAppendFromSpansWithCompletion(
+                topic, partition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+                borrowedHeaders, completion, batchCompletionPartitionCount, transactionalGeneration))
+            {
+                EnqueueSerializedAppend(
+                    topic, partition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+                    RecordAccumulator.RentPooledHeaders(borrowedHeaders), stackHeaderCount, completion,
+                    batchCompletionPartitionCount, transactionalGeneration, cancellationToken);
+            }
+
+            return;
+        }
+#endif
+
+        RentAndFillHeaders(headers, out Header[] pooledHeaders, out int headerCount);
+        bool appended;
+        try
+        {
+            appended = _accumulator.TryAppendFromSpansWithCompletion(
+                topic, partition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+                pooledHeaders, headerCount, completion, batchCompletionPartitionCount, transactionalGeneration);
+        }
+        catch
+        {
+            RecordAccumulator.ReturnPooledHeaders(pooledHeaders, headerCount);
+            throw;
+        }
+
+        if (!appended)
+        {
+            EnqueueSerializedAppend(
+                topic, partition, timestampMs, keySpan, keyIsNull, valueSpan, valueIsNull,
+                pooledHeaders, headerCount, completion, batchCompletionPartitionCount,
+                transactionalGeneration, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// BufferMemory or admission-window backpressure on the ProduceAsync fast path: hands the
+    /// already-serialized record to the slow-path append worker with the same rented completion
+    /// instead of restarting on the async path, which allocated a ProducerMessage plus async state
+    /// machines per message and re-serialized the record (issue #2444). The accumulator owns
+    /// <paramref name="pooledHeaders"/> from this call on, including when it throws synchronously.
+    /// </summary>
+    private void EnqueueSerializedAppend(
+        string topic,
+        int partition,
+        long timestampMs,
+        ReadOnlySpan<byte> keySpan,
+        bool keyIsNull,
+        ReadOnlySpan<byte> valueSpan,
+        bool valueIsNull,
+        Header[]? pooledHeaders,
+        int headerCount,
+        PooledValueTaskSource<RecordMetadata> completion,
+        int batchCompletionPartitionCount,
+        int transactionalGeneration,
+        CancellationToken cancellationToken)
+    {
+        _accumulator.EnqueueAppendFromSpans(
+            topic,
+            partition,
+            timestampMs,
+            keySpan,
+            keyIsNull,
+            valueSpan,
+            valueIsNull,
+            pooledHeaders,
+            headerCount,
+            completion,
+            cancellationToken,
+            batchCompletionPartitionCount,
+            transactionalGeneration);
     }
 
     public async ValueTask DisposeAsync()

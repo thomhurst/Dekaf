@@ -5703,7 +5703,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             recordSize = PartitionBatch.EstimateRecordSize(key.Length, value.Length, headers, headerCount);
             ThrowIfRecordExceedsMaxRequestSize(
                 pd, topic, partition, key.IsNull, key.Length, value.IsNull, value.Length,
-                headers, headerCount, recordSize);
+                headers is null ? ReadOnlySpan<Header>.Empty : headers.AsSpan(0, headerCount), recordSize);
         }
         catch
         {
@@ -6301,7 +6301,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// Returns false when buffer is full (caller falls back to async slow path)
     /// OR when the accumulator is disposed.
     /// Retained for pooled-memory append coverage; production ProduceAsync uses
-    /// <see cref="TryAppendFromSpansWithCompletion"/> to avoid per-message data-array rents.
+    /// <see cref="TryAppendFromSpansWithCompletion(string, int, long, ReadOnlySpan{byte}, bool, ReadOnlySpan{byte}, bool, ReadOnlySpan{Header}, PooledValueTaskSource{RecordMetadata}, int, int)"/>
+    /// to avoid per-message data-array rents.
     /// </summary>
     internal bool TryAppendWithCompletion(
         string topic,
@@ -6326,7 +6327,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             recordSize = PartitionBatch.EstimateRecordSize(key.Length, value.Length, headers, headerCount);
             ThrowIfRecordExceedsMaxRequestSize(
                 pd, topic, partition, key.IsNull, key.Length, value.IsNull, value.Length,
-                headers, headerCount, recordSize);
+                headers is null ? ReadOnlySpan<Header>.Empty : headers.AsSpan(0, headerCount), recordSize);
         }
         catch
         {
@@ -6370,6 +6371,56 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int partitionCount = 0,
         int transactionalGeneration = NoTransactionalGeneration)
     {
+        return TryAppendFromSpansWithCompletionCore(
+            topic, partition, timestamp, keyData, keyIsNull, valueData, valueIsNull,
+            headers is null ? ReadOnlySpan<Header>.Empty : headers.AsSpan(0, headerCount),
+            pooledHeaders: headers, completionSource, partitionCount, transactionalGeneration);
+    }
+
+    /// <summary>
+    /// <see cref="TryAppendFromSpansWithCompletion(string, int, long, ReadOnlySpan{byte}, bool, ReadOnlySpan{byte}, bool, Header[], int, PooledValueTaskSource{RecordMetadata}, int, int)"/>
+    /// for headers the caller owns and keeps (a stack buffer, for example): the single-lock path
+    /// encodes them in place, and only a record that misses it rents a pooled copy. On
+    /// <see langword="false"/> the caller still owns the headers and the record.
+    /// </summary>
+    internal bool TryAppendFromSpansWithCompletion(
+        string topic,
+        int partition,
+        long timestamp,
+        ReadOnlySpan<byte> keyData,
+        bool keyIsNull,
+        ReadOnlySpan<byte> valueData,
+        bool valueIsNull,
+        ReadOnlySpan<Header> borrowedHeaders,
+        PooledValueTaskSource<RecordMetadata> completionSource,
+        int partitionCount,
+        int transactionalGeneration)
+    {
+        return TryAppendFromSpansWithCompletionCore(
+            topic, partition, timestamp, keyData, keyIsNull, valueData, valueIsNull,
+            borrowedHeaders, pooledHeaders: null, completionSource, partitionCount, transactionalGeneration);
+    }
+
+    /// <param name="headers">The record's headers.</param>
+    /// <param name="pooledHeaders">
+    /// The pooled array behind <paramref name="headers"/>, which the caller keeps on
+    /// <see langword="false"/> and this method returns on success; <see langword="null"/> when
+    /// the headers are borrowed.
+    /// </param>
+    private bool TryAppendFromSpansWithCompletionCore(
+        string topic,
+        int partition,
+        long timestamp,
+        ReadOnlySpan<byte> keyData,
+        bool keyIsNull,
+        ReadOnlySpan<byte> valueData,
+        bool valueIsNull,
+        ReadOnlySpan<Header> headers,
+        Header[]? pooledHeaders,
+        PooledValueTaskSource<RecordMetadata> completionSource,
+        int partitionCount,
+        int transactionalGeneration)
+    {
         if (Volatile.Read(ref _disposed) != 0)
         {
             return false;
@@ -6378,16 +6429,20 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         PartitionDeque pd = GetOrCreateDeque(topic, partition);
         int keyLength = keyIsNull ? 0 : keyData.Length;
         int valueLength = valueIsNull ? 0 : valueData.Length;
-        int recordSize = PartitionBatch.EstimateRecordSize(keyLength, valueLength, headers, headerCount);
+        int recordSize = PartitionBatch.EstimateRecordSize(
+            keyLength, valueLength, headers, out int headersEncodedSize, out bool headersEncodeUnderLock);
         ThrowIfRecordExceedsMaxRequestSize(
             pd, topic, partition, keyIsNull, keyLength, valueIsNull, valueLength,
-            headers, headerCount, recordSize);
+            headers, recordSize);
 
-        if (headers is null && headerCount == 0
+        // A MemoryManager-backed header value runs caller code to produce its span, which must not
+        // run under the partition lock: those records encode outside it on the reservation path.
+        if (headersEncodeUnderLock
             && TryAppendFromSpansSingleLock(pd, topic, partition, timestamp, keyData, keyIsNull,
-                valueData, valueIsNull, completionSource, callback: null, recordSize, partitionCount,
-                transactionalGeneration))
+                valueData, valueIsNull, headers, headersEncodedSize, completionSource, callback: null,
+                recordSize, partitionCount, transactionalGeneration))
         {
+            ReturnPooledHeaders(pooledHeaders, headers.Length);
             return true;
         }
 
@@ -6396,12 +6451,34 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
+        // The reservation path keeps the headers in a pooled array. Borrowed headers get a copy
+        // that this call owns: the caller keeps its own headers whatever the outcome.
+        bool ownsHeaderCopy = pooledHeaders is null && !headers.IsEmpty;
+        Header[]? appendHeaders = ownsHeaderCopy ? RentPooledHeaders(headers) : pooledHeaders;
+
         // On ArenaWaitRequired the caller keeps the record and hands it to the slow path, which
         // waits behind the arena debt until an in-flight batch frees its arena.
-        return AppendFromSpansAfterReservationCore(pd, topic, partition, timestamp, keyData, keyIsNull,
-            valueData, valueIsNull, headers, headerCount, completionSource, callback: null,
-            recordSize, partitionCount, returnHeadersOnFailure: false, admissionReservation,
-            transactionalGeneration) == AppendCoreOutcome.Appended;
+        AppendCoreOutcome outcome = AppendFromSpansAfterReservationCore(pd, topic, partition, timestamp, keyData,
+            keyIsNull, valueData, valueIsNull, appendHeaders, headers.Length, completionSource, callback: null,
+            recordSize, partitionCount, returnHeadersOnFailure: ownsHeaderCopy, admissionReservation,
+            transactionalGeneration);
+        if (ownsHeaderCopy && outcome == AppendCoreOutcome.ArenaWaitRequired)
+        {
+            ReturnPooledHeaders(appendHeaders, headers.Length);
+        }
+
+        return outcome == AppendCoreOutcome.Appended;
+    }
+
+    /// <summary>
+    /// Copies <paramref name="headers"/> into an array rented from the producer header pool, which
+    /// <see cref="ReturnPooledHeaders"/> returns.
+    /// </summary>
+    internal static Header[] RentPooledHeaders(ReadOnlySpan<Header> headers)
+    {
+        Header[] pooled = ProducerContainerPools.Headers.Rent(headers.Length);
+        headers.CopyTo(pooled);
+        return pooled;
     }
 
     /// <summary>
@@ -6426,10 +6503,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         AdmissionReservation admissionReservation,
         int transactionalGeneration)
     {
-        // Headerless records normally commit in TryAppendFromSpansSingleLock; this path runs
-        // after that attempt yielded (a two-phase appender held the admission slot, rotation or
-        // an encode was in progress, or the batch was full) and the caller took the admission
-        // reservation. When the current batch has room by now, encode and commit under one
+        // Records normally commit in TryAppendFromSpansSingleLock; this path runs after that
+        // attempt yielded (a two-phase appender held the admission slot, rotation or an encode
+        // was in progress, or the batch was full) or was skipped (a MemoryManager-backed header
+        // value), and the caller took the admission reservation. When the current batch has room by now, encode and commit under one
         // partition-lock acquisition instead of publishing AppendInProgress and reacquiring
         // the lock after encoding. Rotation and header paths retain the two-phase protocol.
         if (headers is null && headerCount == 0)
@@ -6931,44 +7008,107 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int partitionCount = 0,
         int transactionalGeneration = NoTransactionalGeneration)
     {
+        return AppendFromSpansAsyncCore(
+            topic, partition, timestamp, keyData, keyIsNull, valueData, valueIsNull,
+            headers is null ? ReadOnlySpan<Header>.Empty : headers.AsSpan(0, headerCount),
+            pooledHeaders: headers, callback, partitionCount, transactionalGeneration, cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="AppendFromSpansAsync(string, int, long, ReadOnlySpan{byte}, bool, ReadOnlySpan{byte}, bool, Header[], int, Action{RecordMetadata, Exception}, CancellationToken, int, int)"/>
+    /// for headers the caller owns and keeps (a stack buffer, for example): the single-lock path
+    /// encodes them in place, and only a record that misses it rents a pooled copy.
+    /// </summary>
+    internal ValueTask<bool> AppendFromSpansAsync(
+        string topic,
+        int partition,
+        long timestamp,
+        ReadOnlySpan<byte> keyData,
+        bool keyIsNull,
+        ReadOnlySpan<byte> valueData,
+        bool valueIsNull,
+        ReadOnlySpan<Header> borrowedHeaders,
+        Action<RecordMetadata, Exception?>? callback,
+        int partitionCount,
+        int transactionalGeneration,
+        CancellationToken cancellationToken)
+    {
+        return AppendFromSpansAsyncCore(
+            topic, partition, timestamp, keyData, keyIsNull, valueData, valueIsNull,
+            borrowedHeaders, pooledHeaders: null, callback, partitionCount, transactionalGeneration, cancellationToken);
+    }
+
+    /// <param name="headers">The record's headers.</param>
+    /// <param name="pooledHeaders">
+    /// The pooled array behind <paramref name="headers"/>, which this method owns from the call
+    /// on; <see langword="null"/> when the headers are borrowed.
+    /// </param>
+    private ValueTask<bool> AppendFromSpansAsyncCore(
+        string topic,
+        int partition,
+        long timestamp,
+        ReadOnlySpan<byte> keyData,
+        bool keyIsNull,
+        ReadOnlySpan<byte> valueData,
+        bool valueIsNull,
+        ReadOnlySpan<Header> headers,
+        Header[]? pooledHeaders,
+        Action<RecordMetadata, Exception?>? callback,
+        int partitionCount,
+        int transactionalGeneration,
+        CancellationToken cancellationToken)
+    {
         if (Volatile.Read(ref _disposed) != 0)
         {
             return new ValueTask<bool>(false);
         }
 
+        int headerCount = headers.Length;
         PartitionDeque pd = GetOrCreateDeque(topic, partition);
         int keyLength = keyIsNull ? 0 : keyData.Length;
         int valueLength = valueIsNull ? 0 : valueData.Length;
         int recordSize;
+        int headersEncodedSize;
+        bool headersEncodeUnderLock;
         try
         {
-            recordSize = PartitionBatch.EstimateRecordSize(keyLength, valueLength, headers, headerCount);
+            recordSize = PartitionBatch.EstimateRecordSize(
+                keyLength, valueLength, headers, out headersEncodedSize, out headersEncodeUnderLock);
             ThrowIfRecordExceedsMaxRequestSize(
                 pd, topic, partition, keyIsNull, keyLength, valueIsNull, valueLength,
-                headers, headerCount, recordSize);
+                headers, recordSize);
         }
         catch
         {
-            ReturnPooledHeaders(headers, headerCount);
+            ReturnPooledHeaders(pooledHeaders, headerCount);
             throw;
         }
 
-        // Hot path: headerless records commit under a single partition-lock hold (lease decision,
+        // Hot path: the record commits under a single partition-lock hold (lease decision,
         // encode, commit). Anything it cannot handle in place falls through to the
         // reservation-based path: non-blocking gate check + CAS reservation — no async state
         // machine allocated. An over-budget broker applies the same backpressure as a full buffer.
-        if (headers is null && headerCount == 0
+        // A MemoryManager-backed header value runs caller code to produce its span, which must not
+        // run under the partition lock: those records encode outside it on the reservation path.
+        if (headersEncodeUnderLock
             && TryAppendFromSpansSingleLock(pd, topic, partition, timestamp, keyData, keyIsNull,
-                valueData, valueIsNull, completionSource: null, callback, recordSize, partitionCount,
-                transactionalGeneration))
+                valueData, valueIsNull, headers, headersEncodedSize, completionSource: null, callback,
+                recordSize, partitionCount, transactionalGeneration))
         {
+            ReturnPooledHeaders(pooledHeaders, headerCount);
             return new ValueTask<bool>(true);
+        }
+
+        // The reservation path and the cold path own a pooled array from here on.
+        if (pooledHeaders is null && headerCount != 0)
+        {
+            pooledHeaders = RentPooledHeaders(headers);
         }
 
         if (TryAdmitAndReserve(pd, topic, partition, recordSize, out AdmissionReservation admissionReservation))
         {
             AppendCoreOutcome outcome = AppendFromSpansAfterReservationCore(pd, topic, partition, timestamp,
-                keyData, keyIsNull, valueData, valueIsNull, headers, headerCount, completionSource: null,
+                keyData, keyIsNull, valueData, valueIsNull, pooledHeaders, headerCount, completionSource: null,
                 callback, recordSize, partitionCount, returnHeadersOnFailure: true, admissionReservation,
                 transactionalGeneration);
             // ArenaWaitRequired (no arena for a new batch while batches are in flight): queue the
@@ -6985,7 +7125,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         PooledMemory valuePooled = valueIsNull ? PooledMemory.Null : CopySpanToPooledMemory(valueData);
 
         return AppendSlowPathPooled(topic, partition, timestamp, keyPooled, valuePooled,
-            headers, headerCount, completionSource: null, callback, recordSize, cancellationToken,
+            pooledHeaders, headerCount, completionSource: null, callback, recordSize, cancellationToken,
             partitionCount, transactionalGeneration,
             checkAppendWorker: true);
     }
@@ -6999,8 +7139,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int keyLength,
         bool valueIsNull,
         int valueLength,
-        Header[]? headers,
-        int headerCount,
+        ReadOnlySpan<Header> headers,
         int estimatedRecordSize)
     {
         int maxRequestSize = _options.MaxRequestSize > 0
@@ -7021,7 +7160,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         ThrowIfRecordExceedsMaxRequestSizeSlow(
             topic, partition, keyIsNull, keyLength, valueIsNull, valueLength,
-            headers, headerCount, maxRequestSize, fixedSize);
+            headers, maxRequestSize, fixedSize);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -7032,8 +7171,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int keyLength,
         bool valueIsNull,
         int valueLength,
-        Header[]? headers,
-        int headerCount,
+        ReadOnlySpan<Header> headers,
         int maxRequestSize,
         int singleBatchFixedSize)
     {
@@ -7044,8 +7182,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             keyLength,
             valueIsNull,
             valueLength,
-            headers,
-            headerCount);
+            headers.Length,
+            Record.CalculateHeadersSize(headers));
         int encodedRecordSize = checked(Record.VarIntSize(bodySize) + bodySize);
         int encodedBatchSize = checked(RecordBatch.TotalBatchHeaderSize + encodedRecordSize);
         int encodedRequestBodySize = ProduceRequestSizeCalculator.GetSingleBatchRequestBodySize(
@@ -7067,7 +7205,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     /// <summary>
-    /// Single-lock fast path for headerless span appends. With the admission window enabled
+    /// Single-lock fast path for span appends. With the admission window enabled
     /// (the default), a record previously paid two partition-lock acquisitions: one inside
     /// <see cref="TryReserveForAppend"/> for the lease decision, guarded by the
     /// <see cref="PartitionDeque.AdmissionInProgress"/> CAS handoff so the batch could not
@@ -7089,9 +7227,16 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// lock, as the reservation path does.
     /// </para>
     /// <para>
+    /// The headers are borrowed: they are encoded under the lock and not retained, so a caller
+    /// can pass headers it has not copied into a pooled array. On <see langword="false"/> they are
+    /// untouched and the caller hands the same headers to the reservation-based path. Callers pass
+    /// only headers whose encoding runs no caller code (no <see cref="MemoryManager{T}"/>-backed
+    /// value): the reservation-based path encodes those outside the lock.
+    /// </para>
+    /// <para>
     /// Every early exit returns whatever it reserved (BufferMemory, and the broker lease when one
     /// was taken) before the caller continues with the unchanged reservation-based protocol,
-    /// which owns batch rotation, header-bearing records, blocked or re-routed admission,
+    /// which owns batch rotation, blocked or re-routed admission,
     /// BufferMemory backpressure and FIFO behind queued slow-path appends. The two paths
     /// therefore never double-account a record. Those exits are per batch (rotation) or cold
     /// (blocked admission, exhausted BufferMemory), so the full <see cref="ReleaseMemory"/>,
@@ -7112,6 +7257,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         bool keyIsNull,
         ReadOnlySpan<byte> valueData,
         bool valueIsNull,
+        ReadOnlySpan<Header> headers,
+        int headersEncodedSize,
         PooledValueTaskSource<RecordMetadata>? completionSource,
         Action<RecordMetadata, Exception?>? callback,
         int recordSize,
@@ -7207,14 +7354,14 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 }
             }
 
-            RecordAppendResult result = currentBatch.TryAppendFromSpans(
+            RecordAppendResult result = currentBatch.TryAppendFromSpansWithBorrowedHeaders(
                 timestamp,
                 keyData,
                 keyIsNull,
                 valueData,
                 valueIsNull,
-                headers: null,
-                headerCount: 0,
+                headers,
+                headersEncodedSize,
                 completionSource,
                 callback,
                 estimatedSize: recordSize);
@@ -13336,6 +13483,69 @@ internal sealed class PartitionBatch
         return result;
     }
 
+    /// <summary>
+    /// Appends a record whose headers the caller still owns, encoding them directly into the
+    /// batch arena. Unlike <see cref="TryAppendFromSpans"/> it returns nothing to the header
+    /// pool, and it takes the headers' encoded size the caller already computed for the record
+    /// estimate. Caller must hold the per-partition deque lock.
+    /// </summary>
+    internal RecordAppendResult TryAppendFromSpansWithBorrowedHeaders(
+        long timestamp,
+        ReadOnlySpan<byte> keyData,
+        bool keyIsNull,
+        ReadOnlySpan<byte> valueData,
+        bool valueIsNull,
+        ReadOnlySpan<Header> headers,
+        int headersEncodedSize,
+        PooledValueTaskSource<RecordMetadata>? completionSource,
+        Action<RecordMetadata, Exception?>? callback,
+        int estimatedSize)
+    {
+        RecordAppendResult result = TryReserveAppend(
+            timestamp,
+            keyIsNull,
+            keyIsNull ? 0 : keyData.Length,
+            valueIsNull,
+            valueIsNull ? 0 : valueData.Length,
+            headers.Length,
+            headersEncodedSize,
+            completionSource is not null,
+            callback is not null,
+            out ReservedRecordAppend reservedAppend);
+
+        if (!result.Success)
+        {
+            return result;
+        }
+
+        try
+        {
+            Record.Encode(
+                reservedAppend.Buffer.AsSpan(reservedAppend.EncodedOffset, reservedAppend.EncodedRecordSize),
+                reservedAppend.BodySize,
+                reservedAppend.TimestampDelta,
+                reservedAppend.RecordIndex,
+                keyData,
+                keyIsNull,
+                valueData,
+                valueIsNull,
+                headers);
+        }
+        catch
+        {
+            CancelReservedAppend(reservedAppend);
+            throw;
+        }
+
+        CommitReservedAppend(reservedAppend, completionSource, callback, estimatedSize);
+        return result;
+    }
+
+    private static int CalculateHeadersSize(Header[]? headers, int headerCount)
+    {
+        return headers is null ? 0 : Record.CalculateHeadersSize(headers.AsSpan(0, headerCount));
+    }
+
     internal RecordAppendResult TryReserveAppendFromSpans(
         long timestamp,
         ReadOnlySpan<byte> keyData,
@@ -13357,8 +13567,8 @@ internal sealed class PartitionBatch
             keyLength,
             valueIsNull,
             valueLength,
-            headers,
             headerCount,
+            CalculateHeadersSize(headers, headerCount),
             completionSource is not null,
             callback is not null,
             out reservedAppend);
@@ -13384,8 +13594,8 @@ internal sealed class PartitionBatch
             keyLength,
             valueIsNull,
             valueLength,
-            headers,
             headerCount,
+            CalculateHeadersSize(headers, headerCount),
             completionSource is not null,
             callback is not null,
             out ReservedRecordAppend reservedAppend);
@@ -13422,8 +13632,8 @@ internal sealed class PartitionBatch
         int keyLength,
         bool valueIsNull,
         int valueLength,
-        Header[]? headers,
         int headerCount,
+        int headersEncodedSize,
         bool hasCompletionSource,
         bool hasCallback,
         out ReservedRecordAppend reservedAppend)
@@ -13452,8 +13662,8 @@ internal sealed class PartitionBatch
             keyLength,
             valueIsNull,
             valueLength,
-            headers,
-            headerCount);
+            headerCount,
+            headersEncodedSize);
         int encodedRecordSize = checked(Record.VarIntSize(bodySize) + bodySize);
 
         // BatchSize and MaxRequestSize are full wire-batch budgets, so records must
@@ -13703,8 +13913,8 @@ internal sealed class PartitionBatch
             record.Key.Length,
             record.IsValueNull,
             record.Value.Length,
-            record.Headers,
-            record.HeaderCount,
+            record.EffectiveHeaderCount,
+            CalculateHeadersSize(record.Headers, record.EffectiveHeaderCount),
             completionSource is not null,
             callback is not null,
             out ReservedRecordAppend reservedAppend);
@@ -13722,7 +13932,7 @@ internal sealed class PartitionBatch
                 record.Value.Span,
                 record.IsValueNull,
                 record.Headers,
-                record.HeaderCount);
+                record.EffectiveHeaderCount);
         }
         catch
         {
@@ -14213,22 +14423,43 @@ internal sealed class PartitionBatch
     /// </remarks>
     internal static int EstimateRecordSize(int keyLength, int valueLength, Header[]? headers, int headerCount)
     {
+        return EstimateRecordSize(
+            keyLength,
+            valueLength,
+            headers is null ? ReadOnlySpan<Header>.Empty : headers.AsSpan(0, headerCount),
+            out _,
+            out _);
+    }
+
+    /// <inheritdoc cref="EstimateRecordSize(int, int, Header[], int)"/>
+    /// <param name="headersEncodedSize">The exact encoded size of <paramref name="headers"/>, for
+    /// <see cref="TryAppendFromSpansWithBorrowedHeaders"/>.</param>
+    /// <param name="headersEncodeUnderLock">
+    /// Whether encoding <paramref name="headers"/> runs no caller code, so the record may be
+    /// encoded under the partition lock: no value is backed by a <see cref="MemoryManager{T}"/>.
+    /// </param>
+    internal static int EstimateRecordSize(
+        int keyLength,
+        int valueLength,
+        ReadOnlySpan<Header> headers,
+        out int headersEncodedSize,
+        out bool headersEncodeUnderLock)
+    {
         // Upper bound for record wrapper/body metadata:
         // record length (5) + attributes (1) + timestamp delta (10) + offset delta (5) +
         // key length (5) + value length (5) + header count (5).
-        int size = 36;
-        size += keyLength;
-        size += valueLength;
-
-        if (headers is not null)
+        int headersSize = 0;
+        bool encodeUnderLock = true;
+        for (int i = 0; i < headers.Length; i++)
         {
-            for (int i = 0; i < headerCount; i++)
-            {
-                size += HeaderProtocol.CalculateSize(in headers[i]);
-            }
+            ref readonly Header header = ref headers[i];
+            headersSize += HeaderProtocol.CalculateSize(in header);
+            encodeUnderLock &= !header.HasMemoryManagerValue;
         }
 
-        return size;
+        headersEncodedSize = headersSize;
+        headersEncodeUnderLock = encodeUnderLock;
+        return 36 + keyLength + valueLength + headersSize;
     }
 }
 

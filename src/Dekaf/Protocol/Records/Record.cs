@@ -547,6 +547,36 @@ public readonly record struct Record
 
     internal static int ComputeBodySize(long timestampDelta, int offsetDelta, bool isKeyNull, int keyLength, bool isValueNull, int valueLength, Header[]? headers, int headerCount)
     {
+        int headersEncodedSize = headers is null ? 0 : CalculateHeadersSize(headers.AsSpan(0, headerCount));
+        return ComputeBodySize(
+            timestampDelta, offsetDelta, isKeyNull, keyLength, isValueNull, valueLength, headerCount, headersEncodedSize);
+    }
+
+    /// <summary>
+    /// Sums the encoded size of <paramref name="headers"/>; <see cref="ComputeBodySize(long, int, bool, int, bool, int, int, int)"/>
+    /// takes the result so callers that already estimated the record do not size each header again.
+    /// </summary>
+    internal static int CalculateHeadersSize(ReadOnlySpan<Header> headers)
+    {
+        int size = 0;
+        for (int i = 0; i < headers.Length; i++)
+        {
+            size += HeaderProtocol.CalculateSize(in headers[i]);
+        }
+
+        return size;
+    }
+
+    internal static int ComputeBodySize(
+        long timestampDelta,
+        int offsetDelta,
+        bool isKeyNull,
+        int keyLength,
+        bool isValueNull,
+        int valueLength,
+        int headerCount,
+        int headersEncodedSize)
+    {
         int size = 1; // attributes
 
         size += VarLongSize(timestampDelta);
@@ -573,14 +603,7 @@ public readonly record struct Record
         }
 
         size += VarIntSize(headerCount);
-
-        if (headers is not null)
-        {
-            for (int i = 0; i < headerCount; i++)
-            {
-                size += HeaderProtocol.CalculateSize(in headers[i]);
-            }
-        }
+        size += headersEncodedSize;
 
         return size;
     }
@@ -589,7 +612,7 @@ public readonly record struct Record
     /// Encodes a record directly into a fixed-size destination span using the Kafka record
     /// wire format (length varint + body). The destination length must equal
     /// <c>VarIntSize(bodySize) + bodySize</c> where <paramref name="bodySize"/> was computed by
-    /// <see cref="ComputeBodySize"/> with the same arguments. Every byte written here must be
+    /// <see cref="ComputeBodySize(long, int, bool, int, bool, int, int, int)"/> with the same arguments. Every byte written here must be
     /// counted there — keep the two methods in sync.
     /// </summary>
     internal static void Encode(
@@ -603,6 +626,30 @@ public readonly record struct Record
         bool isValueNull,
         Header[]? headers,
         int headerCount)
+    {
+        Encode(
+            destination,
+            bodySize,
+            timestampDelta,
+            offsetDelta,
+            keyData,
+            isKeyNull,
+            valueData,
+            isValueNull,
+            headers is null ? ReadOnlySpan<Header>.Empty : headers.AsSpan(0, headerCount));
+    }
+
+    /// <inheritdoc cref="Encode(Span{byte}, int, long, int, ReadOnlySpan{byte}, bool, ReadOnlySpan{byte}, bool, Header[], int)"/>
+    internal static void Encode(
+        Span<byte> destination,
+        int bodySize,
+        long timestampDelta,
+        int offsetDelta,
+        ReadOnlySpan<byte> keyData,
+        bool isKeyNull,
+        ReadOnlySpan<byte> valueData,
+        bool isValueNull,
+        ReadOnlySpan<Header> headers)
     {
         int offset = 0;
 
@@ -633,13 +680,10 @@ public readonly record struct Record
             offset += valueData.Length;
         }
 
-        WriteVarInt(destination, ref offset, headerCount);
-        if (headers is not null)
+        WriteVarInt(destination, ref offset, headers.Length);
+        for (int i = 0; i < headers.Length; i++)
         {
-            for (int i = 0; i < headerCount; i++)
-            {
-                HeaderProtocol.Encode(in headers[i], destination, ref offset);
-            }
+            HeaderProtocol.Encode(in headers[i], destination, ref offset);
         }
 
         if (offset != destination.Length)
