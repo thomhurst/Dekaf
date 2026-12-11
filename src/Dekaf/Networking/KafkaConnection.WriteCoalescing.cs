@@ -147,10 +147,16 @@ public sealed partial class KafkaConnection
 
             SemaphoreHelper.ReleaseSafely(_writeLock);
 
-            // Pairs with the Increment in QueueFrameWriteAsync, which precedes that writer's
-            // own Wait(0): either it sees the released lock or this read sees its entry.
+            // Pairs with the Enqueue in QueueFrameWriteAsync, which precedes that writer's own
+            // Wait(0): either it sees the released lock or this read sees its entry. The queue
+            // is checked, not just the count: a writer counted but not yet enqueued takes the
+            // lock itself after enqueueing, so retrying on the count alone would spin until a
+            // preempted writer runs again. Monitor.Exit inside Release is only a release fence,
+            // so the store-load ordering needs this full barrier.
             Interlocked.MemoryBarrier();
-            if (!HasQueuedFrameWrites || !_writeLock.Wait(0, CancellationToken.None))
+            if (!HasQueuedFrameWrites
+                || _queuedFrameWrites.IsEmpty
+                || !_writeLock.Wait(0, CancellationToken.None))
             {
                 return;
             }
@@ -225,6 +231,8 @@ public sealed partial class KafkaConnection
             sender = _scatterGatherSender ??= new SocketScatterGatherSender(segmentCount);
             sender.EnsurePendingSegmentCapacity(segmentCount);
             List<ArraySegment<byte>> pendingSegments = sender.PendingSegments;
+            // The holder's frame goes first, then queued frames in queue order. Concurrent
+            // writers on one connection never had a defined order between them.
             ownFrame.AddSegments(pendingSegments);
             for (int i = 0; i < batch.Count; i++)
             {

@@ -202,6 +202,75 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    [NotInParallel]
+    [Timeout(30_000)]
+    public async Task ClaimedQueuedWrites_GatheredSendFails_FailEveryClaimedWriter(CancellationToken cancellationToken)
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        try
+        {
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            Task<TcpClient> acceptTask = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+            var connection = new KafkaConnection(IPAddress.Loopback.ToString(), port);
+            await connection.ConnectAsync(cancellationToken);
+            using TcpClient serverClient = await acceptTask.ConfigureAwait(false);
+
+            using var holder = new WriteLockHolder(connection, CreateFireAndForgetRequest(
+                CreatePreparedBatch(CreatePayload(100, seed: 50), CompressionType.None)));
+            await holder.WaitUntilHeldAsync(cancellationToken);
+
+            // First in the queue, so the holder hands it the lock; it stalls in its write-started
+            // callback after claiming the frames queued behind it and before sending them.
+            using var coalescer = new WriteLockHolder(connection, CreateFireAndForgetRequest(
+                CreatePreparedBatch(CreatePayload(120, seed: 51), CompressionType.None)));
+            await WaitForQueuedWritesAsync(connection, 1, cancellationToken);
+
+            using var claimedCancellation = new CancellationTokenSource();
+            Task contiguous = connection.SendFireAndForgetAsync<ProduceRequest, ProduceResponse>(
+                CreateFireAndForgetRequest(CreatePreparedBatch(CreatePayload(300, seed: 52), CompressionType.None)),
+                CoalescingApiVersion,
+                claimedCancellation.Token).AsTask();
+            Task segmented = connection.SendFireAndForgetAsync<ProduceRequest, ProduceResponse>(
+                CreateFireAndForgetRequest(CreatePreparedBatch(CreatePayload(LargePayloadLength, seed: 53), CompressionType.None)),
+                CoalescingApiVersion,
+                cancellationToken).AsTask();
+            await WaitForQueuedWritesAsync(connection, 3, cancellationToken);
+
+            holder.Release();
+            await holder.WriteCompleted.WaitAsync(cancellationToken);
+            await coalescer.WaitUntilHeldAsync(cancellationToken);
+            await Assert.That(connection.QueuedFrameWriteCount).IsEqualTo(0);
+
+            // A claimed frame is part of the send: cancelling its writer no longer withdraws it.
+            await claimedCancellation.CancelAsync();
+            await Assert.That(contiguous.IsCompleted).IsFalse();
+
+            // Disposal closes the socket under the stalled send, then waits for the stalled
+            // request to drain; the hook lets the send run into the closed socket at that point.
+            KafkaConnection.PendingRequestDrainStartedTestHook = coalescer.Release;
+            Task disposeTask = connection.DisposeAsync().AsTask();
+
+            await Assert.That(async () => await coalescer.WriteCompleted).ThrowsException();
+            Exception? contiguousFailure = await CaptureFailureAsync(contiguous);
+            Exception? segmentedFailure = await CaptureFailureAsync(segmented);
+            await Assert.That(contiguousFailure).IsNotNull();
+            await Assert.That(contiguousFailure).IsNotTypeOf<OperationCanceledException>();
+            await Assert.That(contiguousFailure).IsNotTypeOf<TaskCanceledException>();
+            await Assert.That(segmentedFailure).IsNotNull();
+            await Assert.That(connection.QueuedFrameWriteCount).IsEqualTo(0);
+            await Assert.That(connection.CoalescedFrameCount).IsEqualTo(0);
+            await disposeTask.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            KafkaConnection.PendingRequestDrainStartedTestHook = null;
+            listener.Stop();
+        }
+    }
+
+    [Test]
     [Timeout(60_000)]
     public async Task ConcurrentWriters_ManyThreads_EveryFrameArrivesWhole(CancellationToken cancellationToken)
     {
@@ -282,6 +351,19 @@ public sealed partial class KafkaConnectionTests
         finally
         {
             listener.Stop();
+        }
+    }
+
+    private static async Task<Exception?> CaptureFailureAsync(Task task)
+    {
+        try
+        {
+            await task;
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex;
         }
     }
 
