@@ -221,6 +221,49 @@ public sealed class ConsumerConnectionOwnershipTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Dispatch_SessionlessHandler_IsKeptOnlyWhileItsFetchIsInFlight(bool fetchInFlight)
+    {
+        // A handler's first fetch has no session id until its response is applied. Removing the
+        // handler then would leave the session that response opens unused in the broker's cache.
+        IConnectionPool pool = CreatePool();
+        MetadataManager metadataManager = CreateMetadataManager(pool);
+        KafkaConsumer<string, string> consumer = CreateStandaloneConsumer(pool, metadataManager);
+        var inFlightFetch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            ConcurrentDictionary<(int BrokerId, int ConnectionIndex), FetchSessionHandler> fetchSessions = GetField<ConcurrentDictionary<
+                (int BrokerId, int ConnectionIndex),
+                FetchSessionHandler>>(consumer, "_fetchSessions");
+            var handler = new FetchSessionHandler();
+            _ = handler.Build([], clusterMetadata: null);
+            fetchSessions[(1, 0)] = handler;
+            if (fetchInFlight)
+            {
+                GetField<BrokerPrefetchScheduler>(consumer, "_brokerPrefetchScheduler").Start((1, 0), inFlightFetch.Task);
+            }
+
+            MethodInfo dispatchMethod = typeof(KafkaConsumer<string, string>).GetMethod(
+                "DispatchReadyBrokerPrefetchesAsync",
+                BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("DispatchReadyBrokerPrefetchesAsync method not found");
+            _ = await (ValueTask<(int Started, int TargetCount)>)dispatchMethod.Invoke(
+                consumer,
+                [CancellationToken.None])!;
+
+            await Assert.That(handler.HasActiveSession).IsFalse();
+            await Assert.That(fetchSessions.TryGetValue((1, 0), out FetchSessionHandler? kept)
+                && ReferenceEquals(kept, handler)).IsEqualTo(fetchInFlight);
+        }
+        finally
+        {
+            inFlightFetch.TrySetResult();
+            await consumer.DisposeAsync();
+        }
+    }
+
+    [Test]
     public async Task StandaloneConsumer_ScaleDown_DrainsAndDisposesRemovedConnectionOnce()
     {
         IConnectionPool pool = CreatePool();

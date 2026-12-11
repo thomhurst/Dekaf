@@ -1425,8 +1425,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(retainedPrefetched)).IsTrue();
         SetPrefetchedBytes(
             consumer,
-            KafkaConsumer<string, string>.EstimatePendingFetchBytes(revokedPrefetched)
-            + KafkaConsumer<string, string>.EstimatePendingFetchBytes(retainedPrefetched));
+            revokedPrefetched.PrefetchedBytes
+            + retainedPrefetched.PrefetchedBytes);
 
         GetCoordinator(consumer).RequestRejoin();
 
@@ -1912,7 +1912,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(stalePrefetchedFetch)).IsTrue();
         SetPrefetchedBytes(
             consumer,
-            KafkaConsumer<string, string>.EstimatePendingFetchBytes(stalePrefetchedFetch));
+            stalePrefetchedFetch.PrefetchedBytes);
 
         ConsumerCoordinator coordinator = GetCoordinator(consumer);
         ProcessCoordinatorAssignment(
@@ -1973,7 +1973,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(prefetchedFetch)).IsTrue();
         SetPrefetchedBytes(
             consumer,
-            KafkaConsumer<string, string>.EstimatePendingFetchBytes(prefetchedFetch));
+            prefetchedFetch.PrefetchedBytes);
 
         ConsumerCoordinator coordinator = GetCoordinator(consumer);
         ProcessCoordinatorAssignment(coordinator, CreateAssignmentWithNewPartitions([0], [0]));

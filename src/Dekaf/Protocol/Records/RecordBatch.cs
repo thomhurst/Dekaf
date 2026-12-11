@@ -1507,6 +1507,29 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         ReturnToPool();
     }
 
+    /// <summary>
+    /// Like <see cref="DisposeAndReturnConsumerBatch(PendingFetchData, int)"/>, but hands this batch's
+    /// decompressed-memory charge to <paramref name="budgetRelease"/> instead of releasing it, so the
+    /// owner releases the charges of all its batches together.
+    /// </summary>
+    internal void DisposeAndReturnConsumerBatch(
+        PendingFetchData owner,
+        int generation,
+        ref DecompressedBudgetRelease budgetRelease)
+    {
+        if (!ReferenceEquals(_consumerPoolOwner, owner) || _consumerPoolOwnerGeneration != generation)
+        {
+            return;
+        }
+
+        // Detach the charge first; Dispose releases only a charge the batch still holds.
+        budgetRelease.Add(_decompressedBudget, _decompressedBudgetBytes);
+        _decompressedBudget = null;
+        _decompressedBudgetBytes = 0;
+        Dispose();
+        ReturnToPool();
+    }
+
     internal void DisposeAndReturnUnownedConsumerBatch()
     {
         if (_consumerPoolOwner is not null)

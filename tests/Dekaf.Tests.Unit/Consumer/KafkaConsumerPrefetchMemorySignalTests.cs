@@ -157,7 +157,7 @@ public sealed class KafkaConsumerPrefetchMemorySignalTests
     }
 
     [Test]
-    public async Task TrackPrefetchedBytes_RepeatedRelease_DoesNotAccumulateMemorySignals()
+    public async Task ReleasePrefetchedBytes_RepeatedRelease_DoesNotAccumulateMemorySignals()
     {
         var options = new ConsumerOptions
         {
@@ -170,25 +170,73 @@ public sealed class KafkaConsumerPrefetchMemorySignalTests
             Serializers.String,
             Serializers.String);
 
-        using var pending = PendingFetchData.Create("test-topic", 0,
-        [
-            new RecordBatch
-            {
-                BatchLength = 128,
-                Records = []
-            }
-        ]);
-
         SemaphoreSlim semaphore = GetPrefetchMemoryAvailable(consumer);
-        MethodInfo trackPrefetchedBytes = GetTrackPrefetchedBytes();
+        MethodInfo releasePrefetchedBytes = GetConsumerMethod("ReleasePrefetchedBytes");
+        // Take the initial permit so the releases have to signal for the final count to be 1.
+        bool permitTaken = semaphore.Wait(0);
 
         for (int i = 0; i < 3; i++)
         {
-            trackPrefetchedBytes.Invoke(consumer, [pending, false]);
-            trackPrefetchedBytes.Invoke(consumer, [pending, true]);
+            releasePrefetchedBytes.Invoke(consumer, [178L]);
         }
 
+        await Assert.That(permitTaken).IsTrue();
         await Assert.That(semaphore.CurrentCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PublishThenDrain_CountsEachFetchOnceAndReleasesItExactly()
+    {
+        await using var consumer = new KafkaConsumer<string, string>(
+            new ConsumerOptions { BootstrapServers = ["localhost:9092"] },
+            Serializers.String,
+            Serializers.String);
+        consumer.IncrementalAssign(
+        [
+            new TopicPartitionOffset("test-topic", 0, 0),
+            new TopicPartitionOffset("test-topic", 1, 0)
+        ]);
+        int epoch = (int)GetConsumerField("_fetchBufferEpoch").GetValue(consumer)!;
+        FieldInfo prefetchedBytes = GetConsumerField("_prefetchedBytes");
+        var pendingFetches = (Queue<PendingFetchData>)GetConsumerField("_pendingFetches").GetValue(consumer)!;
+        PendingFetchData[] items =
+        [
+            PendingFetchData.Create("test-topic", 0, [new RecordBatch { BatchLength = 100, Records = [] }, new RecordBatch { BatchLength = 50, Records = [] }]),
+            PendingFetchData.Create("test-topic", 1, [new RecordBatch { BatchLength = 200, Records = [] }]),
+            // Not assigned: dropped at publication, and its bytes are returned at once.
+            PendingFetchData.Create("test-topic", 2, [new RecordBatch { BatchLength = 400, Records = [] }])
+        ];
+        // 38 bytes of partition header, plus each batch and its 12-byte length prefix.
+        long first = 38 + (100 + 12) + (50 + 12);
+        long second = 38 + (200 + 12);
+
+        await (ValueTask)GetConsumerMethod("WritePrefetchedItemsAsync").Invoke(
+            consumer,
+            [items, epoch, CancellationToken.None])!;
+        long afterPublish = (long)prefetchedBytes.GetValue(consumer)!;
+        long firstTracked = items[0].PrefetchedBytes;
+        long secondTracked = items[1].PrefetchedBytes;
+        // Take the initial permit so the drain has to signal for the final count to be 1.
+        SemaphoreSlim memoryAvailable = GetPrefetchMemoryAvailable(consumer);
+        bool permitTaken = memoryAvailable.Wait(0);
+
+        bool drained = (bool)GetConsumerMethod("DrainPrefetchBuffer").Invoke(consumer, [])!;
+        long afterDrain = (long)prefetchedBytes.GetValue(consumer)!;
+        int queued = pendingFetches.Count;
+        MethodInfo dequeue = GetConsumerMethod("DequeuePendingFetch");
+        while (pendingFetches.Count > 0)
+        {
+            ((PendingFetchData)dequeue.Invoke(consumer, [])!).Dispose();
+        }
+
+        await Assert.That(firstTracked).IsEqualTo(first);
+        await Assert.That(secondTracked).IsEqualTo(second);
+        await Assert.That(afterPublish).IsEqualTo(first + second);
+        await Assert.That(drained).IsTrue();
+        await Assert.That(queued).IsEqualTo(2);
+        await Assert.That(afterDrain).IsEqualTo(0L);
+        await Assert.That(permitTaken).IsTrue();
+        await Assert.That(memoryAvailable.CurrentCount).IsEqualTo(1);
     }
 
     private static SemaphoreSlim GetPrefetchMemoryAvailable(KafkaConsumer<string, string> consumer)
@@ -200,11 +248,18 @@ public sealed class KafkaConsumerPrefetchMemorySignalTests
         return (SemaphoreSlim)field.GetValue(consumer)!;
     }
 
-    private static MethodInfo GetTrackPrefetchedBytes()
+    private static MethodInfo GetConsumerMethod(string name)
     {
         return typeof(KafkaConsumer<string, string>)
-            .GetMethod("TrackPrefetchedBytes", BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException("TrackPrefetchedBytes method not found - was it renamed?");
+            .GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException($"{name} method not found - was it renamed?");
+    }
+
+    private static FieldInfo GetConsumerField(string name)
+    {
+        return typeof(KafkaConsumer<string, string>)
+            .GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException($"{name} field not found - was it renamed?");
     }
 
     private static AdaptiveFetchSizer GetAdaptiveFetchSizer(KafkaConsumer<string, string> consumer)

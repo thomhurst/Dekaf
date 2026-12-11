@@ -38,6 +38,8 @@ internal sealed class MpscFetchBuffer
     private bool _readWaiterActive;
     private int _producerWaiterCount;
     private int _consumerWaiting;
+    // Set only while a synchronous WaitToRead blocks on _dataAvailable; async waits never use it.
+    private int _syncConsumerWaiting;
     private int _producerSignalsDisposed;
     private volatile bool _completed;
     private volatile Exception? _completionError;
@@ -229,6 +231,56 @@ internal sealed class MpscFetchBuffer
     }
 
     /// <summary>
+    /// Reads up to <paramref name="maxItems"/> items in order into <paramref name="sink"/>. Called
+    /// only from the single consumer thread. Unlike repeated <see cref="TryRead"/> calls, the slots
+    /// are released together: one tail update, one fence and at most one producer wake per drain.
+    /// </summary>
+    /// <returns>The number of items read.</returns>
+    public int TryDrain<TSink>(int maxItems, ref TSink sink)
+        where TSink : struct, IFetchBufferDrainSink
+    {
+        // Only this thread writes the tail.
+        long start = Volatile.Read(ref _tail.Value);
+        long tail = start;
+        try
+        {
+            while (tail - start < maxItems)
+            {
+                int index = (int)(tail & _mask);
+                if (Volatile.Read(ref _committedSequences[index]) != tail + 1)
+                {
+                    break;
+                }
+
+                PendingFetchData item = _buffer[index]!;
+                _buffer[index] = null;
+                tail++;
+                sink.Add(item);
+            }
+        }
+        finally
+        {
+            if (tail != start)
+            {
+                Volatile.Write(ref _tail.Value, tail);
+
+                // StoreLoad fence pairs slot release with the producer-waiter check, preventing a
+                // producer from publishing its waiter count while this consumer misses it.
+                Interlocked.MemoryBarrier();
+
+                int waiters = Volatile.Read(ref _producerWaiterCount);
+                if (waiters > 0)
+                {
+                    // One permit per freed slot, as TryRead releases, capped at the waiters.
+                    _spaceAvailable.Release((int)Math.Min(tail - start, waiters));
+                }
+            }
+        }
+
+        return (int)(tail - start);
+    }
+
+    /// <summary>
     /// Waits until data is available or the buffer is completed.
     /// Returns false if the buffer is completed and empty.
     /// </summary>
@@ -252,6 +304,7 @@ internal sealed class MpscFetchBuffer
 
         // Slow path: wait for signal
         _dataAvailable.Reset();
+        Volatile.Write(ref _syncConsumerWaiting, 1);
         Volatile.Write(ref _consumerWaiting, 1);
 
         try
@@ -286,6 +339,7 @@ internal sealed class MpscFetchBuffer
         finally
         {
             Volatile.Write(ref _consumerWaiting, 0);
+            Volatile.Write(ref _syncConsumerWaiting, 0);
         }
     }
 
@@ -416,6 +470,8 @@ internal sealed class MpscFetchBuffer
 
         _completionError = error;
         _completed = true;
+        // StoreLoad fence: publish completion before reading the waiter flags.
+        Interlocked.MemoryBarrier();
         SignalConsumerWaitingForData();
     }
 
@@ -440,6 +496,8 @@ internal sealed class MpscFetchBuffer
     /// </summary>
     internal void SignalReader()
     {
+        // StoreLoad fence: the caller's published state must precede reading the waiter flags.
+        Interlocked.MemoryBarrier();
         SignalConsumerWaitingForData();
     }
 
@@ -458,14 +516,24 @@ internal sealed class MpscFetchBuffer
 
     private void SignalConsumerWaitingForData()
     {
-        _dataAvailable.Set();
+        // Only a synchronous WaitToRead blocks on the event. Every caller fences between its
+        // publication and this read, and the waiter fences between its flag and its re-check.
+        if (Volatile.Read(ref _syncConsumerWaiting) != 0)
+        {
+            _dataAvailable.Set();
+        }
 
+        bool signaled;
         lock (_dataAvailableWaiterLock)
         {
-            if (_readWaiterActive)
-            {
-                _readWaiter.TrySetSignal();
-            }
+            signaled = _readWaiterActive && _readWaiter.TryMarkSignaled();
+        }
+
+        // Queue the completion after releasing the lock, as the timeout path does: the waiter's
+        // continuation must not run, or be scheduled, while this thread holds the waiter lock.
+        if (signaled)
+        {
+            _readWaiter.QueueCompletion();
         }
     }
 
@@ -608,15 +676,27 @@ internal sealed class MpscFetchBuffer
 
         public void TrySetSignal()
         {
+            if (TryMarkSignaled())
+            {
+                QueueCompletion();
+            }
+        }
+
+        /// <summary>
+        /// Records a data signal under the owner's waiter lock; the caller then calls
+        /// <see cref="QueueCompletion"/> after releasing it.
+        /// </summary>
+        public bool TryMarkSignaled()
+        {
             if (_completed)
             {
-                return;
+                return false;
             }
 
             _completed = true;
             _queuedResult = true;
             _queuedException = null;
-            QueueCompletion();
+            return true;
         }
 
         private void TrySetException(Exception exception)
@@ -632,7 +712,7 @@ internal sealed class MpscFetchBuffer
             QueueCompletion();
         }
 
-        private void QueueCompletion()
+        public void QueueCompletion()
         {
 #if NET10_0_OR_GREATER
             if (!ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false))
@@ -803,13 +883,19 @@ internal sealed class MpscFetchBuffer
 
     /// <summary>
     /// Cache-line-padded index to prevent false sharing between producer and consumer.
-    /// 128 bytes covers two 64-byte cache lines, preventing false sharing from
-    /// Intel's spatial prefetcher which fetches adjacent line pairs.
+    /// The value sits 64 bytes into a 128-byte struct, so neither the fields laid out before it
+    /// nor those after it can share its 64-byte cache line.
     /// </summary>
     [StructLayout(LayoutKind.Explicit, Size = 128)]
     private struct PaddedIndex
     {
-        [FieldOffset(0)]
+        [FieldOffset(64)]
         public long Value;
     }
+}
+
+/// <summary>Receives the items of <see cref="MpscFetchBuffer.TryDrain{TSink}"/> in order.</summary>
+internal interface IFetchBufferDrainSink
+{
+    void Add(PendingFetchData item);
 }

@@ -923,7 +923,7 @@ public sealed partial class ConsumeOneFastPathTests
         await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(queuedMinMessages: 2);
         SetPrefetchStarted(consumer);
         AssignTestPartition(consumer);
-        SetPrefetchedBytes(consumer, KafkaConsumer<string, string>.EstimatePendingFetchBytes(fetch));
+        SetPrefetchedBytes(consumer, fetch.PrefetchedBytes);
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(fetch)).IsTrue();
 
         ValueTask<ConsumeResult<string, string>?> resultTask = consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), CancellationToken.None);

@@ -8,7 +8,10 @@ using Dekaf.Serialization;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
-/// <summary>Publishes and drains two pooled responses, including replica-routing overlap.</summary>
+/// <summary>
+/// Publishes two pooled responses, including replica-routing overlap, and drains them through the
+/// consumer's prefetch drain.
+/// </summary>
 [MemoryDiagnoser]
 public class ConsumerPrefetchPublicationBenchmarks
 {
@@ -18,11 +21,10 @@ public class ConsumerPrefetchPublicationBenchmarks
     private readonly RecordBatch[] _secondBatches = new RecordBatch[1];
     private readonly PendingFetchData[] _pending = new PendingFetchData[2];
     private KafkaConsumer<byte[], byte[]> _consumer = null!;
-    private MpscFetchBuffer _buffer = null!;
     private Record[] _records = null!;
     private ConcurrentDictionary<TopicPartition, long> _positions = null!;
     private Func<IReadOnlyList<PendingFetchData>, int, CancellationToken, ValueTask> _write = null!;
-    private Action<PendingFetchData, bool> _trackBytes = null!;
+    private BufferedConsumerHarness.PrefetchDrain _drain = null!;
     private int _epoch;
 
     [Params(1, 1024)]
@@ -47,13 +49,11 @@ public class ConsumerPrefetchPublicationBenchmarks
         }, Serializers.ByteArray, Serializers.ByteArray);
         _consumer.IncrementalAssign([new TopicPartitionOffset(Topic, 0, 0)]);
         _positions = BufferedConsumerHarness.GetFetchPositions(_consumer);
-        _buffer = (MpscFetchBuffer)BufferedConsumerHarness.GetPrivateField(_consumer, "_prefetchBuffer")!;
         _epoch = (int)BufferedConsumerHarness.GetPrivateField(_consumer, "_fetchBufferEpoch")!;
         Type type = _consumer.GetType();
         _write = type.GetMethod("WritePrefetchedItemsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Func<IReadOnlyList<PendingFetchData>, int, CancellationToken, ValueTask>>(_consumer);
-        _trackBytes = type.GetMethod("TrackPrefetchedBytes", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .CreateDelegate<Action<PendingFetchData, bool>>(_consumer);
+        _drain = BufferedConsumerHarness.BindPrefetchDrain(_consumer);
         _records = new Record[RecordsPerResponse];
         for (int i = 0; i < _records.Length; i++)
         {
@@ -87,9 +87,10 @@ public class ConsumerPrefetchPublicationBenchmarks
 
         write.GetAwaiter().GetResult();
         int count = 0;
-        while (_buffer.TryRead(out PendingFetchData? pending))
+        // Drain as the consume loop does: buffer slots and prefetch accounting are released there.
+        _drain.DrainAll();
+        while (_drain.TryDequeue(out PendingFetchData pending))
         {
-            _trackBytes(pending, true);
             while (pending.MoveNext())
             {
                 count++;

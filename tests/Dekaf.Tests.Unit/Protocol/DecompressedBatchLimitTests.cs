@@ -319,6 +319,80 @@ public sealed class DecompressedBatchLimitTests
     }
 
     [Test]
+    public async Task PendingFetch_Disposal_ReleasesEveryChargedBatchToTheBudgetOnce()
+    {
+        CompressionCodecRegistry codecs = CreateRegistry();
+        byte[] payload = Compress(codecs, CompressionType.Gzip, ValidRecord);
+        var budget = new CountingBudget();
+        var batches = new List<RecordBatch>();
+        using var memory = PooledResponseMemory.Create(new byte[1], 1, isPooled: false, offset: 0);
+        using (ResponseParsingContext.SetPooledMemory(memory, maxDecompressedBatchBytes: Limit, decompressedBudget: budget))
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                byte[] batch = CreateBatch(payload, CompressionType.Gzip, baseOffset: i);
+                var reader = new KafkaProtocolReader(batch);
+                batches.Add(RecordBatch.Read(ref reader, codecs, batch.Length, Limit));
+            }
+        }
+
+        var pending = PendingFetchData.Create("orders", 0, batches);
+        foreach (RecordBatch batch in batches)
+        {
+            batch.EnsureRecordDataDecompressed();
+        }
+
+        int charges = budget.ChargeCount;
+        long charged = budget.ChargedBytes;
+        pending.Dispose();
+
+        await Assert.That(charges).IsEqualTo(3);
+        await Assert.That(budget.ReleaseCount).IsEqualTo(1);
+        await Assert.That(budget.ReleasedBytes).IsEqualTo(charged);
+    }
+
+    [Test]
+    public async Task DecompressedBudgetRelease_ReleasesEachBudgetItsOwnCharges()
+    {
+        var first = new CountingBudget();
+        var second = new CountingBudget();
+        var release = default(DecompressedBudgetRelease);
+
+        release.Add(first, 10);
+        release.Add(null, 99);
+        release.Add(first, 20);
+        release.Add(second, 5);
+        release.Add(second, 6);
+        release.Flush();
+        release.Flush();
+
+        await Assert.That(first.ReleaseCount).IsEqualTo(1);
+        await Assert.That(first.ReleasedBytes).IsEqualTo(30L);
+        await Assert.That(second.ReleaseCount).IsEqualTo(1);
+        await Assert.That(second.ReleasedBytes).IsEqualTo(11L);
+    }
+
+    private sealed class CountingBudget : IDecompressedMemoryBudget
+    {
+        public int ChargeCount;
+        public long ChargedBytes;
+        public int ReleaseCount;
+        public long ReleasedBytes;
+
+        public void Charge(long bytes)
+        {
+            ChargeCount++;
+            ChargedBytes += bytes;
+        }
+
+        public void Release(long bytes)
+        {
+            ReleaseCount++;
+            ReleasedBytes += bytes;
+        }
+    }
+
+    [Test]
     public async Task FetchResponse_ReturnedWithUndeliveredBatches_ReleasesTheirBudget()
     {
         // A response whose partitions the consumer dropped (stale, unresolved) still holds its batches.
