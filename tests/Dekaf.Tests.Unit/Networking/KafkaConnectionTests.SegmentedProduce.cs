@@ -35,7 +35,11 @@ public sealed partial class KafkaConnectionTests
 
         try
         {
-            await AssertSegmentedFrameMatchesAsync(request, apiVersion, expectedPayloadArrays: [GetEncodedArray(batch, payload)]);
+            await AssertSegmentedFrameMatchesAsync(
+                request,
+                apiVersion,
+                expectedPayloadArrays: [GetEncodedArray(batch, payload)],
+                maximumMetadataLength: KafkaConnection.SegmentedProduceMetadataInitialCapacity + sizeof(int));
         }
         finally
         {
@@ -383,7 +387,8 @@ public sealed partial class KafkaConnectionTests
         short apiVersion,
         byte[][] expectedPayloadArrays,
         byte[][]? copiedPayloadArrays = null,
-        bool returnFrame = true)
+        bool returnFrame = true,
+        int? maximumMetadataLength = null)
     {
         const int CorrelationId = 123;
         short headerVersion = KafkaMessageMetadata<ProduceRequest, ProduceResponse>
@@ -403,11 +408,17 @@ public sealed partial class KafkaConnectionTests
         {
             var actual = new ArrayBufferWriter<byte>();
             var referencedArrays = new HashSet<byte[]>(ReferenceEqualityComparer.Instance);
+            var payloadArrays = new HashSet<byte[]>(expectedPayloadArrays, ReferenceEqualityComparer.Instance);
+            int metadataLength = 0;
             for (int i = 0; i < frame.SegmentCount; i++)
             {
                 ArraySegment<byte> segment = frame.GetSegment(i);
                 actual.Write(segment.AsSpan());
                 referencedArrays.Add(segment.Array!);
+                if (!payloadArrays.Contains(segment.Array!))
+                {
+                    metadataLength = Math.Max(metadataLength, segment.Offset + segment.Count);
+                }
             }
 
             await Assert.That(frame.Length).IsEqualTo(expected.Length);
@@ -420,6 +431,13 @@ public sealed partial class KafkaConnectionTests
             foreach (byte[] payloadArray in copiedPayloadArrays ?? [])
             {
                 await Assert.That(referencedArrays.Contains(payloadArray)).IsFalse();
+            }
+
+            if (maximumMetadataLength is int maximum)
+            {
+                await Assert.That(metadataLength)
+                    .IsLessThanOrEqualTo(maximum)
+                    .Because("the metadata ranges fit the initial rental without growing");
             }
         }
         catch
