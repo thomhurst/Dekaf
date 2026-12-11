@@ -849,8 +849,8 @@ jobs:
 
             # Paired samples run without Dekaf's delivery diagnostics: their per-batch
             # tracing is Dekaf-only work that Confluent never does, so it would bias the
-            # comparison. Dekaf-only runs (variants, A-B-A, profiling) keep them, so a
-            # message-loss failure there still ships the in-flight batch dump.
+            # comparison. Dekaf-only runs (variants, A-B-A, profiling, the outbox lane)
+            # keep them, so a message-loss failure there still ships the in-flight batch dump.
             STRESS_ARGS=(
               --duration ${{ github.event.inputs.duration_minutes || '5' }}
               --message-size ${{ matrix.message_size || github.event.inputs.message_size || '1000' }}
@@ -862,9 +862,12 @@ jobs:
               --output ./results
             )
             STRESS_ARGS+=("${EXTRA_ARGS[@]}")
+            # The outbox lane has no Confluent run, and its scenario requires the diagnostics.
+            if [ "$PROFILE_MODE" != "off" ] || [ "${{ matrix.scenario }}" = "outbox" ]; then
+              STRESS_ARGS+=(--producer-delivery-diagnostics)
+            fi
 
             if [ "$PROFILE_MODE" != "off" ]; then
-              STRESS_ARGS+=(--producer-delivery-diagnostics)
               # The stress process retains the normal client-core isolation. Attach
               # tools use one broker core; profiling runs diagnose within-run change
               # and are intentionally excluded from acceptance/trend publication.

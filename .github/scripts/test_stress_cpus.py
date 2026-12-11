@@ -120,6 +120,13 @@ class StressCpuWorkflowTests(unittest.TestCase):
         paired = self.workflow.split("STRESS_ARGS=(", 1)[1].split(")", 1)[0]
         self.assertNotIn("--producer-delivery-diagnostics", paired)
 
+    def test_outbox_and_profiling_runs_keep_delivery_diagnostics(self):
+        # OutboxStressTest rejects a run without --producer-delivery-diagnostics.
+        self.assertIn(
+            'if [ "$PROFILE_MODE" != "off" ] || [ "${{ matrix.scenario }}" = "outbox" ]; then\n'
+            '              STRESS_ARGS+=(--producer-delivery-diagnostics)',
+            self.workflow)
+
     def test_variants_job_measures_its_own_confluent_control(self):
         control = self.workflow.split("Running Confluent same-VM control for the variants", 1)[1]
         control = control.split("fi\n", 1)[0]
