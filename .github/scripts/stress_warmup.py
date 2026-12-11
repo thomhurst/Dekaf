@@ -24,6 +24,9 @@ MIN_TREND_INTERVALS = 30
 TREND_TOLERANCE_PERCENT = 10.0
 MEMORY_GROWTH_PERCENT = 25.0
 ALLOCATION_NOISE_FLOOR_BYTES = 1.0
+# ThreadPool hill-climbing adds and retires a thread or two around a steady workload, most visibly
+# on few logical CPUs (6-8 threads on 4 CPUs). Only a wider spread means the pool is still growing.
+THREAD_POOL_SPREAD_TOLERANCE = 2
 RUNTIME_FIELDS = (
     "threadPoolThreads", "pendingWorkItems",
     "cpuSeconds", "allocatedBytes", "heapBytes", "workingSetBytes",
@@ -61,14 +64,16 @@ def sample_list(value, name):
 
 
 def quiet(samples, label, notes=None):
-    """Require a constant thread-pool size; with ``notes``, record a change instead of failing."""
-    for previous, current in zip(samples, samples[1:]):
-        if current["threadPoolThreads"] != previous["threadPoolThreads"]:
-            message = f"{label}: thread-pool size changes; steady state is not established"
-            if notes is None:
-                raise ValueError(message)
-            notes.append(message)
-            return
+    """Require a settled thread pool; with ``notes``, record an unsettled one instead of failing.
+
+    Hill-climbing oscillation within THREAD_POOL_SPREAD_TOLERANCE threads is steady state."""
+    sizes = [sample["threadPoolThreads"] for sample in samples]
+    if sizes and max(sizes) - min(sizes) > THREAD_POOL_SPREAD_TOLERANCE:
+        message = (f"{label}: thread-pool size changes from {min(sizes)} to {max(sizes)} threads, beyond the "
+                   f"{THREAD_POOL_SPREAD_TOLERANCE}-thread tolerance; steady state is not established")
+        if notes is None:
+            raise ValueError(message)
+        notes.append(message)
 
 
 def _validate_warmup(warmup, notes=None):
@@ -102,7 +107,8 @@ def _validate_warmup(warmup, notes=None):
 def validate(result, notes=None):
     """Validate runtime coverage and return the declared workload warmup seconds.
 
-    With ``notes``, thread-pool size changes are appended to it instead of failing validation.
+    With ``notes``, thread-pool size changes beyond the tolerance are appended to it instead of failing
+    validation.
     """
     throughput = object_value(result.get("throughput"), "throughput")
     requested = _validate_warmup(object_value(throughput.get("warmup"), "warmup"), notes)

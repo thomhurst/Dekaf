@@ -30,8 +30,9 @@ def budget(matrix, duration_minutes, warmup_seconds, adaptive_connections=False)
         ):
             segments = lane.get("paired_samples", 1) * (2 if lane.get("client") == "all" else 1)
             if lane.get("variants_only"):
-                # A split variants job runs only the Dekaf 3conn/adaptive passes.
-                segments = 0
+                # A split variants job runs the Dekaf 3conn/adaptive passes and one
+                # same-VM Confluent control.
+                segments = 1
             segments += int(lane.get("run_3conn", False))
             segments += int(lane.get("run_adaptive", False) and not adaptive_connections)
             lane["producer_samples"] = segments

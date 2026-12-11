@@ -133,7 +133,8 @@ class StressTimeoutTests(unittest.TestCase):
                 self.assertEqual(("dekaf", True, True, "variants", "-variants"), (
                     extra["client"], extra["run_3conn"], extra["run_adaptive"],
                     extra["lane_job"], extra["artifact_suffix"]))
-                self.assertEqual(2, extra["producer_samples"])
+                # 3conn, adaptive and the same-VM Confluent control.
+                self.assertEqual(3, extra["producer_samples"])
                 self.assertLess(extra["timeout_minutes"], main["timeout_minutes"])
         # #5045: the 3-broker producer lanes and consumer-1b balance client order too.
         for lane in ("producer-3b", "producer-idempotent-3b", "producer-acks-all-3b", "consumer-1b"):
@@ -163,8 +164,9 @@ class StressTimeoutTests(unittest.TestCase):
         lane = dict(scenario="producer", client="dekaf", paired_samples=1, variants_only=True,
                     run_3conn=True, run_adaptive=True, timeout_minutes=60)
         actual = budget({"include": [lane]}, 15, 180)["include"][0]
-        self.assertEqual(2, actual["producer_samples"])
-        self.assertEqual(60, actual["timeout_minutes"])
+        # 3conn, adaptive and the same-VM Confluent control.
+        self.assertEqual(3, actual["producer_samples"])
+        self.assertEqual(80, actual["timeout_minutes"])
 
     def test_workflow_builds_harness_once_and_variants_skip_paired_samples(self):
         workflow = (Path(__file__).resolve().parents[1] / "workflows/stress-tests.yml").read_text(encoding="utf-8")

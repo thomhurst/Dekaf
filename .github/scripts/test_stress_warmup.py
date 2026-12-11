@@ -6,10 +6,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from stress_warmup import MIN_TREND_INTERVALS, assess_results, assess_trends, main, validate
+from stress_warmup import MIN_TREND_INTERVALS, THREAD_POOL_SPREAD_TOLERANCE, assess_results, assess_trends, main, validate
 
 
 INTERVALS = 40
+# The fixture pool holds 4 threads; this size is one thread past the tolerated spread.
+BEYOND_TOLERANCE = 4 + THREAD_POOL_SPREAD_TOLERANCE + 1
 
 
 def observation(second=0):
@@ -211,8 +213,8 @@ class StressWarmupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             resized = result()
-            resized["throughput"]["intervalSamples"][5]["runtime"]["threadPoolThreads"] = 6
-            resized["throughput"]["warmup"]["samples"][-1]["runtime"]["threadPoolThreads"] = 5
+            resized["throughput"]["intervalSamples"][5]["runtime"]["threadPoolThreads"] = 12
+            resized["throughput"]["warmup"]["samples"][-1]["runtime"]["threadPoolThreads"] = 8
             growing = result()
             for index, sample in enumerate(growing["throughput"]["intervalSamples"]):
                 sample["runtime"]["workingSetBytes"] = 200 + index * 20
@@ -236,7 +238,7 @@ class StressWarmupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             broken = result()
-            broken["throughput"]["intervalSamples"][0]["runtime"]["threadPoolThreads"] = 5
+            broken["throughput"]["intervalSamples"][0]["runtime"]["threadPoolThreads"] = 12
             broken["throughput"]["elapsedSeconds"] = 10
             write(root, result(), broken)
             code, report, _ = run_main(root, "--expected-results", "2", "--advisory-steady-state")
@@ -248,7 +250,7 @@ class StressWarmupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             resized = result()
-            resized["throughput"]["intervalSamples"][5]["runtime"]["threadPoolThreads"] = 6
+            resized["throughput"]["intervalSamples"][5]["runtime"]["threadPoolThreads"] = 12
             write(root, result(), resized)
             code, report, _ = run_main(root, "--expected-results", "2")
             self.assertEqual(1, code)
@@ -272,8 +274,37 @@ class StressWarmupTests(unittest.TestCase):
             candidate["throughput"][phase]["compiledMethods"] = 100 if phase == "runtimeStart" else 200
         self.assertEqual(20, validate(candidate))
 
+    def test_required_gate_accepts_hill_climbing_oscillation_within_tolerance(self):
+        # Observed on 4 logical CPUs: the pool wanders between 6 and 8 threads at steady state.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            oscillating = result()
+            for index, sample in enumerate(oscillating["throughput"]["intervalSamples"]):
+                sample["runtime"]["threadPoolThreads"] = (6, 7, 8, 7)[index % 4]
+            oscillating["throughput"]["runtimeStart"]["threadPoolThreads"] = 6
+            oscillating["throughput"]["runtimeEnd"]["threadPoolThreads"] = 7
+            for index, sample in enumerate(oscillating["throughput"]["warmup"]["samples"]):
+                sample["runtime"]["threadPoolThreads"] = 7 if index % 2 else 6
+            write(root, result(), oscillating)
+            code, report, _ = run_main(root, "--expected-results", "2")
+            self.assertEqual(0, code, report["errors"])
+            self.assertEqual("VALIDATED", report["verdict"])
+            self.assertEqual([], report["notes"])
+
+    def test_required_gate_rejects_thread_pool_growth_beyond_tolerance(self):
+        candidate = result()
+        candidate["throughput"]["intervalSamples"][-1]["runtime"]["threadPoolThreads"] = BEYOND_TOLERANCE
+        with self.assertRaisesRegex(ValueError, "Measurement: thread-pool size changes from 4 to 7 threads"):
+            validate(candidate)
+
+    def test_warmup_tail_rejects_thread_pool_growth_beyond_tolerance(self):
+        candidate = result()
+        candidate["throughput"]["warmup"]["samples"][-1]["runtime"]["threadPoolThreads"] = BEYOND_TOLERANCE
+        with self.assertRaisesRegex(ValueError, "Warmup tail: thread-pool size changes"):
+            validate(candidate)
+
     def test_measurement_and_boundary_activity_cannot_be_trimmed(self):
-        for field, value in (("threadPoolThreads", 5),):
+        for field, value in (("threadPoolThreads", BEYOND_TOLERANCE),):
             for location in ("runtimeStart", "runtimeEnd", "interval"):
                 with self.subTest(field=field, location=location):
                     candidate = result()

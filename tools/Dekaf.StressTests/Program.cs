@@ -414,6 +414,20 @@ public static class Program
 
         var hostCpu = HostCpuInfo.Read();
         string? laneJob = Environment.GetEnvironmentVariable("STRESS_LANE_JOB");
+        laneJob = string.IsNullOrWhiteSpace(laneJob) ? null : laneJob.Trim();
+        if (laneJob is not null)
+        {
+            // A separate job's Confluent pass is that VM's control, not a sample of the
+            // paired lane's Confluent client; its own label keeps the two from merging.
+            foreach (StressTestResult result in results)
+            {
+                if (result.Client == "Confluent")
+                {
+                    result.Client = $"Confluent ({laneJob} control)";
+                }
+            }
+        }
+
         var allResults = new StressTestResults
         {
             RunStartedAtUtc = runStartedAt,
@@ -429,7 +443,7 @@ public static class Program
             PairedSampleCount = pairedClientOrder is not null
                 ? ReadPositiveEnvironmentInteger("STRESS_PAIRED_SAMPLE_COUNT")
                 : null,
-            LaneJob = string.IsNullOrWhiteSpace(laneJob) ? null : laneJob.Trim(),
+            LaneJob = laneJob,
             Results = results
         };
 

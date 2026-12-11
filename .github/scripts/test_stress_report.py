@@ -506,6 +506,101 @@ class StressReportTests(unittest.TestCase):
         self.assertIn("Comparison Ratio", "\n".join(lines))
         self.assertIn("| 0.75x |", rows[1])
 
+    def test_throughput_table_names_hosts_when_rows_ran_on_different_cpus(self):
+        paired = stress_result("Dekaf", effective_rate=1600000, median_rate=1630000)
+        paired.update(hostCpuModel="AMD EPYC 9454P 48-Core Processor", hostL3CacheSize="32768K")
+        confluent = stress_result("Confluent", effective_rate=520000, median_rate=522000)
+        confluent.update(hostCpuModel="AMD EPYC 9454P 48-Core Processor", hostL3CacheSize="32768K")
+        variant = stress_result("Dekaf (3conn)", effective_rate=1090000, median_rate=1090000)
+        variant.update(hostCpuModel="AMD Ryzen 9 7950X3D 16-Core Processor", hostL3CacheSize="32768K", laneJob="variants")
+
+        lines = format_throughput_table([paired, confluent, variant], "Producer Throughput", include_ratio=True)
+        report = "\n".join(lines)
+        rows = {line.split(" | ")[0]: line for line in lines if line.startswith("| Dekaf") or line.startswith("| Confluent")}
+
+        self.assertIn("| Comparison Ratio | Host CPU |", report)
+        self.assertTrue(rows["| Dekaf (3conn)"].endswith("| AMD Ryzen 9 7950X3D 16-Core Processor (L3 32768K) |"))
+        self.assertTrue(rows["| Confluent"].endswith("| AMD EPYC 9454P 48-Core Processor (L3 32768K) |"))
+        self.assertIn("ran on different host CPUs", report)
+        self.assertNotIn("do not fully record their host CPU", report)
+        self.assertIn("| 3.12x |", rows["| Dekaf"])
+        self.assertIn("| - | AMD Ryzen", rows["| Dekaf (3conn)"])
+
+    def test_variant_rows_compare_with_their_own_jobs_confluent_control(self):
+        paired_confluent = stress_result("Confluent", effective_rate=500000, median_rate=500000)
+        paired_dekaf = stress_result("Dekaf", effective_rate=1500000, median_rate=1500000)
+        control = stress_result("Confluent (variants control)", effective_rate=1000000, median_rate=1000000)
+        variant = stress_result("Dekaf (3conn)", effective_rate=1200000, median_rate=1200000)
+        for value in (control, variant):
+            value["laneJob"] = "variants"
+
+        lines = format_throughput_table([paired_confluent, paired_dekaf, control, variant], "Producer Throughput",
+                                        include_ratio=True)
+        rows = {line.split(" | ")[0]: line for line in lines if line.startswith("| ")}
+
+        self.assertIn("| 3.00x |", rows["| Dekaf"])
+        self.assertIn("| 1.20x |", rows["| Dekaf (3conn)"])
+        self.assertIn("| 1.00x |", rows["| Confluent (variants control)"])
+
+    def test_at_a_glance_ignores_the_variants_control(self):
+        paired_confluent = stress_result("Confluent", effective_rate=500000, median_rate=500000)
+        paired_dekaf = stress_result("Dekaf", effective_rate=1500000, median_rate=1500000)
+        control = stress_result("Confluent (variants control)", effective_rate=50000, median_rate=50000)
+        control["laneJob"] = "variants"
+        for value in (paired_confluent, paired_dekaf, control):
+            value["scenario"] = "producer"
+
+        report = "\n".join(format_at_a_glance([paired_confluent, paired_dekaf, control]))
+
+        self.assertIn("3", report)
+        self.assertNotIn("30", report)
+
+    def test_throughput_table_omits_host_column_when_all_rows_share_a_cpu(self):
+        values = [stress_result("Dekaf", effective_rate=2000), stress_result("Confluent", effective_rate=1000)]
+        for value in values:
+            value.update(hostCpuModel="AMD EPYC 9454P 48-Core Processor", hostL3CacheSize="32768K")
+
+        report = "\n".join(format_throughput_table(values, "Producer Throughput", include_ratio=True))
+
+        self.assertNotIn("Host CPU", report)
+        self.assertNotIn("different host CPUs", report)
+
+    def test_throughput_table_flags_a_row_without_host_among_recorded_hosts(self):
+        known = stress_result("Dekaf", effective_rate=2000)
+        known.update(hostCpuModel="AMD EPYC 9224 24-Core Processor", hostL3CacheSize="16384K")
+
+        lines = format_throughput_table([known, stress_result("Confluent", effective_rate=1000)], "Producer Throughput")
+
+        report = "\n".join(lines)
+        confluent_row = next(line for line in lines if line.startswith("| Confluent"))
+        self.assertTrue(confluent_row.endswith("| unknown |"))
+        self.assertIn("do not fully record their host CPU", report)
+        self.assertNotIn("ran on different host CPUs", report)
+
+    def test_throughput_table_does_not_treat_an_unknown_l3_size_as_a_different_cpu(self):
+        known = stress_result("Dekaf", effective_rate=2000)
+        known.update(hostCpuModel="AMD EPYC 9454P 48-Core Processor", hostL3CacheSize="32768K")
+        partial = stress_result("Confluent", effective_rate=1000)
+        partial.update(hostCpuModel="AMD EPYC 9454P 48-Core Processor")
+
+        lines = format_throughput_table([known, partial], "Producer Throughput", include_ratio=True)
+
+        report = "\n".join(lines)
+        confluent_row = next(line for line in lines if line.startswith("| Confluent"))
+        self.assertTrue(confluent_row.endswith("| AMD EPYC 9454P 48-Core Processor (L3 unknown) |"))
+        self.assertNotIn("ran on different host CPUs", report)
+        self.assertIn("do not fully record their host CPU", report)
+
+    def test_throughput_table_flags_the_same_model_with_different_l3_sizes(self):
+        values = [stress_result("Dekaf", effective_rate=2000), stress_result("Confluent", effective_rate=1000)]
+        values[0].update(hostCpuModel="AMD EPYC 9454P 48-Core Processor", hostL3CacheSize="32768K")
+        values[1].update(hostCpuModel="AMD EPYC 9454P 48-Core Processor", hostL3CacheSize="16384K")
+
+        report = "\n".join(format_throughput_table(values, "Producer Throughput"))
+
+        self.assertIn("ran on different host CPUs", report)
+        self.assertNotIn("do not fully record their host CPU", report)
+
     def test_throughput_table_falls_back_to_headline_rate_without_median(self):
         lines = format_throughput_table(
             [
