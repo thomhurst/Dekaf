@@ -24,7 +24,6 @@ using Dekaf.Security;
 using Dekaf.Security.Sasl;
 using Dekaf.Telemetry;
 using Microsoft.Extensions.Logging;
-using CancellationTokenSourcePool = Reservoir.CancellationTokenSourcePool;
 
 namespace Dekaf.Networking;
 
@@ -168,7 +167,6 @@ public sealed partial class KafkaConnection :
     private int _retirementState;
     private readonly CancelledCorrelationIdTracker _cancelledCorrelationIds = new(MaxCancelledCorrelationIds);
     private readonly PendingRequestPool _pendingRequestPool;
-    private readonly CancellationTokenSourcePool _timeoutCtsPool;
     private readonly ClientTelemetryMetricCollector? _telemetryMetricCollector;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly SaslReauthenticationGate? _reauthenticationGate;
@@ -365,7 +363,6 @@ public sealed partial class KafkaConnection :
         _pendingRequestShards = CreatePendingRequestShards(connectionSizes.PendingRequests);
         _pendingRequestSlots = new SemaphoreSlim(connectionSizes.PendingRequests, connectionSizes.PendingRequests);
         _pendingRequestPool = new PendingRequestPool(connectionSizes.PendingRequests);
-        _timeoutCtsPool = new CancellationTokenSourcePool(connectionSizes.CancellationTokenSources);
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<KafkaConnection>.Instance;
         _responseBufferPool = responseBufferPool;
         _responseMemoryAdmissionsEnabled = responseMemoryAdmissionsEnabled;
@@ -1869,8 +1866,6 @@ public sealed partial class KafkaConnection :
         private PooledPendingRequest? _pending;
         private ValueTask<PooledResponseBuffer> _pendingTask;
         private CancellationToken _cancellationToken;
-        private CancellationTokenRegistration _callerRegistration;
-        private CancellationTokenSource? _timeoutCts;
         private int _correlationId;
         private short _apiVersion;
         private bool _callerOwnsTimeout;
@@ -1948,16 +1943,7 @@ public sealed partial class KafkaConnection :
             }
             else
             {
-                _timeoutCts = connection._timeoutCtsPool.Rent();
-                _timeoutCts.CancelAfter(connection._options.RequestTimeout);
-                if (cancellationToken.CanBeCanceled)
-                {
-                    _callerRegistration = cancellationToken.Register(
-                        static state => ((CancellationTokenSource)state!).Cancel(),
-                        _timeoutCts);
-                }
-
-                pending.RegisterCancellation(_timeoutCts.Token, cancellationToken);
+                pending.ArmDeadline(connection.GetRequestDeadlineTimestamp(), cancellationToken);
             }
 
             _pendingTask = pending.AsValueTask();
@@ -2013,8 +1999,8 @@ public sealed partial class KafkaConnection :
             }
             catch (OperationCanceledException canceledException)
             {
-                // A closing connection cancels its pending requests too; only the timer is a timeout.
-                if (_timeoutCts is { IsCancellationRequested: true })
+                // A closing connection cancels its pending requests too; only the deadline is a timeout.
+                if (pending.TimedOut)
                 {
                     connection.RecordRequestFailure(BrokerMetrics.ErrorTimeout);
                 }
@@ -2035,10 +2021,6 @@ public sealed partial class KafkaConnection :
             finally
             {
                 pending.DisposeRegistration();
-                _callerRegistration.Dispose();
-                _callerRegistration = default;
-                _timeoutCts?.Dispose();
-                _timeoutCts = null;
                 connection.CompletePipelinedResponse(pending, _correlationId, responseReceived);
             }
 
@@ -2341,12 +2323,7 @@ public sealed partial class KafkaConnection :
             }
             else
             {
-                using CancellationTokenSource timeoutCts = _timeoutCtsPool.Rent();
-                timeoutCts.CancelAfter(_options.RequestTimeout);
-                using CancellationTokenRegistration reg = cancellationToken.CanBeCanceled
-                    ? cancellationToken.Register(static s => ((CancellationTokenSource)s!).Cancel(), timeoutCts)
-                    : default;
-                pending.RegisterCancellation(timeoutCts.Token, cancellationToken);
+                pending.ArmDeadline(GetRequestDeadlineTimestamp(), cancellationToken);
 
                 try
                 {
@@ -2356,7 +2333,7 @@ public sealed partial class KafkaConnection :
                 {
                     throw new OperationCanceledException(cancellationToken);
                 }
-                catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                catch (OperationCanceledException) when (pending.TimedOut)
                 {
                     throw CreateResponseTimeoutException(KafkaMessageMetadata<TRequest, TResponse>.ApiKey, correlationId);
                 }
@@ -4104,13 +4081,19 @@ public sealed partial class KafkaConnection :
             long deadlineTimestamp = Volatile.Read(ref _receiveTimeoutDeadlineTimestamp);
             if (HasPendingRequests() && deadlineTimestamp != 0)
             {
-                long remainingTimestamp = deadlineTimestamp - Stopwatch.GetTimestamp();
+                long now = Stopwatch.GetTimestamp();
+                // This timer also owns per-request timeouts (ArmDeadline): it wakes at the
+                // earlier of the receive deadline and the earliest request deadline. A request
+                // deadline stamped after this scan is at least now + RequestTimeout, which is
+                // never earlier than the receive deadline this callback re-arms for.
+                long remainingTimestamp = deadlineTimestamp - now;
+                long requestRemainingTimestamp = ExpireRequestDeadlines(now) - now;
                 if (remainingTimestamp > 0)
                 {
                     // New sends and byte progress only stamp the deadline forward
                     // (StampReceiveTimeoutDeadline / OnReceiveLoopBytesRead) — sleep out
                     // the remainder; the timer stays armed.
-                    RearmReceiveTimeoutForRemainder(remainingTimestamp);
+                    RearmReceiveTimeoutForRemainder(Math.Min(remainingTimestamp, requestRemainingTimestamp));
                     return;
                 }
 
@@ -4119,7 +4102,15 @@ public sealed partial class KafkaConnection :
                     // The receive loop holds a broker response while it waits for
                     // fetch-buffer memory. Check again after a full timeout; the end of the
                     // wait restamps the deadline (OnResponseAdmissionWait).
-                    ArmReceiveTimeoutTimer(_options.RequestTimeout);
+                    if (requestRemainingTimestamp < _receiveTimeoutStopwatchTicks)
+                    {
+                        RearmReceiveTimeoutForRemainder(requestRemainingTimestamp);
+                    }
+                    else
+                    {
+                        ArmReceiveTimeoutTimer(_options.RequestTimeout);
+                    }
+
                     return;
                 }
 
@@ -4159,6 +4150,87 @@ public sealed partial class KafkaConnection :
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// Expires every pending request whose connection-owned deadline (see
+    /// <see cref="PooledPendingRequest.ArmDeadline"/>) has passed and returns the earliest
+    /// deadline still armed, or <see cref="long.MaxValue"/> when none is. Runs on the timeout
+    /// timer, about once per request timeout under steady traffic, so the scan of the
+    /// in-flight set is amortized over every request sent in that window.
+    /// </summary>
+    private long ExpireRequestDeadlines(long now)
+    {
+        long earliestDeadline = long.MaxValue;
+        PendingRequestEntry[]? expired = null;
+        int expiredCount = 0;
+        try
+        {
+            foreach (PendingRequestShard shard in _pendingRequestShards)
+            {
+                lock (shard.Gate)
+                {
+                    foreach (KeyValuePair<int, PendingRequestEntry> pair in shard.Requests)
+                    {
+                        PooledPendingRequest request = pair.Value.Request;
+                        long deadline = request.DeadlineTimestamp;
+                        if (deadline == 0)
+                        {
+                            continue;
+                        }
+
+                        if (deadline - now > 0)
+                        {
+                            earliestDeadline = Math.Min(earliestDeadline, deadline);
+                            continue;
+                        }
+
+                        // The entry is in the table, so the request is not back in its pool:
+                        // consume the deadline for this version before completing outside the lock.
+                        request.ClearDeadline();
+                        if (expired is null || expiredCount == expired.Length)
+                        {
+                            PendingRequestEntry[] grown = ArrayPool<PendingRequestEntry>.Shared.Rent(
+                                Math.Max(expiredCount * 2, shard.Requests.Count));
+                            if (expired is not null)
+                            {
+                                Array.Copy(expired, grown, expiredCount);
+                                ArrayPool<PendingRequestEntry>.Shared.Return(expired, clearArray: true);
+                            }
+
+                            expired = grown;
+                        }
+
+                        expired[expiredCount++] = pair.Value;
+                    }
+                }
+            }
+
+            // Complete outside the shard locks: an inline continuation removes its entry.
+            for (int i = 0; i < expiredCount; i++)
+            {
+                PendingRequestEntry entry = expired![i];
+                entry.Request.OnDeadlineExpired(entry.Version);
+            }
+        }
+        finally
+        {
+            if (expired is not null)
+            {
+                ArrayPool<PendingRequestEntry>.Shared.Return(expired, clearArray: true);
+            }
+        }
+
+        return earliestDeadline;
+    }
+
+    /// <summary>
+    /// The deadline for a request whose timeout the connection owns, or 0 when
+    /// <see cref="ConnectionOptions.RequestTimeout"/> is infinite.
+    /// </summary>
+    private long GetRequestDeadlineTimestamp()
+    {
+        return _options.RequestTimeout == Timeout.InfiniteTimeSpan ? 0 : GetReceiveTimeoutDeadlineTimestamp();
     }
 
     private void RearmReceiveTimeoutForRemainder(long remainingTimestamp)
@@ -5579,7 +5651,6 @@ public sealed partial class KafkaConnection :
 
         // Do not dispose either write semaphore here. Writers queued before disposal must still
         // acquire them, observe the disposed connection, and release them from finally blocks.
-        _timeoutCtsPool.Dispose();
         _ownedTokenProvider?.Dispose();
 
         // Dispose certificates loaded from files
@@ -6768,10 +6839,13 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     private short _responseHeaderVersion;
     private CancellationTokenRegistration _cancellationRegistration;
     private CancellationToken _cancellationToken;
-    // The caller's token behind a connection-owned timeout source. A cancellation that this
-    // token did not request is the timeout, which a response-memory admission wait defers.
-    private CancellationToken _callerCancellationToken;
-    private CancellationTokenRegistration _deferredCallerRegistration;
+    // Stopwatch timestamp at which the connection's timeout timer expires this request, or 0
+    // when the request has no connection-owned deadline (the caller's token is the timeout).
+    // Written by the request owner before the timer can read it; cleared under the
+    // pending-request shard lock once the timer has consumed it.
+    private long _deadlineTimestamp;
+    // Set before the timeout is published, read by the awaiter after the await throws.
+    private bool _timedOut;
     private KafkaConnection? _admissionConnection;
     private int _admissionState; // High 16 bits = core version; low 16 bits = Admission*
     private bool _checkCrcs;
@@ -6796,7 +6870,8 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         _admissionConnection = admissionConnection;
         _responseHeaderVersion = responseHeaderVersion;
         _cancellationToken = cancellationToken;
-        _callerCancellationToken = cancellationToken;
+        _deadlineTimestamp = 0;
+        _timedOut = false;
         _checkCrcs = checkCrcs;
         _maxDecompressedBatchBytes = maxDecompressedBatchBytes;
         _responseMemoryPool = responseMemoryPool;
@@ -6804,10 +6879,11 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         _state = CreateState(_core.Version, StatePending);
         _admissionState = CreateState(_core.Version, AdmissionIdle);
 
-        // Register for cancellation if the token can be cancelled
+        // Register for cancellation if the token can be cancelled. The callback only
+        // completes this request, so it does not need the caller's ExecutionContext.
         if (registerCancellation && cancellationToken.CanBeCanceled)
         {
-            _cancellationRegistration = cancellationToken.Register(
+            _cancellationRegistration = cancellationToken.UnsafeRegister(
                 static state => ((PooledPendingRequest)state!).OnCancelled(),
                 this);
         }
@@ -6819,22 +6895,9 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     /// </summary>
     public void RegisterCancellation(CancellationToken cancellationToken)
     {
-        RegisterCancellation(cancellationToken, cancellationToken);
-    }
-
-    /// <summary>
-    /// Registers a connection-owned timeout token that <paramref name="callerCancellationToken"/>
-    /// also cancels. While this connection waits for response-memory admission, a timeout is
-    /// deferred (see <see cref="TryBeginAdmissionWait"/>); caller cancellation is not.
-    /// </summary>
-    public void RegisterCancellation(
-        CancellationToken cancellationToken,
-        CancellationToken callerCancellationToken)
-    {
         _cancellationToken = cancellationToken;
-        _callerCancellationToken = callerCancellationToken;
         CancellationTokenRegistration newRegistration = cancellationToken.CanBeCanceled
-            ? cancellationToken.Register(
+            ? cancellationToken.UnsafeRegister(
                 static state => ((PooledPendingRequest)state!).OnCancelled(),
                 this)
             : default;
@@ -6845,27 +6908,71 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     }
 
     /// <summary>
+    /// Arms a connection-owned request timeout: the connection's timeout timer expires this
+    /// request at <paramref name="deadlineTimestamp"/> (see <see cref="OnDeadlineExpired"/>),
+    /// and <paramref name="callerCancellationToken"/> cancels it directly. While the connection
+    /// waits for response-memory admission the timeout is deferred; caller cancellation is not.
+    /// A <paramref name="deadlineTimestamp"/> of 0 arms no timeout.
+    /// </summary>
+    public void ArmDeadline(long deadlineTimestamp, CancellationToken callerCancellationToken)
+    {
+        RegisterCancellation(callerCancellationToken);
+        Volatile.Write(ref _deadlineTimestamp, deadlineTimestamp);
+    }
+
+    /// <summary>
+    /// The connection-owned deadline, or 0 when none is armed or the timer consumed it.
+    /// Read under the pending-request shard lock.
+    /// </summary>
+    internal long DeadlineTimestamp => Volatile.Read(ref _deadlineTimestamp);
+
+    /// <summary>
+    /// Consumes the deadline so the connection's timer does not expire this request again
+    /// (a deferred timeout stays consumed). Called under the pending-request shard lock.
+    /// </summary>
+    internal void ClearDeadline()
+    {
+        Volatile.Write(ref _deadlineTimestamp, 0);
+    }
+
+    /// <summary>
+    /// True when the connection-owned deadline, not the caller or the connection, ended this
+    /// request. Read by the awaiter after the request completed.
+    /// </summary>
+    public bool TimedOut => _timedOut;
+
+    /// <summary>
     /// Disposes the current cancellation registration without full reset.
-    /// Call this before returning a pooled CTS to ensure the registration is cleaned up.
     /// </summary>
     public void DisposeRegistration()
     {
-        // Disposing the timeout registration first waits for a running OnCancelled, so a
-        // deferred caller registration it creates is visible to the dispose below.
         _cancellationRegistration.Dispose();
         _cancellationRegistration = default;
-        _deferredCallerRegistration.Dispose();
-        _deferredCallerRegistration = default;
+        Volatile.Write(ref _deadlineTimestamp, 0);
     }
 
     private void OnCancelled()
     {
-        if (TryDeferTimeoutForAdmission())
+        TrySetCanceled(_cancellationToken);
+    }
+
+    /// <summary>
+    /// Expires the captured request version when its connection-owned deadline passed, unless
+    /// the connection is waiting for response-memory admission: that wait is local backpressure,
+    /// so the timeout is deferred and the connection receive timeout bounds what follows.
+    /// </summary>
+    internal void OnDeadlineExpired(short expectedVersion)
+    {
+        if (TryDeferTimeoutForAdmission(expectedVersion) || !TryClaimCompletion(expectedVersion))
         {
             return;
         }
 
-        TrySetCanceled(_cancellationToken);
+        _timedOut = true;
+        // Mark as completed before publishing completion; a continuation may
+        // return this instance to the pool afterwards.
+        Volatile.Write(ref _state, CreateState(expectedVersion, StateCompleted));
+        _core.SetException(new OperationCanceledException());
     }
 
     /// <summary>
@@ -6893,10 +7000,8 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
             CreateState(expectedVersion, AdmissionWaiting));
     }
 
-    private bool TryDeferTimeoutForAdmission()
+    private bool TryDeferTimeoutForAdmission(short version)
     {
-        short version = _core.Version;
-        CancellationToken callerToken = _callerCancellationToken;
         // Every response on this TCP stream is blocked by the same admission wait, including
         // requests sent after the wait began. Check only on timeout, not on frame dispatch.
         // Once deferred, the connection receive watchdog bounds broker silence after admission.
@@ -6905,30 +7010,13 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
             TryBeginAdmissionWait(version);
         }
 
-        if (callerToken.IsCancellationRequested
-            || Interlocked.CompareExchange(
+        // The caller's registration stays active through a deferred timeout, so caller
+        // cancellation still reaches this request while admission waits.
+        return !_cancellationToken.IsCancellationRequested
+            && Interlocked.CompareExchange(
                 ref _admissionState,
                 CreateState(version, AdmissionTimeoutDeferred),
-                CreateState(version, AdmissionWaiting)) != CreateState(version, AdmissionWaiting))
-        {
-            return false;
-        }
-
-        // The timeout source is now cancelled, so caller cancellation can no longer reach
-        // this request through it. Rare path: one registration per deferred timeout.
-        if (callerToken.CanBeCanceled)
-        {
-            _deferredCallerRegistration = callerToken.Register(
-                static state => ((PooledPendingRequest)state!).OnCallerCancelledDuringAdmission(),
-                this);
-        }
-
-        return true;
-    }
-
-    private void OnCallerCancelledDuringAdmission()
-    {
-        TrySetCanceled(_callerCancellationToken);
+                CreateState(version, AdmissionWaiting)) == CreateState(version, AdmissionWaiting);
     }
 
     /// <summary>
@@ -7201,10 +7289,9 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         // Dispose cancellation registration
         _cancellationRegistration.Dispose();
         _cancellationRegistration = default;
-        _deferredCallerRegistration.Dispose();
-        _deferredCallerRegistration = default;
         _cancellationToken = default;
-        _callerCancellationToken = default;
+        _deadlineTimestamp = 0;
+        _timedOut = false;
         _admissionConnection = null;
         _checkCrcs = false;
         _maxDecompressedBatchBytes = RecordBatch.DefaultMaxDecompressedBatchBytes;

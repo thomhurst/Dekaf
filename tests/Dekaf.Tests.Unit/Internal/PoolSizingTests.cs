@@ -158,17 +158,6 @@ public class PoolSizingTests
         PoolSizing.ConnectionPoolSizes sizes = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: int.MaxValue);
 
         await Assert.That(sizes.PendingRequests).IsEqualTo(1024);
-        await Assert.That(sizes.CancellationTokenSources).IsEqualTo(2048);
-    }
-
-    [Test]
-    public async Task ForConnection_CtsPool_ScalesWithInFlight()
-    {
-        PoolSizing.ConnectionPoolSizes small = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 5);
-        PoolSizing.ConnectionPoolSizes large = PoolSizing.ForConnection(maxInFlightRequestsPerConnection: 100);
-
-        await Assert.That(large.CancellationTokenSources)
-            .IsGreaterThanOrEqualTo(small.CancellationTokenSources);
     }
 
     // --- ForConsumer tests ---

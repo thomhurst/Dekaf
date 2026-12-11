@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using Dekaf.Errors;
 using Dekaf.Internal;
@@ -265,6 +266,113 @@ public sealed class KafkaConnectionPipelinedTests
         await Assert.That(GetPrivateField<int>(connection, "_receiveTimeoutExpired")).IsEqualTo(0);
         await Assert.That(GetPrivateField<int>(connection, "_receiveTimeoutArmed")).IsEqualTo(1);
         await Assert.That(TryRemovePendingRequest(connection, correlationId: 2)).IsTrue();
+        await connection.DisposeAsync();
+    }
+
+    [Test]
+    public async Task ReceiveTimeout_ExpiresOnlyRequestsPastTheirDeadline()
+    {
+        var connection = new KafkaConnection(
+            "localhost",
+            9092,
+            options: new ConnectionOptions { RequestTimeout = TimeSpan.FromHours(1) });
+
+        await ReservePendingRequestSlotAsync(connection);
+        var expired = new PooledPendingRequest();
+        expired.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        Task<PooledResponseBuffer> expiredTask = expired.AsValueTask().AsTask();
+        AddPendingRequest(connection, correlationId: 1, expired);
+        expired.ArmDeadline(deadlineTimestamp: 1, CancellationToken.None);
+
+        await ReservePendingRequestSlotAsync(connection);
+        var live = new PooledPendingRequest();
+        live.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        AddPendingRequest(connection, correlationId: 2, live);
+        long liveDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 3600;
+        live.ArmDeadline(liveDeadline, CancellationToken.None);
+
+        InvokeReceiveTimeout(connection);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await expiredTask);
+        await Assert.That(expired.TimedOut).IsTrue();
+        await Assert.That(expired.DeadlineTimestamp).IsEqualTo(0);
+        await Assert.That(live.TimedOut).IsFalse();
+        await Assert.That(live.DeadlineTimestamp).IsEqualTo(liveDeadline);
+        // A request timeout is not broker silence: the connection stays up and armed.
+        await Assert.That(GetPrivateField<int>(connection, "_receiveTimeoutExpired")).IsEqualTo(0);
+        await Assert.That(GetPrivateField<int>(connection, "_receiveTimeoutArmed")).IsEqualTo(1);
+
+        await Assert.That(TryRemovePendingRequest(connection, correlationId: 1)).IsTrue();
+        await Assert.That(TryRemovePendingRequest(connection, correlationId: 2)).IsTrue();
+        await connection.DisposeAsync();
+    }
+
+    [Test]
+    [Timeout(10_000)]
+    public async Task ReceiveTimeout_RearmsForEarliestRequestDeadline(CancellationToken cancellationToken)
+    {
+        // The receive deadline is an hour out; the timer must still wake for a request
+        // deadline that falls before it.
+        var connection = new KafkaConnection(
+            "localhost",
+            9092,
+            options: new ConnectionOptions { RequestTimeout = TimeSpan.FromHours(1) });
+
+        await ReservePendingRequestSlotAsync(connection);
+        var request = new PooledPendingRequest();
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        Task<PooledResponseBuffer> requestTask = request.AsValueTask().AsTask();
+        AddPendingRequest(connection, correlationId: 1, request);
+        request.ArmDeadline(Stopwatch.GetTimestamp() + Stopwatch.Frequency / 20, CancellationToken.None);
+
+        InvokeReceiveTimeout(connection);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await requestTask.WaitAsync(cancellationToken));
+        await Assert.That(request.TimedOut).IsTrue();
+        await Assert.That(GetPrivateField<int>(connection, "_receiveTimeoutExpired")).IsEqualTo(0);
+
+        await Assert.That(TryRemovePendingRequest(connection, correlationId: 1)).IsTrue();
+        await connection.DisposeAsync();
+    }
+
+    [Test]
+    public async Task ReceiveTimeout_CallerCancellation_CancelsRequestWithConnectionDeadline()
+    {
+        var connection = new KafkaConnection(
+            "localhost",
+            9092,
+            options: new ConnectionOptions { RequestTimeout = TimeSpan.FromHours(1) });
+        using var caller = new CancellationTokenSource();
+
+        await ReservePendingRequestSlotAsync(connection);
+        var request = new PooledPendingRequest();
+        request.Initialize(responseHeaderVersion: 0, caller.Token, registerCancellation: false);
+        Task<PooledResponseBuffer> requestTask = request.AsValueTask().AsTask();
+        AddPendingRequest(connection, correlationId: 1, request);
+        request.ArmDeadline(Stopwatch.GetTimestamp() + Stopwatch.Frequency * 3600, caller.Token);
+
+        await caller.CancelAsync();
+
+        OperationCanceledException? thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await requestTask);
+        await Assert.That(thrown!.CancellationToken).IsEqualTo(caller.Token);
+        await Assert.That(request.TimedOut).IsFalse();
+
+        await Assert.That(TryRemovePendingRequest(connection, correlationId: 1)).IsTrue();
+        await connection.DisposeAsync();
+    }
+
+    [Test]
+    public async Task GetRequestDeadlineTimestamp_InfiniteRequestTimeout_ArmsNoDeadline()
+    {
+        var connection = new KafkaConnection(
+            "localhost",
+            9092,
+            options: new ConnectionOptions { RequestTimeout = Timeout.InfiniteTimeSpan });
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
+            "GetRequestDeadlineTimestamp",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        await Assert.That((long)method.Invoke(connection, [])!).IsEqualTo(0);
         await connection.DisposeAsync();
     }
 

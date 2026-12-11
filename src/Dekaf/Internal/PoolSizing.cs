@@ -61,10 +61,6 @@ internal static class PoolSizing
         {
             get; init;
         }
-        public required int CancellationTokenSources
-        {
-            get; init;
-        }
     }
 
     internal readonly record struct ConsumerPoolSizes
@@ -135,7 +131,6 @@ internal static class PoolSizing
         return new ConnectionPoolSizes
         {
             PendingRequests = pendingRequests,
-            CancellationTokenSources = (int)Math.Clamp((long)clampedMaxInFlight * 8, 64L, 2048L),
         };
     }
 
