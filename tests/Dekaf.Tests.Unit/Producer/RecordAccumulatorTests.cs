@@ -279,6 +279,40 @@ public class RecordAccumulatorTests
     }
 
     [Test]
+    public async Task BrokerUnackedBudget_ZeroMaxRequestSizeUsesDefaultRequestSizeForWireCeiling()
+    {
+        // MaxRequestSize = 0 means the 1 MiB default to the sender. The wire ceiling must
+        // read it the same way: 16 KiB batches in 1 MiB requests keep the batch-quantum cap,
+        // not a 7-batch ceiling sized from BatchSize.
+        await using var unset = new RecordAccumulator(
+            CreateWireCeilingOptions(maxRequestSize: 0),
+            resolveLeaderId: static (_, _) => 1);
+        await using var explicitDefault = new RecordAccumulator(
+            CreateWireCeilingOptions(ProduceRequestSizeCalculator.DefaultMaxRequestSize),
+            resolveLeaderId: static (_, _) => 1);
+
+        long unsetCap = unset.GetBrokerUnackedBudget(1)!.WindowCapBytes;
+        await Assert.That(unsetCap)
+            .IsEqualTo(explicitDefault.GetBrokerUnackedBudget(1)!.WindowCapBytes);
+        await Assert.That(unsetCap).IsGreaterThan(7L * 16_384);
+    }
+
+    private static ProducerOptions CreateWireCeilingOptions(int maxRequestSize)
+    {
+        return new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BatchSize = 16_384,
+            MaxRequestSize = maxRequestSize,
+            MaxInFlightRequestsPerConnection = 5,
+            ConnectionsPerBroker = 1,
+            CompressionType = CompressionType.None,
+            LingerMs = 0
+        };
+    }
+
+    [Test]
     public async Task Purge_Queue_ReleasesDetachedCurrentBatchAdmissionLease()
     {
         ProducerOptions options = CreateTestOptions();

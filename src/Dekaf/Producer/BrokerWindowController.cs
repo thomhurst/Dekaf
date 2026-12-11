@@ -483,6 +483,14 @@ internal sealed class BrokerWindowController
         _lastAdmissionBlockEvents = admissionBlockEvents;
         ResetEpoch(nowTicks);
 
+        // Starved-window recovery needs consecutive qualifying epochs. An epoch that cannot
+        // qualify (no blocked callers, no goodput, or no current-generation acknowledgement)
+        // returns before TryRecoverStarvedWindow, so it breaks the streak here.
+        if (!admissionPressure || goodput <= 0 || !generationQualified)
+        {
+            _starvedWindowEpochs = 0;
+        }
+
         if (goodput <= 0)
         {
             return CurrentDecision();

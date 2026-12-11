@@ -799,6 +799,35 @@ public sealed class BrokerUnackedByteBudgetTests
     }
 
     [Test]
+    public async Task StarvedWindow_QuietEpochsBreakTheRecoveryStreak()
+    {
+        BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+        DescendToLatencyFloor(controller, ref now, ref admissionBlocks);
+
+        // Delay is on target, but every fourth epoch is quiet: no caller blocks and nothing is
+        // acknowledged or outstanding. Recovery needs four consecutive blocked on-target epochs, so three
+        // blocked epochs on each side of a quiet one must never restore the on-target floor.
+        long maximumWindow = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            bool quiet = i % 4 == 3;
+            _ = DriveControllerEpoch(
+                controller,
+                ref now,
+                ref admissionBlocks,
+                logicalBytes: quiet ? 0 : 100,
+                recordAdmissionBlock: !quiet,
+                observedOutstandingBytes: quiet ? 0 : null);
+            maximumWindow = Math.Max(maximumWindow, controller.WindowBytes);
+        }
+
+        await Assert.That(maximumWindow).IsLessThan(800);
+    }
+
+    [Test]
     public async Task WireCeiling_BetweenQuantaStillLeavesSlowStartAndGovernsDelay()
     {
         // Requests of 1.1 quanta with five in flight put the wire ceiling at 770 bytes, between

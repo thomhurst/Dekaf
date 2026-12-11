@@ -9891,7 +9891,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             maxInFlightRequestsPerConnection: _options.CompressionType == CompressionType.None
                 ? _options.MaxInFlightRequestsPerConnection
                 : 0,
-            wireRequestBytes: _options.MaxRequestSize);
+            wireRequestBytes: _options.MaxRequestSize > 0
+                ? _options.MaxRequestSize
+                : ProduceRequestSizeCalculator.DefaultMaxRequestSize);
     }
 
     /// <summary>
