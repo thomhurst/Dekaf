@@ -1958,17 +1958,19 @@ public sealed partial class KafkaConnectionTests
 
     private static Task InvokeAcquireWriteLockAsync(KafkaConnection connection, CancellationToken cancellationToken)
     {
+        // Without a socket (no plain-TCP connection) a held lock is waited for, not queued.
         MethodInfo? method = typeof(KafkaConnection).GetMethod(
-            "AcquireWriteLockAsync",
+            "AcquireWriteLockOrQueueFrameAsync",
             BindingFlags.NonPublic | BindingFlags.Instance);
         if (method is null)
         {
-            throw new InvalidOperationException("AcquireWriteLockAsync was not found.");
+            throw new InvalidOperationException("AcquireWriteLockOrQueueFrameAsync was not found.");
         }
 
         try
         {
-            return ((ValueTask)method.Invoke(connection, [cancellationToken])!).AsTask();
+            // A null argument for the frame struct passes its default value.
+            return ((ValueTask<bool>)method.Invoke(connection, [null, null, cancellationToken])!).AsTask();
         }
         catch (TargetInvocationException ex) when (ex.InnerException is not null)
         {
