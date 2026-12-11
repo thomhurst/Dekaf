@@ -40,7 +40,7 @@ public class ShareAcknowledgementTrackingBenchmarks
     public int FlushReusedBatch()
     {
         _flushTracker.TrackDeliveredRecords(_partition, 0, 999);
-        return _flushTracker.Flush()[_partition][0].AcknowledgeTypes.Length;
+        return _flushTracker.Flush()[_partition][0].OffsetCount;
     }
 
     [Benchmark]
@@ -58,6 +58,6 @@ public class ShareAcknowledgementTrackingBenchmarks
     {
         var tracker = new AcknowledgementTracker();
         tracker.TrackDeliveredRecords(_partition, 0, 999);
-        return tracker.Flush()[_partition][0].AcknowledgeTypes.Length;
+        return tracker.Flush()[_partition][0].OffsetCount;
     }
 }
