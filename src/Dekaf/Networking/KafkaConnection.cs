@@ -3068,6 +3068,7 @@ public sealed partial class KafkaConnection :
         Action? requestWriteStarted = null)
     {
         SocketScatterGatherSender? sender = null;
+        bool senderClaimed = false;
         try
         {
             Socket socket = _socket ?? throw new InvalidOperationException("Not connected");
@@ -3087,6 +3088,7 @@ public sealed partial class KafkaConnection :
                 throw new ObjectDisposedException(nameof(KafkaConnection));
             }
 
+            senderClaimed = true;
             sender = _scatterGatherSender ??= new SocketScatterGatherSender(frame.SegmentCount);
             sender.EnsurePendingSegmentCapacity(frame.SegmentCount);
             List<ArraySegment<byte>> pendingSegments = sender.PendingSegments;
@@ -3116,16 +3118,22 @@ public sealed partial class KafkaConnection :
         }
         finally
         {
-            if (sender is not null)
+            // Release the claim even when creating the sender threw, so a failed construction
+            // does not leave every later segmented write rejected as disposed.
+            if (senderClaimed)
             {
-                sender.Segments.Clear();
-                sender.PendingSegments.Clear();
+                if (sender is not null)
+                {
+                    sender.Segments.Clear();
+                    sender.PendingSegments.Clear();
+                }
+
                 if (Interlocked.CompareExchange(
                         ref _scatterGatherSenderState,
                         ScatterGatherSenderIdle,
                         ScatterGatherSenderActive) == ScatterGatherSenderDisposed)
                 {
-                    sender.Dispose();
+                    sender?.Dispose();
                 }
             }
 
@@ -5841,8 +5849,14 @@ public sealed partial class KafkaConnection :
             _core.OnCompleted(continuation, state, token, flags);
         }
 
+        private int _disposeCount;
+
+        /// <summary>How many times <see cref="Dispose"/> ran; lets tests check single ownership.</summary>
+        internal int DisposeCount => Volatile.Read(ref _disposeCount);
+
         public void Dispose()
         {
+            Interlocked.Increment(ref _disposeCount);
             _eventArgs.Completed -= CompleteSend;
             _eventArgs.Dispose();
         }

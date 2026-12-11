@@ -323,23 +323,46 @@ public sealed partial class KafkaConnectionTests
             await connection.ConnectAsync(cancellationToken);
             using TcpClient serverClient = await acceptTask.ConfigureAwait(false);
 
-            // The server never reads, so a frame far larger than the socket buffers keeps the
-            // segmented send in flight until the connection is disposed.
+            // Warm the shared sender with one completed segmented write, so the test can hold
+            // the reference that disposal must hand to the next writer.
+            ProduceRequest warmup = CreateFireAndForgetRequest(
+                CreatePreparedBatch(CreatePayload(LargePayloadLength, seed: 10), CompressionType.None));
+            await connection.SendFireAndForgetAsync<ProduceRequest, ProduceResponse>(warmup, 12, cancellationToken);
+            await ReadRequestFrameAsync(serverClient.GetStream(), cancellationToken);
+            KafkaConnection.SocketScatterGatherSender sender = GetPrivateField<KafkaConnection.SocketScatterGatherSender>(connection, "_scatterGatherSender");
+
+            // The write-started callback runs while the writer holds the sender (state Active).
+            // It blocks until disposal has exchanged the state, so disposal must take the
+            // active-sender branch and leave the sender to this writer.
+            var writeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int observedState = -1;
             ProduceRequest request = CreateFireAndForgetRequest(
-                CreatePreparedBatch(CreatePayload(64 * 1024 * 1024, seed: 10), CompressionType.None));
-            Task writeTask = connection.SendFireAndForgetAsync<ProduceRequest, ProduceResponse>(
-                request, 12, CancellationToken.None).AsTask();
+                CreatePreparedBatch(CreatePayload(LargePayloadLength, seed: 11), CompressionType.None));
+            request.Acks = 1;
+            Task writeTask = Task.Run(() => ((IKafkaRequestWriteObserverConnection)connection)
+                .SendWithWriteObservationAsync<ProduceRequest, ProduceResponse>(
+                    request,
+                    apiVersion: 12,
+                    () =>
+                    {
+                        observedState = GetPrivateField<int>(connection, "_scatterGatherSenderState");
+                        writeStarted.SetResult();
+                        SpinWait.SpinUntil(
+                            () => GetPrivateField<int>(connection, "_scatterGatherSenderState") == 2,
+                            TimeSpan.FromSeconds(20));
+                    },
+                    CancellationToken.None)
+                .AsTask(), CancellationToken.None);
 
-            while (GetPrivateField<int>(connection, "_scatterGatherSenderState") != 1)
-            {
-                await Assert.That(writeTask.IsCompleted).IsFalse();
-                await Task.Delay(10, cancellationToken);
-            }
+            await writeStarted.Task.WaitAsync(cancellationToken);
+            await Assert.That(observedState).IsEqualTo(1);
 
-            await connection.DisposeAsync();
+            Task disposeTask = connection.DisposeAsync().AsTask();
             await Assert.That(async () => await writeTask).ThrowsException();
+            await disposeTask;
 
             await Assert.That(GetPrivateField<int>(connection, "_scatterGatherSenderState")).IsEqualTo(2);
+            await Assert.That(sender.DisposeCount).IsEqualTo(1);
         }
         finally
         {
