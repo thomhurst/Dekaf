@@ -455,6 +455,175 @@ public class KafkaProducerFastPathTests
     }
 
     [Test]
+    [Arguments(false, 16)]
+    [Arguments(true, 16)]
+    [Arguments(false, 2 * 1024 * 1024)]
+    [Arguments(true, 2 * 1024 * 1024)]
+    public async Task ByteArraySerdes_CopyCallerBytesOnceBeforeTheCallReturns(bool fireAndForget, int valueLength)
+    {
+        // The built-in byte[] serde hands the caller's array straight to the batch (issue #4913),
+        // so the record must already hold its own copy when the produce call returns.
+        await using KafkaProducer<byte[], byte[]> producer = await CreateSeededProducerAsync(
+            Serializers.ByteArray, Serializers.ByteArray);
+        byte[] key = [1, 2, 3];
+        byte[] value = CreatePattern(valueLength);
+        byte[] expectedValue = value.ToArray();
+
+        ValueTask<RecordMetadata> produceTask = default;
+        if (fireAndForget)
+        {
+            await producer.FireAsync(Topic, key, value);
+        }
+        else
+        {
+            produceTask = producer.ProduceAsync(Topic, key, value);
+        }
+
+        Array.Fill(key, (byte)0xFF);
+        Array.Fill(value, (byte)0xFF);
+
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        await Assert.That(readyBatch.RecordBatch.Records.Count).IsEqualTo(1);
+        Dekaf.Protocol.Records.Record record = readyBatch.RecordBatch.Records[0];
+        await Assert.That(record.Key.ToArray()).IsEquivalentTo(new byte[] { 1, 2, 3 });
+        await Assert.That(record.Value.Span.SequenceEqual(expectedValue)).IsTrue();
+
+        readyBatch.CompleteSend(baseOffset: 0, DateTimeOffset.UtcNow);
+        if (!fireAndForget)
+        {
+            _ = await produceTask;
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RawBytesSerdes_CopyTheCallerSliceBeforeTheCallReturns(bool fireAndForget)
+    {
+        await using KafkaProducer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> producer =
+            await CreateSeededProducerAsync(Serializers.RawBytes, Serializers.RawBytes);
+        byte[] keyBuffer = [9, 8, 7, 6, 5];
+        byte[] valueBuffer = CreatePattern(64);
+        ReadOnlyMemory<byte> key = keyBuffer.AsMemory(1, 3);
+        ReadOnlyMemory<byte> value = valueBuffer.AsMemory(8, 40);
+        byte[] expectedValue = value.ToArray();
+
+        ValueTask<RecordMetadata> produceTask = default;
+        if (fireAndForget)
+        {
+            await producer.FireAsync(Topic, key, value);
+        }
+        else
+        {
+            produceTask = producer.ProduceAsync(Topic, key, value);
+        }
+
+        Array.Fill(keyBuffer, (byte)0xFF);
+        Array.Fill(valueBuffer, (byte)0xFF);
+
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        await Assert.That(readyBatch.RecordBatch.Records.Count).IsEqualTo(1);
+        Dekaf.Protocol.Records.Record record = readyBatch.RecordBatch.Records[0];
+        await Assert.That(record.Key.ToArray()).IsEquivalentTo(new byte[] { 8, 7, 6 });
+        await Assert.That(record.Value.Span.SequenceEqual(expectedValue)).IsTrue();
+
+        readyBatch.CompleteSend(baseOffset: 0, DateTimeOffset.UtcNow);
+        if (!fireAndForget)
+        {
+            _ = await produceTask;
+        }
+    }
+
+    [Test]
+    public async Task RawBytesSerdes_EmptyAndNullByteArrays_KeepTheirNullness()
+    {
+        await using KafkaProducer<byte[], ReadOnlyMemory<byte>> producer = await CreateSeededProducerAsync(
+            Serializers.ByteArray, Serializers.RawBytes);
+
+        await producer.FireAsync(Topic, null!, ReadOnlyMemory<byte>.Empty);
+        await producer.FireAsync(Topic, [], default);
+
+        ReadyBatch readyBatch = CompleteCurrentBatch(producer.RecordAccumulator, new TopicPartition(Topic, 0));
+        await Assert.That(readyBatch.RecordBatch.Records.Count).IsEqualTo(2);
+        Dekaf.Protocol.Records.Record nullKey = readyBatch.RecordBatch.Records[0];
+        Dekaf.Protocol.Records.Record emptyKey = readyBatch.RecordBatch.Records[1];
+        await Assert.That(nullKey.IsKeyNull).IsTrue();
+        await Assert.That(nullKey.IsValueNull).IsFalse();
+        await Assert.That(nullKey.Value.Length).IsEqualTo(0);
+        await Assert.That(emptyKey.IsKeyNull).IsFalse();
+        await Assert.That(emptyKey.Key.Length).IsEqualTo(0);
+        await Assert.That(emptyKey.IsValueNull).IsFalse();
+        readyBatch.CompleteSend(baseOffset: 0, DateTimeOffset.UtcNow);
+    }
+
+    [Test]
+    public async Task DirectBytesPath_IsSelectedOnlyForTheBuiltInPassThroughSerdes()
+    {
+        await using KafkaProducer<byte[], ReadOnlyMemory<byte>> builtIn = await CreateSeededProducerAsync(
+            Serializers.ByteArray, Serializers.RawBytes);
+        await using KafkaProducer<byte[], byte[]> custom = await CreateSeededProducerAsync(
+            new PrefixingByteArraySerializer(), Serializers.ByteArray);
+
+        await Assert.That(GetInstanceField<object>(builtIn, "_keyDirectBytes").ToString()).IsEqualTo("ByteArray");
+        await Assert.That(GetInstanceField<object>(builtIn, "_valueDirectBytes").ToString()).IsEqualTo("RawBytes");
+        await Assert.That(GetInstanceField<object>(custom, "_keyDirectBytes").ToString()).IsEqualTo("None");
+
+        // A custom serializer for the same type still runs: its output, not the caller's array, is the key.
+        await custom.FireAsync(Topic, [1, 2], [3]);
+        ReadyBatch readyBatch = CompleteCurrentBatch(custom.RecordAccumulator, new TopicPartition(Topic, 0));
+        await Assert.That(readyBatch.RecordBatch.Records[0].Key.ToArray()).IsEquivalentTo(new byte[] { 0xAB, 1, 2 });
+        readyBatch.CompleteSend(baseOffset: 0, DateTimeOffset.UtcNow);
+    }
+
+    private sealed class PrefixingByteArraySerializer : ISerializer<byte[]>
+    {
+        public void Serialize<TWriter>(byte[] value, ref TWriter destination, SerializationContext context)
+            where TWriter : IBufferWriter<byte>, allows ref struct
+        {
+            Span<byte> span = destination.GetSpan(value.Length + 1);
+            span[0] = 0xAB;
+            value.CopyTo(span[1..]);
+            destination.Advance(value.Length + 1);
+        }
+    }
+
+    private static async Task<KafkaProducer<TKey, TValue>> CreateSeededProducerAsync<TKey, TValue>(
+        ISerializer<TKey> keySerializer,
+        ISerializer<TValue> valueSerializer)
+    {
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BufferMemory = ulong.MaxValue,
+            BatchSize = 4096,
+            LingerMs = 10,
+            MaxRequestSize = 4 * 1024 * 1024,
+            RequestTimeoutMs = 500,
+            DeliveryTimeoutMs = 1000,
+            CloseTimeoutMs = 1000
+        };
+
+        var producer = new KafkaProducer<TKey, TValue>(options, keySerializer, valueSerializer);
+        await producer.StopSenderLoopsForTestingAsync();
+        SeedProducerMetadata(producer);
+        SetInstanceField(producer, "_initialized", true);
+        AccumulatorTestHelpers.KeepBatchesOpenDespiteAppLimitedBypass(producer.RecordAccumulator);
+        return producer;
+    }
+
+    private static byte[] CreatePattern(int length)
+    {
+        byte[] bytes = new byte[length];
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            bytes[i] = (byte)(i % 251);
+        }
+
+        return bytes;
+    }
+
+    [Test]
     public async Task ProduceAsync_CancelledAfterAppend_EarlierBatchAckDoesNotCompleteNextProduce()
     {
         // Issue #3716: the cancelled produce's completion source must not be re-rented while its
@@ -1586,8 +1755,8 @@ public class KafkaProducerFastPathTests
         };
     }
 
-    private static void SeedProducerMetadata(
-        KafkaProducer<string, string> producer,
+    private static void SeedProducerMetadata<TKey, TValue>(
+        KafkaProducer<TKey, TValue> producer,
         int partitionCount = 1,
         string topic = Topic)
     {
