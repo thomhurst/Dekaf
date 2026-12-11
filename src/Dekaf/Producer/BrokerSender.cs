@@ -5626,7 +5626,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     _options.BatchSize,
                     connectionCount)
                 : null,
-            _getTimestamp());
+            _getTimestamp(),
+            connectionCount);
     }
 
     /// <summary>

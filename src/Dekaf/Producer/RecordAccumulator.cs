@@ -9865,7 +9865,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // the quantum by routing width multiplied every floor and the slow-start ceiling by
         // the connection count, which tripled standing queue at 3 connections per broker and
         // put the descent floor itself above the delivery-latency target (run 29541359283).
-        // Only the cap and the pre-ack cold-start wave span the full routing width.
+        // Only the cap, the pre-ack cold-start wave and the on-target down-probe floor span
+        // the routing width; that floor is a few quanta per connection, and over-target
+        // descent may still go beneath it.
         return new BrokerUnackedByteBudget(
             _options.DeliveryLatencyTargetMs / 1000.0,
             floorBytes: 1,
@@ -9876,7 +9878,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             coldStartBudgetBytes: _options.UnackedByteBudgetCapOverride is null
                 && _options.Acks != Acks.None
                 ? requestWaveBytes
-                : null);
+                : null,
+            connectionCount: _options.ConnectionsPerBroker);
     }
 
     /// <summary>
