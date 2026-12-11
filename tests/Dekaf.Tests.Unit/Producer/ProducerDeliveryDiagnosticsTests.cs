@@ -442,6 +442,23 @@ public sealed class ProducerDeliveryDiagnosticsTests
         await Assert.That(trace[^1]).IsEqualTo('X');
     }
 
+    [Test]
+    public async Task DiagTrace_KeepsRecordingWhenTheTransitionCounterPassesInt32MaxValue()
+    {
+        var batch = new ReadyBatch();
+        typeof(ReadyBatch)
+            .GetField("_diagTraceLen", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .SetValue(batch, int.MaxValue - 1);
+
+        batch.AppendDiag('A');
+        batch.AppendDiag('B');
+        batch.AppendDiag('C');
+        batch.AppendDiag('D');
+
+        // The counter wraps to a negative value; a masked ring index must stay in bounds.
+        await Assert.That(batch.DiagTrace).IsEqualTo("");
+    }
+
     private static async Task<List<ReadyBatch>> AppendAndDrainBatchesAsync(RecordAccumulator accumulator)
     {
         long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

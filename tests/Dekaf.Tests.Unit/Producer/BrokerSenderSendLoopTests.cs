@@ -122,6 +122,68 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
     }
 
     [Test]
+    [Timeout(30_000)]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SendLoop_SteadyStateTraceMarkers_FollowDeliveryDiagnosticsOption(
+        bool enableDeliveryDiagnostics,
+        CancellationToken cancellationToken)
+    {
+        // The per-batch C/S/W/R lifecycle markers cost an Interlocked increment each, so the
+        // sender records them only when delivery diagnostics are enabled.
+        var response = new TaskCompletionSource<ProduceResponse>();
+        response.SetResult(CreateSuccessResponse("test-topic", 0, baseOffset: 0));
+        var connection = new TestKafkaConnection();
+        ScriptedProduceResponses scripted = RegisterScript(new Queue<TaskCompletionSource<ProduceResponse>>([response]));
+        connection.SendProducePipelinedAfterWrite = () => new ValueTask<Task<ProduceResponse>>(scripted.Dequeue());
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(connection);
+
+        ProducerOptions options = CreateOptions(
+            acks: Acks.Leader,
+            enableIdempotence: false,
+            enableDeliveryDiagnostics: enableDeliveryDiagnostics);
+        var accumulator = new RecordAccumulator(options);
+        var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        ReadyBatch batch = CreateTestBatch(valueTaskSourcePool, "test-topic", partition: 0);
+        var traceAtAcknowledgement = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        BrokerSender sender = CreateSender(
+            pool,
+            options,
+            accumulator,
+            (_, _, _, _, _) => traceAtAcknowledgement.TrySetResult(batch.DiagTrace),
+            traceBatchLifecycle: null);
+        CancellationToken guarded = GuardUnscriptedSends(cancellationToken);
+
+        try
+        {
+            await Assert.That(sender.TraceBatchLifecycle).IsEqualTo(enableDeliveryDiagnostics);
+
+            sender.Enqueue(batch);
+            string trace = await traceAtAcknowledgement.Task.WaitAsync(guarded);
+
+            if (enableDeliveryDiagnostics)
+            {
+                await Assert.That(trace).Contains("C");
+                await Assert.That(trace).Contains("S");
+                await Assert.That(trace).Contains("W");
+                await Assert.That(trace).Contains("R");
+            }
+            else
+            {
+                await Assert.That(trace.IndexOfAny(['C', 'S', 'G', 'W', 'R'])).IsEqualTo(-1);
+            }
+        }
+        finally
+        {
+            await sender.DisposeAsync();
+            await accumulator.DisposeAsync();
+            await valueTaskSourcePool.DisposeAsync();
+        }
+    }
+
+    [Test]
     public async Task AuthenticationFailure_FromSaslOverTls_RemainsRetriable()
     {
         var authenticationFailure = new AuthenticationException("OAuth token has expired");

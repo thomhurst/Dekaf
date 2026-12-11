@@ -533,7 +533,11 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             logger: logger,
             getTimestamp: getTimestamp,
             requestRerouteBarrier: requestRerouteBarrier,
-            onWaveCoalesceStarted: onWaveCoalesceStarted);
+            onWaveCoalesceStarted: onWaveCoalesceStarted)
+        {
+            // Tests synchronize on the per-batch C/S/W markers.
+            TraceBatchLifecycle = true,
+        };
     }
 
     private static object CreateCarryOver()

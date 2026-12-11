@@ -14931,20 +14931,21 @@ internal sealed class ReadyBatch
             int start = len - count;
             for (int i = 0; i < count; i++)
             {
-                chars[i] = _diagTrace[(start + i) % _diagTrace.Length];
+                chars[i] = _diagTrace[(start + i) & (DiagTraceCapacity - 1)];
             }
 
             return new string(chars);
         }
     }
-    private readonly char[] _diagTrace = new char[32];
+    private const int DiagTraceCapacity = 32; // power of two, so the ring index is a mask
+    private readonly char[] _diagTrace = new char[DiagTraceCapacity];
     private int _diagTraceLen;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void AppendDiag(char code)
     {
         int idx = Interlocked.Increment(ref _diagTraceLen) - 1;
-        _diagTrace[idx % _diagTrace.Length] = code;
+        _diagTrace[idx & (DiagTraceCapacity - 1)] = code;
     }
 
     internal ProducerBatchDeliveryDiagnostic CreateDeliveryDiagnostic(
@@ -15762,15 +15763,20 @@ internal sealed class ReadyBatch
         // and return early from CompleteSend/Fail, preventing pool corruption.
         // _memoryReleased follows the same pattern: stale references seeing a nonzero state
         // will skip the release, which is the safe/defensive behavior.
-        Interlocked.Exchange(ref _cleanedUp, 0);
-        Interlocked.Exchange(ref _resourcesCleanedUp, ResourceCleanupPending);
-        Interlocked.Exchange(ref _activeResourcePins, 0);
-        Interlocked.Exchange(ref _completed, 0);
-        Interlocked.Exchange(ref _sendCompleted, 0);
-        Volatile.Write(ref _terminalBookkeepingCompleted, 1);
-        Interlocked.Exchange(ref _returnedToPool, 0);
-        Interlocked.Exchange(ref _memoryReleased, 0);
-        Volatile.Write(ref _preSerialized, 0);
+        //
+        // These are plain writes. A recycled batch still has _returnedToPool == 1 here, so it
+        // is not live (a new batch is not shared yet), and the release write that clears it at the end of this method publishes every
+        // reset and field below to any thread that reads the cleared flag (IsCurrentIncarnation
+        // reads it with acquire semantics first). The generation increment above stays a full
+        // fence so it is visible before any of these writes.
+        _cleanedUp = 0;
+        _resourcesCleanedUp = ResourceCleanupPending;
+        _activeResourcePins = 0;
+        _completed = 0;
+        _sendCompleted = 0;
+        _terminalBookkeepingCompleted = 1;
+        _memoryReleased = 0;
+        _preSerialized = 0;
         _preSerializationAccumulator = null;
         _preSerializationSenderWakeup = null;
         Volatile.Write(ref _preSerializationWaiter, null);
@@ -15815,6 +15821,10 @@ internal sealed class ReadyBatch
         IsSplitBatch = false;
         MaxRecordSize = 0;
         ObservedCompressionRatio = 1.0;
+
+        // Must stay last: the release write publishes the new generation, the reset flags and
+        // every field above before a stale holder can observe the batch as live again.
+        Volatile.Write(ref _returnedToPool, 0);
     }
 
     /// <summary>
