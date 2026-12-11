@@ -1487,7 +1487,7 @@ public sealed partial class KafkaConnection :
     /// <summary>
     /// Fire-and-forget overload that skips the per-write CancellationTokenSource rent and
     /// CancellationTokenRegistration allocation. The caller's token must already carry a
-    /// timeout (e.g. BrokerSender's sendTimeoutCts).
+    /// timeout (e.g. BrokerSender's SendTimeout).
     /// </summary>
     /// <remarks>
     /// The caller's token MUST be exclusively a timeout token (e.g., from a CancellationTokenSource
@@ -1601,7 +1601,7 @@ public sealed partial class KafkaConnection :
     /// <summary>
     /// Pipelined overload that skips the per-write CancellationTokenSource rent and
     /// CancellationTokenRegistration allocation. The caller's token must already carry a
-    /// timeout (e.g. BrokerSender's sendTimeoutCts).
+    /// timeout (e.g. BrokerSender's SendTimeout).
     /// </summary>
     /// <remarks>
     /// The caller's token MUST be exclusively a timeout token (e.g., from a CancellationTokenSource
@@ -3170,7 +3170,7 @@ public sealed partial class KafkaConnection :
 
     /// <summary>
     /// Waits for a write whose deadline is in the caller's token (e.g. BrokerSender's
-    /// sendTimeoutCts), which avoids the WaitAsync timer allocation. That token also fires when the
+    /// SendTimeout), which avoids the WaitAsync timer allocation. That token also fires when the
     /// sender shuts down; <paramref name="shutdownToken"/> tells the two apart, so a shutdown is
     /// neither reported nor counted as a broker timeout.
     /// </summary>

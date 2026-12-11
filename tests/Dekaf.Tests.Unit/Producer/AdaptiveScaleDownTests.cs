@@ -652,13 +652,12 @@ public sealed class AdaptiveScaleDownTests
 
     private static ValueTask<KafkaConnectionLease> GetConnectionLeaseAtIndexAsync(
         BrokerSender sender,
-        int connectionIndex)
+        int connectionIndex,
+        SendTimeout? sendTimeout = null)
     {
-        return (ValueTask<KafkaConnectionLease>)typeof(BrokerSender).GetMethod(
-            "GetConnectionLeaseAtIndexAsync",
-            BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(
-                sender,
-                [connectionIndex, CancellationToken.None])!;
+        return sender.GetConnectionLeaseAtIndexAsync(
+            connectionIndex,
+            sendTimeout ?? new SendTimeout(1_500, CancellationToken.None));
     }
 
     private static async Task AssertDisposeWaitsForLeaseAsync(
@@ -1565,8 +1564,14 @@ public sealed class AdaptiveScaleDownTests
         {
             IKafkaConnection?[] pinnedConnections = GetPinnedConnections(sender);
             pinnedConnections[0] = connection;
+            using var sendTimeout = new SendTimeout(1_500, CancellationToken.None);
 
-            using (KafkaConnectionLease connectionLease = await GetConnectionLeaseAtIndexAsync(sender, 0))
+            ValueTask<KafkaConnectionLease> pendingLease = GetConnectionLeaseAtIndexAsync(sender, 0, sendTimeout);
+
+            // The steady-state lease completes synchronously and never starts the send budget.
+            await Assert.That(pendingLease.IsCompletedSuccessfully).IsTrue();
+            await Assert.That(sendTimeout.IsArmed).IsFalse();
+            using (KafkaConnectionLease connectionLease = await pendingLease)
             {
                 await Assert.That(connectionLease.Connection).IsSameReferenceAs(connection);
                 await Assert.That(((IRetirableKafkaConnection)connection).LeaseCount).IsEqualTo(1);
@@ -1606,9 +1611,12 @@ public sealed class AdaptiveScaleDownTests
             IKafkaConnection?[] pinnedConnections = GetPinnedConnections(sender);
             pinnedConnections[0] = retiredConnection;
             ((IRetirableKafkaConnection)retiredConnection).BeginRetirement();
+            using var sendTimeout = new SendTimeout(1_500, CancellationToken.None);
 
-            using (KafkaConnectionLease connectionLease = await GetConnectionLeaseAtIndexAsync(sender, 0))
+            using (KafkaConnectionLease connectionLease = await GetConnectionLeaseAtIndexAsync(sender, 0, sendTimeout))
             {
+                // Waiting for the pool slot is the only part of an acked send under the budget.
+                await Assert.That(sendTimeout.IsArmed).IsTrue();
                 await Assert.That(connectionLease.Connection).IsSameReferenceAs(replacementConnection);
                 await Assert.That(((IRetirableKafkaConnection)replacementConnection).LeaseCount).IsEqualTo(1);
             }

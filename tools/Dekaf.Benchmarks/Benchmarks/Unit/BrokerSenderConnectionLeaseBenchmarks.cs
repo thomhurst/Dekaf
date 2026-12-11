@@ -10,9 +10,10 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
 /// The per-send connection lease in <c>BrokerSender.GetConnectionLeaseAtIndexAsync</c>: every
-/// coalesced produce request takes this path before it is written. Steady state pins the
-/// slot's connection, so the lease must complete synchronously and allocate nothing; the
-/// retirable variant is the pooled <c>KafkaConnection</c> shape with its lease counter.
+/// coalesced produce request restarts its send budget and takes this path before it is
+/// written. Steady state pins the slot's connection, so the lease must complete synchronously,
+/// leave the budget's timer untouched and allocate nothing; the retirable variant is the
+/// pooled <c>KafkaConnection</c> shape with its lease counter.
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 5)]
@@ -21,6 +22,7 @@ public class BrokerSenderConnectionLeaseBenchmarks
     private BrokerSender _sender = null!;
     private RecordAccumulator _accumulator = null!;
     private MetadataManager _metadata = null!;
+    private SendTimeout _sendTimeout = null!;
 
     [Params(false, true)]
     public bool Retirable
@@ -62,8 +64,10 @@ public class BrokerSenderConnectionLeaseBenchmarks
             onAcknowledgement: null,
             logger: null);
 
+        _sendTimeout = new SendTimeout(timeoutMs: 1_500, CancellationToken.None);
+
         // Pin the slot once so every measured call takes the steady-state path.
-        using KafkaConnectionLease lease = await _sender.GetConnectionLeaseAtIndexAsync(0, CancellationToken.None);
+        using KafkaConnectionLease lease = await _sender.GetConnectionLeaseAtIndexAsync(0, _sendTimeout);
         if (!ReferenceEquals(lease.Connection, connection))
         {
             throw new InvalidOperationException("The pool connection was not pinned.");
@@ -73,10 +77,12 @@ public class BrokerSenderConnectionLeaseBenchmarks
     [Benchmark]
     public IKafkaConnection PinnedLease()
     {
-        ValueTask<KafkaConnectionLease> pending = _sender.GetConnectionLeaseAtIndexAsync(0, CancellationToken.None);
-        if (!pending.IsCompletedSuccessfully)
+        // Restart the budget the way the send loop does before each acked send.
+        _sendTimeout.Restart();
+        ValueTask<KafkaConnectionLease> pending = _sender.GetConnectionLeaseAtIndexAsync(0, _sendTimeout);
+        if (!pending.IsCompletedSuccessfully || _sendTimeout.IsArmed)
         {
-            throw new InvalidOperationException("The pinned lease must complete synchronously.");
+            throw new InvalidOperationException("The pinned lease must complete synchronously without arming the send budget.");
         }
 
         using KafkaConnectionLease lease = pending.Result;
@@ -86,6 +92,7 @@ public class BrokerSenderConnectionLeaseBenchmarks
     [GlobalCleanup]
     public async Task Cleanup()
     {
+        _sendTimeout.Dispose();
         await _sender.DisposeAsync();
         await _accumulator.DisposeAsync();
         await _metadata.DisposeAsync();
