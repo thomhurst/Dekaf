@@ -78,9 +78,15 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
 
             if (blockSequence.IsSingleSegment)
             {
-                int maxCompressedLength = Snappier.Snappy.GetMaxCompressedLength(blockLength);
-                Span<byte> blockSpan = destination.GetSpan(4 + maxCompressedLength);
-                int compressedLength = Snappier.Snappy.Compress(blockSequence.FirstSpan, blockSpan[4..]);
+                // Compress into the space the destination already has (the producer sizes it from the
+                // topic's compression ratio); ask for the worst case only when the output does not fit.
+                ReadOnlySpan<byte> block = blockSequence.FirstSpan;
+                Span<byte> blockSpan = destination.GetSpan(4);
+                if (!Snappier.Snappy.TryCompress(block, blockSpan[4..], out int compressedLength))
+                {
+                    blockSpan = destination.GetSpan(4 + Snappier.Snappy.GetMaxCompressedLength(blockLength));
+                    compressedLength = Snappier.Snappy.Compress(block, blockSpan[4..]);
+                }
 
                 BinaryPrimitives.WriteInt32BigEndian(blockSpan, compressedLength);
                 destination.Advance(4 + compressedLength);
@@ -106,6 +112,12 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
     /// <inheritdoc />
     public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
+        if (source.IsSingleSegment)
+        {
+            Decompress(source.First, destination);
+            return;
+        }
+
         if (!HasXerialMagic(source))
         {
             DecompressBlock(source, destination);
@@ -154,6 +166,66 @@ public sealed class SnappyCompressionCodec : ICompressionCodec
         {
             throw new InvalidDataException("Trailing data after last xerial-snappy block.");
         }
+    }
+
+    // Fetched batches arrive as one contiguous segment: walk the blocks over the memory without sequence
+    // slicing and decode each straight into the destination.
+    private static void Decompress(ReadOnlyMemory<byte> source, IBufferWriter<byte> destination)
+    {
+        if (!source.Span.StartsWith(XerialMagic))
+        {
+            DecompressBlock(source, destination);
+            return;
+        }
+
+        if (source.Length < HeaderSize)
+        {
+            throw new InvalidDataException("Snappy data too short for xerial header.");
+        }
+
+        source = source[HeaderSize..];
+
+        while (source.Length >= 4)
+        {
+            int compressedSize = BinaryPrimitives.ReadInt32BigEndian(source.Span);
+            source = source[4..];
+
+            if (compressedSize < 0)
+            {
+                throw new InvalidDataException("Invalid block size in xerial-snappy data.");
+            }
+
+            if (source.Length < compressedSize)
+            {
+                throw new InvalidDataException("Truncated xerial-snappy block.");
+            }
+
+            DecompressBlock(source[..compressedSize], destination);
+            source = source[compressedSize..];
+        }
+
+        if (source.Length != 0)
+        {
+            throw new InvalidDataException("Trailing data after last xerial-snappy block.");
+        }
+    }
+
+    private static void DecompressBlock(ReadOnlyMemory<byte> block, IBufferWriter<byte> destination)
+    {
+        // Validated against what the block could decode to; throws InvalidDataException when corrupt.
+        int uncompressedLength = Snappier.Snappy.GetUncompressedLength(block.Span);
+        if (destination is DetachableBufferWriter { MaxLength: < DetachableBufferWriter.Unlimited } limited
+            && uncompressedLength > limited.MaxLength - limited.WrittenSpan.Length)
+        {
+            // Refuse a declared length past the limit before renting a buffer for it.
+            limited.ThrowLimitExceeded();
+        }
+
+        // The writer overload decodes in place into one GetMemory(declared length) from the destination;
+        // the span overload would decode into a rented scratch buffer and copy it out. A single-segment
+        // call reports corrupt data only as InvalidDataException, so destination exceptions propagate
+        // unwrapped without the tracking writer the multi-segment path needs.
+        Snappier.Snappy.Decompress(new ReadOnlySequence<byte>(block), destination);
     }
 
     private static bool HasXerialMagic(ReadOnlySequence<byte> source)
