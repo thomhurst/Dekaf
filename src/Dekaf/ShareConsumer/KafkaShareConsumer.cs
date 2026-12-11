@@ -4016,7 +4016,14 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             var acquired = new AcquiredPartition(partition, (batches as AcquisitionBatches)?.AcquisitionTopic);
             foreach (AcknowledgementBatchData batch in batches)
             {
-                // A compact batch carries one type for all its offsets.
+                // A compact batch carries one type for all its offsets. Only a Renew run can stamp
+                // a renewed record; skipping the others also avoids walking a compacted gap, which
+                // can be wider than int.MaxValue offsets.
+                if (batch.AcknowledgeTypes.Length == 1 && batch.AcknowledgeTypes[0] != (byte)AcknowledgeType.Renew)
+                {
+                    continue;
+                }
+
                 int offsetCount = batch.OffsetCount;
                 for (int index = 0; index < offsetCount; index++)
                 {
