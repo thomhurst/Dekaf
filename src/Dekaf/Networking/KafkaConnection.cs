@@ -2662,9 +2662,12 @@ public sealed partial class KafkaConnection :
     {
         // Serialize directly into a rented array at offset 4 (reserving space for the size
         // prefix). The array is written to the stream as is, under the write lock.
+        // SaslAuthenticate carries credentials: clear every array the writer hands back,
+        // including the smaller one it replaces when the request outgrows it.
         using var writer = RentedBufferWriter.Rent(
             GetPreSerializeInitialCapacity<TResponse>(request),
-            MessageSizePrefixLength);
+            MessageSizePrefixLength,
+            clearOnRelease: KafkaMessageMetadata<TRequest, TResponse>.ApiKey == ApiKey.SaslAuthenticate);
 
         var bodyWriter = new KafkaProtocolWriter(writer);
         var header = new RequestHeader
@@ -6264,7 +6267,8 @@ internal sealed class ResponseBufferPool
             "Native buffers up to the largest bucket have a bucket capacity.");
         if (!GetOrCreateNativeBucket(GetNativeBucketIndex(capacity)).TryReturn(pointer))
         {
-            // Unreachable while the retained count bounds every bucket; kept as a safe fallback.
+            // The retained count bounds every bucket, so this only happens while a concurrent
+            // rent has claimed the slot this return needs but not yet released it.
             Interlocked.Decrement(ref _retainedNativeBufferCount);
             Marshal.FreeHGlobal(pointer);
             return;
@@ -6366,43 +6370,87 @@ internal sealed class ResponseBufferPool
     }
 
     /// <summary>
-    /// A bounded stack of retained native buffers of one capacity. Rent and return are O(1)
-    /// and allocation-free; the lock is held for a few instructions once per large frame.
+    /// A bounded multi-producer, multi-consumer queue of retained native buffers of one capacity
+    /// (Vyukov's array queue). Rent and return are O(1), lock-free and allocation-free: each takes
+    /// one successful compare-and-swap once per large frame. The pool's retained count bounds the
+    /// number of buffers, so the queue is sized to that limit rounded up to a power of two.
     /// </summary>
-    private sealed class NativeBufferBucket(int capacity)
+    private sealed class NativeBufferBucket
     {
-        private readonly nint[] _buffers = new nint[capacity];
-        private int _count;
+        private readonly Slot[] _slots;
+        private readonly long _mask;
+        private long _enqueuePosition;
+        private long _dequeuePosition;
+
+        internal NativeBufferBucket(int capacity)
+        {
+            int length = (int)BitOperations.RoundUpToPowerOf2((uint)capacity);
+            _slots = new Slot[length];
+            _mask = length - 1;
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                _slots[i].Sequence = i;
+            }
+        }
 
         internal bool TryRent(out nint pointer)
         {
-            lock (_buffers)
+            long position = Volatile.Read(ref _dequeuePosition);
+            while (true)
             {
-                if (_count == 0)
+                ref Slot slot = ref _slots[position & _mask];
+                long difference = Volatile.Read(ref slot.Sequence) - (position + 1);
+                if (difference == 0)
                 {
+                    if (Interlocked.CompareExchange(ref _dequeuePosition, position + 1, position) == position)
+                    {
+                        pointer = slot.Pointer;
+                        slot.Pointer = 0;
+                        Volatile.Write(ref slot.Sequence, position + _mask + 1);
+                        return true;
+                    }
+                }
+                else if (difference < 0)
+                {
+                    // Empty, or a return has claimed this slot but not yet published it.
                     pointer = 0;
                     return false;
                 }
 
-                int index = --_count;
-                pointer = _buffers[index];
-                _buffers[index] = 0;
-                return true;
+                position = Volatile.Read(ref _dequeuePosition);
             }
         }
 
         internal bool TryReturn(nint pointer)
         {
-            lock (_buffers)
+            long position = Volatile.Read(ref _enqueuePosition);
+            while (true)
             {
-                if (_count == _buffers.Length)
+                ref Slot slot = ref _slots[position & _mask];
+                long difference = Volatile.Read(ref slot.Sequence) - position;
+                if (difference == 0)
                 {
+                    if (Interlocked.CompareExchange(ref _enqueuePosition, position + 1, position) == position)
+                    {
+                        slot.Pointer = pointer;
+                        Volatile.Write(ref slot.Sequence, position + 1);
+                        return true;
+                    }
+                }
+                else if (difference < 0)
+                {
+                    // Full, or a rent has claimed this slot but not yet released it.
                     return false;
                 }
 
-                _buffers[_count++] = pointer;
-                return true;
+                position = Volatile.Read(ref _enqueuePosition);
             }
+        }
+
+        private struct Slot
+        {
+            public long Sequence;
+            public nint Pointer;
         }
 
         internal int Trim()

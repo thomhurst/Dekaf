@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Dekaf.Networking;
 
 namespace Dekaf.Tests.Unit.Networking;
@@ -157,5 +158,54 @@ public class RentedBufferWriterTests
 
         await Assert.That(action).ThrowsException()
             .WithMessageMatching("*count*");
+    }
+
+    [Test]
+    public async Task Growth_WithClearOnRelease_ClearsReplacedArray()
+    {
+        var writer = RentedBufferWriter.Rent(initialCapacity: 8, offset: 4, clearOnRelease: true);
+        byte[] replaced = FillCurrentArray(writer, 0x5A);
+
+        // Outgrow the 12-byte rental so the writer returns the credential-bearing array.
+        writer.GetSpan(64)[0] = 0x01;
+        writer.Advance(1);
+        writer.Dispose();
+
+        await Assert.That(Array.TrueForAll(replaced, static b => b == 0)).IsTrue();
+    }
+
+    [Test]
+    public async Task Dispose_WithClearOnRelease_ClearsReturnedArray()
+    {
+        var writer = RentedBufferWriter.Rent(initialCapacity: 8, offset: 4, clearOnRelease: true);
+        byte[] returned = FillCurrentArray(writer, 0x5A);
+
+        writer.Dispose();
+
+        await Assert.That(Array.TrueForAll(returned, static b => b == 0)).IsTrue();
+    }
+
+    [Test]
+    public async Task Rent_AfterClearingWriterDisposed_DoesNotKeepClearOnRelease()
+    {
+        RentedBufferWriter.Rent(initialCapacity: 8, offset: 0, clearOnRelease: true).Dispose();
+
+        var writer = RentedBufferWriter.Rent(initialCapacity: 8, offset: 0);
+        byte[] returned = FillCurrentArray(writer, 0x5A);
+        writer.Dispose();
+
+        await Assert.That(returned[0]).IsEqualTo((byte)0x5A);
+    }
+
+    private static byte[] FillCurrentArray(RentedBufferWriter writer, byte value)
+    {
+        if (!MemoryMarshal.TryGetArray<byte>(writer.GetMemory(), out ArraySegment<byte> segment))
+        {
+            throw new InvalidOperationException("The writer is not backed by an array.");
+        }
+
+        byte[] array = segment.Array!;
+        array.AsSpan().Fill(value);
+        return array;
     }
 }

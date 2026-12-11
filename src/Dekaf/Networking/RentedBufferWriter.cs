@@ -28,19 +28,27 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
     private int _written;
     private bool _detached;
     private bool _active;
+    private bool _clearOnRelease;
 
     private RentedBufferWriter()
     {
     }
 
+    /// <param name="initialCapacity">Bytes to reserve after <paramref name="offset"/>.</param>
+    /// <param name="offset">Bytes reserved at the start of the array (for example a size prefix).</param>
+    /// <param name="clearOnRelease">
+    /// Clear every array this writer returns to the pool, including arrays replaced while growing.
+    /// Use it for requests that carry credentials. A detached array is the caller's to clear.
+    /// </param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static RentedBufferWriter Rent(int initialCapacity, int offset)
+    public static RentedBufferWriter Rent(int initialCapacity, int offset, bool clearOnRelease = false)
     {
         RentedBufferWriter writer = s_pool.Rent();
         writer._written = offset;
         writer._buffer = DekafPools.SerializationBuffers.Rent(initialCapacity + offset);
         writer._detached = false;
         writer._active = true;
+        writer._clearOnRelease = clearOnRelease;
         return writer;
     }
 
@@ -71,7 +79,7 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
         _buffer = null!;
         if (!_detached)
         {
-            DekafPools.SerializationBuffers.Return(buffer, clearArray: false);
+            DekafPools.SerializationBuffers.Return(buffer, clearArray: _clearOnRelease);
         }
 
         s_pool.Return(this);
@@ -130,7 +138,7 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
 
         byte[] newBuffer = DekafPools.SerializationBuffers.Rent(newSize);
         _buffer.AsSpan(0, _written).CopyTo(newBuffer);
-        DekafPools.SerializationBuffers.Return(_buffer, clearArray: false);
+        DekafPools.SerializationBuffers.Return(_buffer, clearArray: _clearOnRelease);
         _buffer = newBuffer;
     }
 
@@ -151,6 +159,7 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
         {
             writer._written = 0;
             writer._detached = false;
+            writer._clearOnRelease = false;
             return true;
         }
     }

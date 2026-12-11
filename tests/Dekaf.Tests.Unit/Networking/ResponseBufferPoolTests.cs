@@ -141,13 +141,21 @@ public class ResponseBufferPoolTests
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
         pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes).Return();
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        // The NativeResponseBuffer wrapper pool is process-wide, so a parallel test can take the
+        // warmed wrapper and force one wrapper allocation. Keep the best of three windows: an
+        // allocation per return shows up in every window, a borrowed wrapper does not.
+        long allocated = long.MaxValue;
+        for (int attempt = 0; attempt < 3 && allocated != 0; attempt++)
         {
-            pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes).Return();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++)
+            {
+                pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes).Return();
+            }
+
+            allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
         }
 
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         pool.TrimNativeBuffers();
 
         await Assert.That(allocated).IsEqualTo(0);
@@ -180,6 +188,46 @@ public class ResponseBufferPoolTests
 
         await Assert.That(pool.RetainedNativeBufferCount).IsEqualTo(1)
             .Because("the pipeline working-set allowance is global, not per size bucket");
+    }
+
+    [Test]
+    public async Task NativePool_ConcurrentRentAndReturn_NeverHandsOutABufferTwice()
+    {
+        var pool = new ResponseBufferPool(
+            1024 * 1024,
+            managedArraysPerBucket: 4,
+            maxRetainedNativeBuffers: 3);
+        var owned = new System.Collections.Concurrent.ConcurrentDictionary<IntPtr, byte>();
+        int duplicates = 0;
+
+        var workers = new Task[Math.Max(4, Environment.ProcessorCount)];
+        for (int worker = 0; worker < workers.Length; worker++)
+        {
+            int length = ResponseBufferPool.NativeMemoryThresholdBytes * (1 + (worker % 2));
+            workers[worker] = Task.Run(() =>
+            {
+                for (int i = 0; i < 2_000; i++)
+                {
+                    NativeResponseBuffer buffer = pool.RentNative(length);
+                    if (!owned.TryAdd(buffer.Address, 0))
+                    {
+                        Interlocked.Increment(ref duplicates);
+                    }
+
+                    owned.TryRemove(buffer.Address, out _);
+                    buffer.Return();
+                }
+            });
+        }
+
+        await Task.WhenAll(workers);
+        int retained = pool.RetainedNativeBufferCount;
+        int released = pool.TrimNativeBuffers();
+
+        await Assert.That(duplicates).IsEqualTo(0);
+        await Assert.That(retained).IsLessThanOrEqualTo(3);
+        await Assert.That(released).IsEqualTo(retained);
+        await Assert.That(pool.RetainedNativeBufferCount).IsEqualTo(0);
     }
 
     [Test]

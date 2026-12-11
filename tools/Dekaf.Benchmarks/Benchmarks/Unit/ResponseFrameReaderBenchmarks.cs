@@ -28,6 +28,9 @@ public class ResponseFrameReaderBenchmarks
     private ChunkedReadStream _smallFramesStream = null!;
     private ResponseFrameReader _smallFramesReader = null!;
     private int _smallFrameCount;
+    private ChunkedReadStream _splitHeaderFramesStream = null!;
+    private ResponseFrameReader _splitHeaderFramesReader = null!;
+    private int _splitHeaderFrameCount;
     private ChunkedReadStream _largeFramesStream = null!;
     private ResponseFrameReader _largeFramesReader = null!;
     private int _largeFrameCount;
@@ -52,6 +55,12 @@ public class ResponseFrameReaderBenchmarks
         (byte[] smallBlob, _smallFrameCount) = BuildFrames(frameCount: 10_000, payloadSize: 100);
         _smallFramesStream = new ChunkedReadStream(smallBlob, ReceiveChunkSize);
         _smallFramesReader = CreateReader(_smallFramesStream);
+
+        // 255-byte wire frames do not divide the 64KB receive chunk, so frame headers keep
+        // landing split across the buffer's tail and the reader compacts them before receiving.
+        (byte[] splitHeaderBlob, _splitHeaderFrameCount) = BuildFrames(frameCount: 10_000, payloadSize: 251);
+        _splitHeaderFramesStream = new ChunkedReadStream(splitHeaderBlob, ReceiveChunkSize);
+        _splitHeaderFramesReader = CreateReader(_splitHeaderFramesStream);
 
         // Fetch-like traffic: 1MB payloads that flow through the direct-fill path.
         (byte[] largeBlob, _largeFrameCount) = BuildFrames(frameCount: 64, payloadSize: 1_048_576);
@@ -93,6 +102,7 @@ public class ResponseFrameReaderBenchmarks
     public async Task Cleanup()
     {
         _smallFramesReader.Dispose();
+        _splitHeaderFramesReader.Dispose();
         _largeFramesReader.Dispose();
         _admittedFramesReader.Dispose();
         _admittedSmallFramesReader.Dispose();
@@ -108,6 +118,12 @@ public class ResponseFrameReaderBenchmarks
     public async Task<long> SmallFrames_100B()
     {
         return await ReadAllFramesAsync(_smallFramesStream, _smallFramesReader, _smallFrameCount);
+    }
+
+    [Benchmark]
+    public async Task<long> SplitHeaderFrames_251B()
+    {
+        return await ReadAllFramesAsync(_splitHeaderFramesStream, _splitHeaderFramesReader, _splitHeaderFrameCount);
     }
 
     [Benchmark]
