@@ -938,6 +938,41 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     internal bool HasTruncatedRecordTail =>
         _recordTailTruncated || (_records is LazyRecordList lazyRecords && lazyRecords.HasTruncatedTail);
 
+    /// <summary>
+    /// Parses this lazy batch's records up to <paramref name="index"/>, clamped to the record count,
+    /// with one reader for the whole run, and returns how many records are parsed. A truncated tail
+    /// shortens <see cref="LazyRecordCount"/>, so the result can stop short of <paramref name="index"/>.
+    /// Corruption inside the run throws, as the indexer would on reaching that record.
+    /// </summary>
+    internal int ParseLazyRecordsUpTo(int index)
+    {
+        ThrowIfNotLazyRecordList();
+        if (index >= _recordCount)
+        {
+            index = _recordCount - 1;
+        }
+
+        if (index >= _parsedRecordCount)
+        {
+            EnsureLazyRecordsParsedUpTo(index);
+        }
+
+        return _parsedRecordCount;
+    }
+
+    /// <summary>The lazy batch's record count, shortened once parsing finds a truncated tail.</summary>
+    internal int LazyRecordCount => _recordCount;
+
+    /// <summary>
+    /// Returns a parsed record without the indexer's disposal, bounds and parse checks. Only valid
+    /// for an index below the count <see cref="ParseLazyRecordsUpTo"/> returned.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal ref readonly Record GetParsedLazyRecord(int index)
+    {
+        return ref _parsedRecords![_parsedRecordsOffset + index];
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Record[]? GetParsedRecordsArray()
     {

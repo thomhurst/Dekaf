@@ -696,19 +696,20 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     break;
                 }
 
-                if (!TryTakeBufferedRecord(ref pinnedOwner, out ShareConsumeResult<TKey, TValue> record))
+                if (!TryTakeBufferedRecord(ref pinnedOwner, out ShareConsumeResult<TKey, TValue> record,
+                        out AcquiredPartition acquiredPartition))
                 {
                     continue;
                 }
 
                 if (!reservedRenewalBudget && _renewedRecords is not null)
                 {
-                    RemoveRenewedRecord(record.AcquiredPartition, record.Offset);
+                    RemoveRenewedRecord(acquiredPartition, record.Offset);
                 }
 
                 if (_options.AcknowledgementMode == ShareAcknowledgementMode.Implicit)
                 {
-                    _ackTracker.TrackDeliveredRecords(new(record.Topic, record.Partition), record.Offset, record.Offset, record.AcquisitionTopic);
+                    _ackTracker.TrackDeliveredRecord(acquiredPartition, record.Offset);
                 }
 
                 recordCount++;
@@ -2352,6 +2353,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         long decompressedBytes = 0;
         // A parser call covers one partition; reuse its owner pool across source batches.
         ShareRecordBatchOwner.Pool? ownerPool = null;
+        ActiveAcquiredRange acquiredRange = default;
         while (results.Count < maxRecords)
         {
             if (parserState.CurrentBatch is null)
@@ -2410,30 +2412,26 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
             }
 
             RecordBatch batch = parserState.CurrentBatch;
-            IReadOnlyList<Record> records = batch.Records;
-            while (parserState.RecordIndex < records.Count && results.Count < maxRecords)
+            // Parse the records this window can deliver in one pass rather than one reader per record.
+            int parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (maxRecords - results.Count) - 1);
+            while (results.Count < maxRecords)
             {
-                Record record;
-                try
+                if (parserState.RecordIndex >= parsedCount)
                 {
-                    record = records[parserState.RecordIndex];
-                }
-                catch (ArgumentOutOfRangeException) when (parserState.RecordIndex >= records.Count)
-                {
-                    // Lazy parsing shortened the count at a truncated record. Preserve the
-                    // complete prefix, but never acknowledge offsets beyond the cut as gaps.
-                    if (parserState.RecordIndex == 0)
+                    // Unacquired records used none of the budget: parse the next window, if any.
+                    if (parserState.RecordIndex >= batch.LazyRecordCount)
                     {
-                        AdvanceGapCursor(topicInfo, partition, batch.BaseOffset, ref parserState);
+                        break;
                     }
 
-                    parserState.NextGapOffset = long.MaxValue;
-                    break;
+                    parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (maxRecords - results.Count) - 1);
+                    continue;
                 }
 
+                ref readonly Record record = ref batch.GetParsedLazyRecord(parserState.RecordIndex);
                 long offset = batch.BaseOffset + record.OffsetDelta;
                 AdvanceGapCursor(topicInfo, partition, offset, ref parserState);
-                int deliveryCount = FindDeliveryCount(
+                int deliveryCount = acquiredRange.GetDeliveryCount(
                     partition.AcquiredRecords, offset, ref parserState.AcquiredRecordIndex);
                 if (deliveryCount < 0)
                 {
@@ -2538,9 +2536,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 parserState.RecordIndex++;
             }
 
-            if (parserState.RecordIndex >= records.Count)
+            if (parserState.RecordIndex >= batch.LazyRecordCount)
             {
-                parserState.DisposeCurrentBatch();
+                CompleteParsedBatch(topicInfo, partition, ref parserState);
             }
 
             if (_deserializationFailure is not null)
@@ -2614,6 +2612,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
         try
         {
             ShareRecordBatchOwner.Pool? ownerPool = null;
+            ActiveAcquiredRange acquiredRange = default;
             while (results.Count < maxRecords)
             {
                 if (parserState.CurrentBatch is null)
@@ -2671,31 +2670,26 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                 }
 
                 RecordBatch batch = parserState.CurrentBatch;
-                IReadOnlyList<Record> records = batch.Records;
-                while (parserState.RecordIndex < records.Count && results.Count < maxRecords)
+                // As in ParsePartitionRecordsCore: one parse pass per window of deliverable records.
+                int parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (maxRecords - results.Count) - 1);
+                while (results.Count < maxRecords)
                 {
-                    Record record;
-                    try
+                    if (parserState.RecordIndex >= parsedCount)
                     {
-                        record = records[parserState.RecordIndex];
-                    }
-                    catch (ArgumentOutOfRangeException) when (parserState.RecordIndex >= records.Count)
-                    {
-                        // Lazy parsing shortened the count at a truncated record. Preserve the
-                        // complete prefix, but never acknowledge offsets beyond the cut as gaps.
-                        if (parserState.RecordIndex == 0)
+                        if (parserState.RecordIndex >= batch.LazyRecordCount)
                         {
-                            AdvanceGapCursor(topicInfo, partition, batch.BaseOffset, ref parserState);
+                            break;
                         }
 
-                        parserState.NextGapOffset = long.MaxValue;
-                        break;
+                        parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (maxRecords - results.Count) - 1);
+                        continue;
                     }
 
+                    ref readonly Record record = ref batch.GetParsedLazyRecord(parserState.RecordIndex);
                     long offset = batch.BaseOffset + record.OffsetDelta;
                     AdvanceGapCursor(topicInfo, partition, offset, ref parserState);
 
-                    int deliveryCount = FindDeliveryCount(
+                    int deliveryCount = acquiredRange.GetDeliveryCount(
                         partition.AcquiredRecords,
                         offset,
                         ref parserState.AcquiredRecordIndex);
@@ -2854,9 +2848,9 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                     retainedKey = default;
                 }
 
-                if (parserState.RecordIndex >= records.Count)
+                if (parserState.RecordIndex >= batch.LazyRecordCount)
                 {
-                    parserState.DisposeCurrentBatch();
+                    CompleteParsedBatch(topicInfo, partition, ref parserState);
                 }
 
                 if (_deserializationFailure is not null)
@@ -4400,32 +4394,73 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Finds the delivery count for an offset by searching the AcquiredRecords ranges.
-    /// Returns -1 if the offset is not in any acquired range.
+    /// The acquired range a parser call is inside. One range usually covers many consecutive records,
+    /// so a record inside it costs one compare, and only an offset outside it searches the range list.
+    /// The default value covers no offset.
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int FindDeliveryCount(
-        IReadOnlyList<ShareFetchAcquiredRecords> acquiredRecords,
-        long offset,
-        ref int acquiredRecordIndex)
+    private struct ActiveAcquiredRange
     {
-        while (acquiredRecordIndex < acquiredRecords.Count)
+        private long _firstOffset;
+        private ulong _offsetCount;
+        private int _deliveryCount;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal int GetDeliveryCount(
+            IReadOnlyList<ShareFetchAcquiredRecords> acquiredRecords,
+            long offset,
+            ref int acquiredRecordIndex)
         {
-            ShareFetchAcquiredRecords range = acquiredRecords[acquiredRecordIndex];
-            if (offset >= range.FirstOffset && offset <= range.LastOffset)
-            {
-                return range.DeliveryCount;
-            }
-
-            if (offset < range.FirstOffset)
-            {
-                return -1;
-            }
-
-            acquiredRecordIndex++;
+            return unchecked((ulong)(offset - _firstOffset)) < _offsetCount
+                ? _deliveryCount
+                : Find(acquiredRecords, offset, ref acquiredRecordIndex);
         }
 
-        return -1;
+        // Searches the ranges from the cursor, which only moves forward because offsets increase,
+        // and keeps the range it finds. Returns -1 for an offset in no range.
+        private int Find(IReadOnlyList<ShareFetchAcquiredRecords> acquiredRecords, long offset, ref int acquiredRecordIndex)
+        {
+            while (acquiredRecordIndex < acquiredRecords.Count)
+            {
+                ShareFetchAcquiredRecords range = acquiredRecords[acquiredRecordIndex];
+                if (offset >= range.FirstOffset && offset <= range.LastOffset)
+                {
+                    _firstOffset = range.FirstOffset;
+                    _offsetCount = unchecked((ulong)(range.LastOffset - range.FirstOffset) + 1);
+                    _deliveryCount = range.DeliveryCount;
+                    return range.DeliveryCount;
+                }
+
+                if (offset < range.FirstOffset)
+                {
+                    return -1;
+                }
+
+                acquiredRecordIndex++;
+            }
+
+            return -1;
+        }
+    }
+
+    // Every record of the current batch is walked. A truncated tail keeps its complete prefix,
+    // but offsets beyond the cut are never acknowledged as gaps.
+    private void CompleteParsedBatch(
+        TopicInfo topicInfo,
+        ShareFetchResponsePartition partition,
+        ref DeserializerPreparationParserState parserState)
+    {
+        RecordBatch batch = parserState.CurrentBatch!;
+        if (batch.HasTruncatedRecordTail)
+        {
+            if (parserState.RecordIndex == 0)
+            {
+                AdvanceGapCursor(topicInfo, partition, batch.BaseOffset, ref parserState);
+            }
+
+            parserState.NextGapOffset = long.MaxValue;
+        }
+
+        parserState.DisposeCurrentBatch();
     }
 
     // Control batches (transaction markers) are never delivered. Their acquired offsets

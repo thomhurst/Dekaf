@@ -94,15 +94,7 @@ public class ShareConsumerParsingBenchmarks
             PartitionIndex = 0,
             CurrentLeader = new ShareFetchLeaderIdAndEpoch(),
             RecordBytes = buffer.WrittenMemory,
-            AcquiredRecords =
-            [
-                new ShareFetchAcquiredRecords
-                {
-                    FirstOffset = BaseOffset,
-                    LastOffset = BaseOffset + RecordCount - 1,
-                    DeliveryCount = 3
-                }
-            ]
+            AcquiredRecords = CreateAcquiredRanges(RecordCount)
         };
         var options = new ShareConsumerOptions
         {
@@ -170,6 +162,32 @@ public class ShareConsumerParsingBenchmarks
         await _preparedConsumer.DisposeAsync();
         await _coldConsumer.DisposeAsync();
         await _coldKeyConsumer.DisposeAsync();
+    }
+
+    // Redelivered records arrive as separate acquired ranges with their own delivery counts,
+    // so the parser crosses a range boundary every AcquiredRangeLength records.
+    private const int AcquiredRangeLength = 16;
+
+    private static ShareFetchAcquiredRecords[] CreateAcquiredRanges(int recordCount)
+    {
+        var ranges = new ShareFetchAcquiredRecords[(recordCount + AcquiredRangeLength - 1) / AcquiredRangeLength];
+        for (int index = 0; index < ranges.Length; index++)
+        {
+            long first = BaseOffset + (long)index * AcquiredRangeLength;
+            ranges[index] = new ShareFetchAcquiredRecords
+            {
+                FirstOffset = first,
+                LastOffset = Math.Min(first + AcquiredRangeLength, BaseOffset + recordCount) - 1,
+                DeliveryCount = (short)ExpectedDeliveryCount(index * AcquiredRangeLength)
+            };
+        }
+
+        return ranges;
+    }
+
+    private static int ExpectedDeliveryCount(int recordIndex)
+    {
+        return 3 + ((recordIndex / AcquiredRangeLength) & 1);
     }
 
     [Benchmark]
@@ -302,7 +320,7 @@ public class ShareConsumerParsingBenchmarks
         {
             if (index >= RecordCount || record.Topic != _topic.Name || record.Partition != 0
                 || record.Offset != BaseOffset + index || record.Key != index || record.Value != index + 1
-                || record.DeliveryCount != 3 || record.TimestampMs != BaseTimestamp + index
+                || record.DeliveryCount != ExpectedDeliveryCount(index) || record.TimestampMs != BaseTimestamp + index
                 || record.Headers.Count != HeaderCount)
             {
                 throw new InvalidOperationException("Borrowed parsing changed record data, metadata or order.");
@@ -431,7 +449,7 @@ public class ShareConsumerParsingBenchmarks
         {
             ShareConsumeResult<int, int> record = records[index];
             if (record.Topic != _topic.Name || record.Partition != 0 || record.Offset != BaseOffset + index
-                || record.Key != index || record.Value != index + 1 || record.DeliveryCount != 3
+                || record.Key != index || record.Value != index + 1 || record.DeliveryCount != ExpectedDeliveryCount(index)
                 || record.TimestampMs != BaseTimestamp + index || record.Headers.Count != HeaderCount)
             {
                 throw new InvalidOperationException("The parser changed record data or metadata.");

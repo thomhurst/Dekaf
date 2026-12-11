@@ -26,6 +26,33 @@ public class AcknowledgementTrackerTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task TrackDeliveredRecord_AfterFlushReusesPooledPartition_KeepsPartitionsApart(bool forPoll)
+    {
+        var tracker = new AcknowledgementTracker();
+        var first = new AcquiredPartition(new TopicPartition("topic", 0), null);
+        var second = new AcquiredPartition(new TopicPartition("topic", 1), null);
+        tracker.TrackDeliveredRecord(first, 10);
+        tracker.TrackDeliveredRecord(first, 11);
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> flushed = forPoll ? tracker.FlushForPoll() : tracker.Flush();
+        await Assert.That(flushed[first.Partition][0].LastOffset).IsEqualTo(11);
+        tracker.ReturnPollBatches(flushed);
+
+        // The second partition rents the first one's pooled state; the first must not append to it.
+        tracker.TrackDeliveredRecord(second, 20);
+        tracker.TrackDeliveredRecord(first, 12);
+        Dictionary<TopicPartition, List<AcknowledgementBatchData>> next = tracker.Flush();
+
+        await Assert.That(next[second.Partition].Count).IsEqualTo(1);
+        await Assert.That(next[second.Partition][0].FirstOffset).IsEqualTo(20);
+        await Assert.That(next[second.Partition][0].LastOffset).IsEqualTo(20);
+        await Assert.That(next[first.Partition].Count).IsEqualTo(1);
+        await Assert.That(next[first.Partition][0].FirstOffset).IsEqualTo(12);
+        await Assert.That(next[first.Partition][0].LastOffset).IsEqualTo(12);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task ReleaseUndeliveredRecords_KeepsGapsAndCloseFlushDoesNotReleaseThem(bool releaseFirst)
     {
         var tracker = new AcknowledgementTracker();

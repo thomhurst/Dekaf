@@ -60,7 +60,8 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue>
     {
         RecordBatch batch = parserState.CurrentBatch!;
         Record record = batch.Records[parserState.RecordIndex];
-        int deliveryCount = FindDeliveryCount(
+        ActiveAcquiredRange acquiredRange = default;
+        int deliveryCount = acquiredRange.GetDeliveryCount(
             partition.AcquiredRecords, batch.BaseOffset + record.OffsetDelta, ref parserState.AcquiredRecordIndex);
         CaptureDeserializationFailure(component, topicInfo, partition, batch, in record, deliveryCount, exception);
         parserState.RecordIndex++;

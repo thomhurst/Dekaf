@@ -766,6 +766,51 @@ public ref struct KafkaProtocolReader
         return 0; // Unreachable
     }
 
+    /// <summary>
+    /// Reads a ZigZag varint from <paramref name="span"/> at <paramref name="position"/> and advances it,
+    /// with the same errors as <see cref="ReadVarInt()"/>. Lets a caller walk an already-bounded span
+    /// without constructing a reader over it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int ReadVarInt(ReadOnlySpan<byte> span, ref int position)
+    {
+        if ((uint)position < (uint)span.Length)
+        {
+            byte b0 = span[position];
+            if ((b0 & 0x80) == 0)
+            {
+                position++;
+                return ZigZagDecode(b0);
+            }
+        }
+
+        return ZigZagDecode(ReadVarUIntSlow(span, ref position));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static uint ReadVarUIntSlow(ReadOnlySpan<byte> span, ref int position)
+    {
+        uint result = 0;
+        for (int shift = 0; shift < 35; shift += 7)
+        {
+            if ((uint)position >= (uint)span.Length)
+            {
+                ThrowInsufficientData();
+            }
+
+            byte b = span[position++];
+            result |= (uint)(b & 0x7F) << shift;
+            if ((b & 0x80) == 0)
+            {
+                ThrowIfVarUIntOverflows(b, shift);
+                return result;
+            }
+        }
+
+        ThrowMalformedVarInt();
+        return 0;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int ZigZagDecode(uint value)
     {
