@@ -81,6 +81,73 @@ public sealed class ConsumerFetchPoolsTests
     }
 
     [Test]
+    public async Task RecyclingList_ReusesEntriesItHeldWhenReturned()
+    {
+        var list = new ConsumerFetchPools.RecyclingList<FetchRequestPartition>();
+        ConsumerFetchPools.AddFetchRequestPartition(list, 0, 10, 1, 1, -1, 1024);
+        ConsumerFetchPools.AddFetchRequestPartition(list, 1, 20, 1, 1, -1, 1024);
+        FetchRequestPartition first = list[0];
+        FetchRequestPartition second = list[1];
+
+        ConsumerFetchPools.RecyclingList<FetchRequestPartition>.Recycle(list);
+        ConsumerFetchPools.AddFetchRequestPartition(list, 5, 50, 3, 2, 7, 2048);
+        ConsumerFetchPools.RecyclingList<FetchRequestPartition>.Recycle(list);
+        ConsumerFetchPools.AddFetchRequestPartition(list, 6, 60, 4, 3, 8, 4096);
+        ConsumerFetchPools.AddFetchRequestPartition(list, 7, 70, 5, 4, 9, 8192);
+        ConsumerFetchPools.AddFetchRequestPartition(list, 8, 80, 6, 5, 10, 16384);
+
+        await Assert.That(list.Count).IsEqualTo(3);
+        await Assert.That(list[0]).IsSameReferenceAs(first);
+        await Assert.That(list[1]).IsSameReferenceAs(second);
+        await Assert.That(list[2]).IsNotSameReferenceAs(first).And.IsNotSameReferenceAs(second);
+        await Assert.That(list[0].Partition).IsEqualTo(6);
+        await Assert.That(list[0].FetchOffset).IsEqualTo(60);
+        await Assert.That(list[0].CurrentLeaderEpoch).IsEqualTo(4);
+        await Assert.That(list[0].LastFetchedEpoch).IsEqualTo(3);
+        await Assert.That(list[0].LogStartOffset).IsEqualTo(8);
+        await Assert.That(list[0].PartitionMaxBytes).IsEqualTo(4096);
+        await Assert.That(list[1].FetchOffset).IsEqualTo(70);
+        await Assert.That(list[2].FetchOffset).IsEqualTo(80);
+    }
+
+    [Test]
+    public async Task BuildFetchRequestTopics_LargeRange_HitsForEqualListAndRebuildsForChangedList()
+    {
+        await using IKafkaConsumer<string, string> built = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithGroupId("group-a")
+            .Build();
+        var consumer = (KafkaConsumer<string, string>)built;
+        var partitions = new List<TopicPartition>();
+        for (int i = 0; i < 20; i++)
+        {
+            partitions.Add(new TopicPartition("topic-a", i));
+        }
+
+        List<TopicPartition> reordered = [.. partitions];
+        reordered.Reverse();
+        List<TopicPartition> changed = [.. partitions];
+        changed[19] = new TopicPartition("topic-c", 0);
+
+        List<FetchRequestTopic> miss = InvokeBuildFetchRequestTopics(consumer, partitions);
+        ConsumerFetchPools.ReturnFetchRequestTopics(miss);
+        List<FetchRequestTopic> sameList = InvokeBuildFetchRequestTopics(consumer, partitions);
+        string sameListPartitions = GetSortedTopicPartitions(sameList);
+        ConsumerFetchPools.ReturnFetchRequestTopics(sameList);
+        List<FetchRequestTopic> equalList = InvokeBuildFetchRequestTopics(consumer, reordered);
+        string equalListPartitions = GetSortedTopicPartitions(equalList);
+        ConsumerFetchPools.ReturnFetchRequestTopics(equalList);
+        List<FetchRequestTopic> changedList = InvokeBuildFetchRequestTopics(consumer, changed);
+        string changedListPartitions = GetSortedTopicPartitions(changedList);
+        ConsumerFetchPools.ReturnFetchRequestTopics(changedList);
+
+        await Assert.That(equalListPartitions).IsEqualTo(sameListPartitions);
+        await Assert.That(changedListPartitions).Contains("topic-c:0");
+        await Assert.That(changedListPartitions).DoesNotContain("topic-a:19");
+        await Assert.That(GetFetchRequestTemplateCacheCount(consumer)).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task BuildFetchRequestTopics_CacheMissAndCacheHit_ReturnPooledLists()
     {
         await using IKafkaConsumer<string, string> built = Kafka.CreateConsumer<string, string>()
@@ -415,6 +482,13 @@ public sealed class ConsumerFetchPoolsTests
     private static string GetPartitionOrder(IReadOnlyList<FetchRequestTopic> topics)
     {
         return string.Join(',', topics.SelectMany(static topic => topic.Partitions).Select(static partition => partition.Partition));
+    }
+
+    private static string GetSortedTopicPartitions(IReadOnlyList<FetchRequestTopic> topics)
+    {
+        return string.Join(',', topics
+            .SelectMany(static topic => topic.Partitions.Select(partition => $"{topic.Topic}:{partition.Partition}"))
+            .Order(StringComparer.Ordinal));
     }
 
     private static string GetTopicPartitionOrder(IReadOnlyList<FetchRequestTopic> topics)

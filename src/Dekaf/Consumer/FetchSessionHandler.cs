@@ -18,6 +18,15 @@ internal sealed class FetchSessionHandler
     private ClusterMetadataSnapshot? _responseMetadataSnapshot;
     private ClusterMetadataSnapshot? _lastBuildMetadataSnapshot;
     private bool _lastBuildWasFull;
+    // True from a build until a successful response moves its partitions into the session.
+    private bool _hasUnappliedDesiredPartitions;
+    // Incremental request scratch, reused by every build: the topic list a build returns, the
+    // per-topic changed partition lists, and topic entries for topics where only some changed.
+    private readonly List<FetchRequestTopic> _changedTopics = [];
+    private readonly List<List<FetchRequestPartition>> _changedPartitionLists = [];
+    private int _changedPartitionListsInUse;
+    private readonly List<FetchRequestTopic> _partialTopics = [];
+    private int _partialTopicsInUse;
     private int _consecutiveSessionResets;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -58,15 +67,47 @@ internal sealed class FetchSessionHandler
     {
         _responseMetadataSnapshot = _sessionMetadataSnapshot;
         _lastBuildMetadataSnapshot = metadataSnapshot;
-        Dictionary<TopicPartition, CachedPartitionData> desiredPartitions = FlattenDesiredPartitions(desiredTopics);
-        _lastDesiredPartitions = desiredPartitions;
+
+        // A request is full when there is no session, or the session needs a new epoch 0.
+        bool isFull = _sessionId == 0 || _nextEpoch == InitialSessionEpoch;
+        Dictionary<TopicPartition, CachedPartitionData> desiredPartitions = _lastDesiredPartitions;
+        desiredPartitions.Clear();
+        _hasUnappliedDesiredPartitions = true;
+        ResetChangedTopics();
+
+        for (int topicIndex = 0; topicIndex < desiredTopics.Count; topicIndex++)
+        {
+            FetchRequestTopic topic = desiredTopics[topicIndex];
+            string topicName = ResolveTopicName(topic, metadataSnapshot);
+            IReadOnlyList<FetchRequestPartition> partitions = topic.Partitions;
+            List<FetchRequestPartition>? changed = isFull ? null : RentChangedPartitionList();
+
+            for (int partitionIndex = 0; partitionIndex < partitions.Count; partitionIndex++)
+            {
+                FetchRequestPartition partition = partitions[partitionIndex];
+                var tp = new TopicPartition(topicName, partition.Partition);
+                var desired = CachedPartitionData.From(partition);
+                desiredPartitions[tp] = desired;
+
+                if (changed is not null
+                    && (!_sessionPartitions.TryGetValue(tp, out CachedPartitionData cached) || cached != desired))
+                {
+                    changed.Add(partition);
+                }
+            }
+
+            if (changed is not null)
+            {
+                AddChangedTopic(topic, topicName, changed, partitions.Count);
+            }
+        }
 
         if (desiredPartitions.Count == 0 && _sessionId != 0)
         {
             return Close();
         }
 
-        if (_sessionId == 0 || _nextEpoch == InitialSessionEpoch)
+        if (isFull)
         {
             _lastBuildWasFull = true;
             return new FetchSessionBuildResult(
@@ -77,30 +118,69 @@ internal sealed class FetchSessionHandler
                 IsFull: true);
         }
 
-        var changed = new List<(string Topic, Guid TopicId, FetchRequestPartition Partition)>();
-        foreach (FetchRequestTopic topic in desiredTopics)
-        {
-            string topicName = ResolveTopicName(topic, metadataSnapshot);
-            foreach (FetchRequestPartition partition in topic.Partitions)
-            {
-                var tp = new TopicPartition(topicName, partition.Partition);
-                var desired = CachedPartitionData.From(partition);
-                if (!_sessionPartitions.TryGetValue(tp, out CachedPartitionData cached) || cached != desired)
-                {
-                    changed.Add((topicName, topic.TopicId, partition));
-                }
-            }
-        }
-
-        List<ForgottenTopic> forgotten = BuildForgottenTopicsData(desiredPartitions, metadataSnapshot);
+        List<ForgottenTopic>? forgotten = BuildForgottenTopicsData(desiredPartitions, metadataSnapshot);
         _lastBuildWasFull = false;
 
         return new FetchSessionBuildResult(
             _sessionId,
             _nextEpoch,
-            BuildTopics(changed),
-            forgotten.Count == 0 ? null : forgotten,
+            _changedTopics,
+            forgotten,
             IsFull: false);
+    }
+
+    /// <summary>
+    /// Clears the incremental topic list that the previous build returned. The caller holds the
+    /// session gate from build to response, so that request has been written by now.
+    /// </summary>
+    private void ResetChangedTopics()
+    {
+        _changedTopics.Clear();
+        for (int i = 0; i < _changedPartitionListsInUse; i++)
+        {
+            _changedPartitionLists[i].Clear();
+        }
+
+        _changedPartitionListsInUse = 0;
+        _partialTopicsInUse = 0;
+    }
+
+    private List<FetchRequestPartition> RentChangedPartitionList()
+    {
+        if (_changedPartitionListsInUse == _changedPartitionLists.Count)
+        {
+            _changedPartitionLists.Add([]);
+        }
+
+        return _changedPartitionLists[_changedPartitionListsInUse++];
+    }
+
+    private void AddChangedTopic(
+        FetchRequestTopic topic,
+        string topicName,
+        List<FetchRequestPartition> changed,
+        int desiredPartitionCount)
+    {
+        if (changed.Count == 0)
+        {
+            return;
+        }
+
+        // Every partition changed: the desired topic already is the incremental entry.
+        if (changed.Count == desiredPartitionCount && string.Equals(topic.Topic, topicName, StringComparison.Ordinal))
+        {
+            _changedTopics.Add(topic);
+            return;
+        }
+
+        if (_partialTopicsInUse == _partialTopics.Count)
+        {
+            _partialTopics.Add(new FetchRequestTopic { Partitions = changed });
+        }
+
+        FetchRequestTopic partial = _partialTopics[_partialTopicsInUse++];
+        partial.Reinitialize(topicName, topic.TopicId, changed);
+        _changedTopics.Add(partial);
     }
 
     public bool HandleResponse(FetchResponse response)
@@ -117,9 +197,12 @@ internal sealed class FetchSessionHandler
         // incremental one for a session that no longer exists.
         _sessionId = response.SessionId;
 
-        if (_lastBuildWasFull || _sessionId != 0)
+        if ((_lastBuildWasFull || _sessionId != 0) && _hasUnappliedDesiredPartitions)
         {
-            _sessionPartitions = new Dictionary<TopicPartition, CachedPartitionData>(_lastDesiredPartitions);
+            // The broker's session now holds the last build's positions. Swap rather than copy;
+            // the next build clears the old session dictionary before reusing it.
+            (_sessionPartitions, _lastDesiredPartitions) = (_lastDesiredPartitions, _sessionPartitions);
+            _hasUnappliedDesiredPartitions = false;
         }
 
         _sessionMetadataSnapshot = _lastBuildMetadataSnapshot;
@@ -146,6 +229,7 @@ internal sealed class FetchSessionHandler
         _nextEpoch = InitialSessionEpoch;
         _sessionPartitions.Clear();
         _lastDesiredPartitions.Clear();
+        _hasUnappliedDesiredPartitions = false;
         _sessionMetadataSnapshot = null;
         _responseMetadataSnapshot = null;
         _lastBuildMetadataSnapshot = null;
@@ -189,7 +273,7 @@ internal sealed class FetchSessionHandler
         Reset();
     }
 
-    private List<ForgottenTopic> BuildForgottenTopicsData(
+    private List<ForgottenTopic>? BuildForgottenTopicsData(
         Dictionary<TopicPartition, CachedPartitionData> desiredPartitions,
         ClusterMetadataSnapshot? metadataSnapshot)
     {
@@ -213,7 +297,7 @@ internal sealed class FetchSessionHandler
 
         if (forgottenPartitions is null)
         {
-            return [];
+            return null;
         }
 
         var result = new List<ForgottenTopic>(forgottenPartitions.Count);
@@ -227,51 +311,6 @@ internal sealed class FetchSessionHandler
                         ? topicInfo.TopicId
                         : Guid.Empty,
                 Partitions = [.. kvp.Value]
-            });
-        }
-
-        return result;
-    }
-
-    private static Dictionary<TopicPartition, CachedPartitionData> FlattenDesiredPartitions(
-        IReadOnlyList<FetchRequestTopic> desiredTopics)
-    {
-        var result = new Dictionary<TopicPartition, CachedPartitionData>();
-        foreach (FetchRequestTopic topic in desiredTopics)
-        {
-            string topicName = topic.Topic ?? string.Empty;
-            foreach (FetchRequestPartition partition in topic.Partitions)
-            {
-                result[new TopicPartition(topicName, partition.Partition)] = CachedPartitionData.From(partition);
-            }
-        }
-
-        return result;
-    }
-
-    private static List<FetchRequestTopic> BuildTopics(
-        List<(string Topic, Guid TopicId, FetchRequestPartition Partition)> partitions)
-    {
-        var byTopic = new Dictionary<string, (Guid TopicId, List<FetchRequestPartition> Partitions)>();
-        foreach ((string topic, Guid topicId, FetchRequestPartition partition) in partitions)
-        {
-            if (!byTopic.TryGetValue(topic, out (Guid TopicId, List<FetchRequestPartition> Partitions) entry))
-            {
-                entry = (topicId, []);
-                byTopic[topic] = entry;
-            }
-
-            entry.Partitions.Add(partition);
-        }
-
-        var result = new List<FetchRequestTopic>(byTopic.Count);
-        foreach ((string? topic, (Guid TopicId, List<FetchRequestPartition> Partitions) entry) in byTopic)
-        {
-            result.Add(new FetchRequestTopic
-            {
-                Topic = topic,
-                TopicId = entry.TopicId,
-                Partitions = entry.Partitions
             });
         }
 

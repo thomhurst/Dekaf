@@ -46,6 +46,98 @@ public sealed class FetchSessionHandlerTests
     }
 
     [Test]
+    public async Task Build_IncrementalEveryPartitionOfATopicChanged_ReusesTheDesiredTopic()
+    {
+        var handler = new FetchSessionHandler();
+        handler.Build(Topics(("topic-a", 0, 100, 1024), ("topic-a", 1, 200, 1024)), clusterMetadata: null);
+        handler.HandleResponse(Response(sessionId: 42));
+
+        List<FetchRequestTopic> advanced = Topics(("topic-a", 0, 101, 1024), ("topic-a", 1, 201, 1024));
+        FetchSessionBuildResult build = handler.Build(advanced, clusterMetadata: null);
+
+        await Assert.That(build.IsFull).IsFalse();
+        await Assert.That(build.Topics).Count().IsEqualTo(1);
+        await Assert.That(build.Topics[0]).IsSameReferenceAs(advanced[0]);
+    }
+
+    [Test]
+    public async Task Build_RepeatedIncrementalBuilds_ReturnOnlyEachBuildsChanges()
+    {
+        var handler = new FetchSessionHandler();
+        handler.Build(
+            Topics(("topic-a", 0, 100, 1024), ("topic-a", 1, 200, 1024), ("topic-b", 0, 300, 1024)),
+            clusterMetadata: null);
+        handler.HandleResponse(Response(sessionId: 42));
+
+        FetchSessionBuildResult first = handler.Build(
+            Topics(("topic-a", 0, 101, 1024), ("topic-a", 1, 200, 1024), ("topic-b", 0, 301, 1024)),
+            clusterMetadata: null);
+        string firstChanges = Describe(first.Topics);
+        handler.HandleResponse(Response(sessionId: 42));
+
+        FetchSessionBuildResult second = handler.Build(
+            Topics(("topic-a", 0, 101, 1024), ("topic-a", 1, 202, 1024), ("topic-b", 0, 301, 1024)),
+            clusterMetadata: null);
+        string secondChanges = Describe(second.Topics);
+
+        await Assert.That(firstChanges).IsEqualTo("topic-a:0@101,topic-b:0@301");
+        await Assert.That(secondChanges).IsEqualTo("topic-a:1@202");
+    }
+
+    [Test]
+    public async Task HandleResponse_RepeatedForOneBuild_KeepsTheAcceptedPartitions()
+    {
+        var handler = new FetchSessionHandler();
+        handler.Build(Topics(("topic-a", 0, 100, 1024)), clusterMetadata: null);
+        handler.HandleResponse(Response(sessionId: 42));
+        List<FetchRequestTopic> advanced = Topics(("topic-a", 0, 150, 1024));
+        handler.Build(advanced, clusterMetadata: null);
+
+        handler.HandleResponse(Response(sessionId: 42));
+        handler.HandleResponse(Response(sessionId: 42));
+        FetchSessionBuildResult next = handler.Build(advanced, clusterMetadata: null);
+
+        await Assert.That(next.IsFull).IsFalse();
+        await Assert.That(next.Topics).IsEmpty();
+        await Assert.That(next.ForgottenTopicsData).IsNull();
+    }
+
+    [Test]
+    public async Task BuildAndHandleResponse_SteadyStateIncremental_DoNotAllocate()
+    {
+        var handler = new FetchSessionHandler();
+        List<FetchRequestTopic> initial = Topics(
+            ("topic-a", 0, 100, 1024),
+            ("topic-a", 1, 200, 1024),
+            ("topic-b", 0, 300, 1024));
+        List<FetchRequestTopic> partlyChanged = Topics(
+            ("topic-a", 0, 101, 1024),
+            ("topic-a", 1, 200, 1024),
+            ("topic-b", 0, 301, 1024));
+        FetchResponse accepted = Response(sessionId: 42);
+        handler.Build(initial, clusterMetadata: null);
+        handler.HandleResponse(accepted);
+
+        // Warm the scratch lists and dictionaries, then measure one more alternating round.
+        for (int i = 0; i < 4; i++)
+        {
+            handler.Build(partlyChanged, clusterMetadata: null);
+            handler.HandleResponse(accepted);
+            handler.Build(initial, clusterMetadata: null);
+            handler.HandleResponse(accepted);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        FetchSessionBuildResult build = handler.Build(partlyChanged, clusterMetadata: null);
+        int changedTopics = build.Topics.Count;
+        handler.HandleResponse(accepted);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        await Assert.That(changedTopics).IsEqualTo(2);
+        await Assert.That(allocated).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task HandleResponse_IncrementalAccepted_NextRequestOmitsTheUpdatedPartition()
     {
         // Once the broker accepts an incremental request, its session holds the new position, so
@@ -267,6 +359,37 @@ public sealed class FetchSessionHandlerTests
 
         await Assert.That(resolved).IsTrue();
         await Assert.That(topic).IsEqualTo("topic-a");
+    }
+
+    [Test]
+    public async Task Build_TopicIdentifiedOnlyById_KeysSessionByMetadataName()
+    {
+        var topicId = Guid.NewGuid();
+        ClusterMetadata metadata = Metadata("topic-a", topicId);
+        var handler = new FetchSessionHandler();
+        List<FetchRequestTopic> topics =
+        [
+            new FetchRequestTopic
+            {
+                TopicId = topicId,
+                Partitions = [new FetchRequestPartition { Partition = 0, FetchOffset = 100, PartitionMaxBytes = 1024 }]
+            }
+        ];
+
+        handler.BuildFromSnapshot(topics, metadata.CaptureSnapshot());
+        handler.HandleResponse(Response(sessionId: 42));
+
+        FetchSessionBuildResult unchanged = handler.BuildFromSnapshot(topics, metadata.CaptureSnapshot());
+
+        await Assert.That(unchanged.IsFull).IsFalse();
+        await Assert.That(unchanged.Topics).IsEmpty();
+        await Assert.That(unchanged.ForgottenTopicsData).IsNull();
+    }
+
+    private static string Describe(IReadOnlyList<FetchRequestTopic> topics)
+    {
+        return string.Join(',', topics.SelectMany(static topic => topic.Partitions.Select(
+            partition => $"{topic.Topic}:{partition.Partition}@{partition.FetchOffset}")));
     }
 
     private static FetchResponse Response(int sessionId, ErrorCode errorCode = ErrorCode.None)

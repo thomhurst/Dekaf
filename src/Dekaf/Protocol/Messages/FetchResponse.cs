@@ -637,10 +637,9 @@ public sealed class FetchResponsePartition
         LeaderIdAndEpoch? currentLeader = null;
         SnapshotId? snapshotId = null;
 
-        // Use pooled list to avoid per-partition array allocation for aborted transactions
-        IReadOnlyList<AbortedTransaction>? abortedTransactions = null;
-        List<AbortedTransaction> abortedList = s_abortedTxListPool.Rent();
-        bool abortedListReturned = false;
+        // Almost every partition has no aborted transactions, so rent the pooled list only when
+        // the response carries some.
+        List<AbortedTransaction>? abortedList = null;
         List<RecordBatch>? records = null;
         Exception? recordParseError = null;
         AbortedTransactionTracker abortedTracker = default;
@@ -648,25 +647,20 @@ public sealed class FetchResponsePartition
         try
         {
             int abortedCount = FetchRequest.IsFlexibleVersion(version)
-                ? reader.ReadCompactArrayInto(
-                    abortedList,
-                    static (ref KafkaProtocolReader r, short v) => AbortedTransaction.Read(ref r, v),
-                    version)
-                : reader.ReadArrayInto(
-                    abortedList,
-                    static (ref KafkaProtocolReader r, short v) => AbortedTransaction.Read(ref r, v),
-                    version);
+                ? reader.ReadUnsignedVarInt() - 1
+                : reader.ReadInt32();
 
             if (abortedCount > 0)
             {
-                abortedTransactions = abortedList;
+                reader.ValidateReadableLength(abortedCount);
+                abortedList = s_abortedTxListPool.Rent();
+                for (int i = 0; i < abortedCount; i++)
+                {
+                    abortedList.Add(AbortedTransaction.Read(ref reader, version));
+                }
             }
-            else
-            {
-                // No aborted transactions — return the empty list to the pool immediately
-                s_abortedTxListPool.Return(abortedList);
-                abortedListReturned = true;
-            }
+
+            IReadOnlyList<AbortedTransaction>? abortedTransactions = abortedList;
 
             int preferredReadReplica = version >= 11 ? reader.ReadInt32() : -1;
 
@@ -751,7 +745,7 @@ public sealed class FetchResponsePartition
         }
         catch
         {
-            if (!abortedListReturned)
+            if (abortedList is not null)
             {
                 s_abortedTxListPool.Return(abortedList);
             }
