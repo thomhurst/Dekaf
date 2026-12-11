@@ -27,6 +27,9 @@ internal interface IBatchCompletionAwarePartitioner
 internal interface IUniformStickyPartitioner
 {
     bool UsesStickyPartition(string topic, ReadOnlySpan<byte> key, bool keyIsNull);
+    // Resolves the partition and reports whether sticky byte tracking applies, so the producer
+    // evaluates the sticky decision once per record.
+    int Partition(string topic, ReadOnlySpan<byte> key, bool keyIsNull, int partitionCount, out bool usesStickyPartition);
     void OnRecordAppended(string topic, int partition, int bytes, int partitionCount);
     void SetPartitionQueueByteProvider(Func<string, int, long> partitionQueueBytes);
     void SetRackLocalPartitionsProvider(Func<string, string, int, int[]> rackLocalPartitions);
@@ -38,6 +41,15 @@ internal sealed class StickyPartitionTracker
     private const int StateCacheSize = 16;
     private const int StateCacheMask = StateCacheSize - 1;
 
+    // The state GetOrAssign last returned on this thread. The producer appends a record on the
+    // thread that partitioned it, so OnRecordAppended normally reuses this state instead of
+    // looking the topic up again. States name their tracker through _ownerToken rather than a
+    // tracker reference, so after a producer is disposed a thread keeps at most this one small
+    // state alive, never the producer.
+    [ThreadStatic]
+    private static StickyPartitionState? s_lastAssignedState;
+
+    private readonly object _ownerToken = new();
     private readonly ConcurrentDictionary<string, StickyPartitionState> _partitions = new();
     // A state contains its topic, so each cache slot is published with one atomic reference
     // write. Multi-topic misses never serialize on a writer lock.
@@ -92,6 +104,7 @@ internal sealed class StickyPartitionTracker
     public int GetOrAssign(string topic, int partitionCount)
     {
         StickyPartitionState state = GetOrCreateAssignedState(topic, partitionCount);
+        s_lastAssignedState = state;
 
         while (true)
         {
@@ -138,29 +151,48 @@ internal sealed class StickyPartitionTracker
 
     private void RecordStickyBytes(string topic, int partition, int bytes, int partitionCount, int stickyBatchSize)
     {
-        StickyPartitionState state = GetOrCreateStateWithPartition(topic, partition);
+        StickyPartitionState? state = s_lastAssignedState;
+        if (state is null
+            || !ReferenceEquals(state.OwnerToken, _ownerToken)
+            || !string.Equals(state.Topic, topic, StringComparison.Ordinal))
+        {
+            state = GetOrCreateStateWithPartition(topic, partition);
+        }
+
+        // A record resolved before the last rotation does not count toward the new partition.
+        if (UnpackPartition(Volatile.Read(ref state.PackedState)) != partition)
+        {
+            return;
+        }
+
+        // One atomic add per record, like Java's BuiltInPartitioner. The byte count occupies the
+        // low 32 bits and never carries into the partition: the count is rotated away once it
+        // reaches stickyBatchSize (at most int.MaxValue), so it stays below 2^32 unless more
+        // than 2 GiB of records race past the threshold at once. A record whose partition
+        // rotated between the check above and this add counts toward the new partition, which
+        // only brings its rotation forward by the few records in flight.
+        long packedState = Interlocked.Add(ref state.PackedState, bytes);
+        if (UnpackPartition(packedState) == partition && UnpackProducedBytes(packedState) >= (uint)stickyBatchSize)
+        {
+            RotateFull(state, topic, partition, partitionCount, stickyBatchSize);
+        }
+    }
+
+    // Runs once per sticky batch. Concurrent adds only change the byte count, so the loop
+    // retries the swap without choosing another partition, and stops once another thread rotates.
+    private void RotateFull(StickyPartitionState state, string topic, int partition, int partitionCount, int stickyBatchSize)
+    {
+        int nextPartition = NextPartition(topic, partitionCount, partition);
+        long nextState = PackState(nextPartition, producedBytes: 0);
         while (true)
         {
             long packedState = Volatile.Read(ref state.PackedState);
-            if (UnpackPartition(packedState) != partition)
+            if (UnpackPartition(packedState) != partition
+                || UnpackProducedBytes(packedState) < (uint)stickyBatchSize)
             {
                 return;
             }
 
-            int producedBytes = SaturatingAdd(UnpackProducedBytes(packedState), bytes);
-            if (producedBytes < stickyBatchSize)
-            {
-                long updatedState = PackState(partition, producedBytes);
-                if (Interlocked.CompareExchange(ref state.PackedState, updatedState, packedState) == packedState)
-                {
-                    return;
-                }
-
-                continue;
-            }
-
-            int nextPartition = NextPartition(topic, partitionCount, partition);
-            long nextState = PackState(nextPartition, producedBytes: 0);
             if (Interlocked.CompareExchange(ref state.PackedState, nextState, packedState) == packedState)
             {
                 return;
@@ -585,7 +617,7 @@ internal sealed class StickyPartitionTracker
             return state;
         }
 
-        var created = new StickyPartitionState(topic, NextPartition(topic, partitionCount, currentPartition: null));
+        var created = new StickyPartitionState(_ownerToken, topic, NextPartition(topic, partitionCount, currentPartition: null));
         state = _partitions.GetOrAdd(topic, created);
         CacheState(topic, state);
         return state;
@@ -604,7 +636,7 @@ internal sealed class StickyPartitionTracker
             return state;
         }
 
-        var created = new StickyPartitionState(topic, initialPartition);
+        var created = new StickyPartitionState(_ownerToken, topic, initialPartition);
         state = _partitions.GetOrAdd(topic, created);
         CacheState(topic, state);
         return state;
@@ -626,10 +658,18 @@ internal sealed class StickyPartitionTracker
         Volatile.Write(ref _stateCache[GetStateCacheIndex(topic)], state);
     }
 
+    // Hashes content rather than identity, so equal topic strings from different instances
+    // share a slot instead of evicting each other. Collisions only fall back to the dictionary.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int GetStateCacheIndex(string topic)
     {
-        return RuntimeHelpers.GetHashCode(topic) & StateCacheMask;
+        int length = topic.Length;
+        if (length == 0)
+        {
+            return 0;
+        }
+
+        return (length + (topic[length - 1] * 7) + (topic[length >> 1] * 13)) & StateCacheMask;
     }
 
     private bool IsUnavailable(string topic, int partition, long queueSize)
@@ -668,14 +708,9 @@ internal sealed class StickyPartitionTracker
         return (int)(packedState >> 32);
     }
 
-    private static int UnpackProducedBytes(long packedState)
+    private static uint UnpackProducedBytes(long packedState)
     {
-        return (int)(packedState & 0x7fff_ffff);
-    }
-
-    private static int SaturatingAdd(int left, int right)
-    {
-        return left > int.MaxValue - right ? int.MaxValue : left + right;
+        return unchecked((uint)packedState);
     }
 
     private static long SaturatingAdd(long left, long right)
@@ -684,8 +719,9 @@ internal sealed class StickyPartitionTracker
         return result < left ? long.MaxValue : result;
     }
 
-    private sealed class StickyPartitionState(string topic, int partition)
+    private sealed class StickyPartitionState(object ownerToken, string topic, int partition)
     {
+        public readonly object OwnerToken = ownerToken;
         public readonly string Topic = topic;
         public long PackedState = PackState(partition, producedBytes: 0);
     }
@@ -750,13 +786,7 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
             return 0;
         }
 
-        if (UsesStickyPartition(topic, key, keyIsNull))
-        {
-            return _stickyPartitionTracker.GetOrAssign(topic, partitionCount);
-        }
-
-        // Kafka-compatible Murmur2 partitioning for keyed messages.
-        return key.IsEmpty ? Murmur2.PartitionEmptyKey(partitionCount) : Murmur2.Partition(key, partitionCount);
+        return PartitionMultiple(topic, key, partitionCount, UsesStickyPartition(topic, key, keyIsNull));
     }
 
     /// <summary>
@@ -770,6 +800,29 @@ public sealed class DefaultPartitioner : IPartitioner, IBatchCompletionAwarePart
     bool IUniformStickyPartitioner.UsesStickyPartition(string topic, ReadOnlySpan<byte> key, bool keyIsNull)
     {
         return UsesStickyPartition(topic, key, keyIsNull);
+    }
+
+    int IUniformStickyPartitioner.Partition(
+        string topic,
+        ReadOnlySpan<byte> key,
+        bool keyIsNull,
+        int partitionCount,
+        out bool usesStickyPartition)
+    {
+        usesStickyPartition = UsesStickyPartition(topic, key, keyIsNull);
+        return partitionCount == 1 ? 0 : PartitionMultiple(topic, key, partitionCount, usesStickyPartition);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int PartitionMultiple(string topic, ReadOnlySpan<byte> key, int partitionCount, bool usesStickyPartition)
+    {
+        if (usesStickyPartition)
+        {
+            return _stickyPartitionTracker.GetOrAssign(topic, partitionCount);
+        }
+
+        // Kafka-compatible Murmur2 partitioning for keyed messages.
+        return key.IsEmpty ? Murmur2.PartitionEmptyKey(partitionCount) : Murmur2.Partition(key, partitionCount);
     }
 
     void IUniformStickyPartitioner.OnRecordAppended(string topic, int partition, int bytes, int partitionCount)
@@ -862,12 +915,7 @@ public sealed class StickyPartitioner : IPartitioner, IBatchCompletionAwareParti
             return 0;
         }
 
-        if (UsesStickyPartition(key, keyIsNull))
-        {
-            return _stickyPartitionTracker.GetOrAssign(topic, partitionCount);
-        }
-
-        return Murmur2.Partition(key, partitionCount);
+        return PartitionMultiple(topic, key, partitionCount, UsesStickyPartition(key, keyIsNull));
     }
 
     /// <summary>
@@ -881,6 +929,25 @@ public sealed class StickyPartitioner : IPartitioner, IBatchCompletionAwareParti
     bool IUniformStickyPartitioner.UsesStickyPartition(string topic, ReadOnlySpan<byte> key, bool keyIsNull)
     {
         return UsesStickyPartition(key, keyIsNull);
+    }
+
+    int IUniformStickyPartitioner.Partition(
+        string topic,
+        ReadOnlySpan<byte> key,
+        bool keyIsNull,
+        int partitionCount,
+        out bool usesStickyPartition)
+    {
+        usesStickyPartition = UsesStickyPartition(key, keyIsNull);
+        return partitionCount == 1 ? 0 : PartitionMultiple(topic, key, partitionCount, usesStickyPartition);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int PartitionMultiple(string topic, ReadOnlySpan<byte> key, int partitionCount, bool usesStickyPartition)
+    {
+        return usesStickyPartition
+            ? _stickyPartitionTracker.GetOrAssign(topic, partitionCount)
+            : Murmur2.Partition(key, partitionCount);
     }
 
     void IUniformStickyPartitioner.OnRecordAppended(string topic, int partition, int bytes, int partitionCount)
@@ -1053,8 +1120,25 @@ public sealed class Fnv1ARandomPartitioner : IPartitioner
     }
 }
 
+// Draws from Random.Shared's per-thread generators on .NET 6+, so producer threads never contend
+// on one counter. netstandard2.0 has no thread-safe shared generator and keeps an atomic Weyl
+// sequence.
 internal sealed class RandomPartitionSelector
 {
+#if NET6_0_OR_GREATER
+    // Instance methods keep one call shape with the netstandard2.0 build, which needs state.
+#pragma warning disable CA1822
+    public int NextPartition(int partitionCount)
+    {
+        return partitionCount == 1 ? 0 : Random.Shared.Next(partitionCount);
+    }
+
+    public ulong NextUInt64()
+    {
+        return unchecked((ulong)Random.Shared.NextInt64(long.MinValue, long.MaxValue));
+    }
+#pragma warning restore CA1822
+#else
     private const int GoldenRatioIncrement = unchecked((int)0x9e3779b9);
     private const uint MixMultiplier1 = 0x7feb352d;
     private const uint MixMultiplier2 = 0x846ca68b;
@@ -1090,6 +1174,7 @@ internal sealed class RandomPartitionSelector
         value = (value ^ (value >> 27)) * MixMultiplier64B;
         return value ^ (value >> 31);
     }
+#endif
 }
 
 internal static class LibrdkafkaCrc32

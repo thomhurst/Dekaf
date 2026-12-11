@@ -25,6 +25,15 @@ public class PartitionerBenchmarks
         "partitioner-hot-path-10",
         "partitioner-hot-path-11"
     ];
+    // Equal topic names from separate string instances, as when callers build topic names at
+    // runtime instead of passing one interned literal.
+    private static readonly string[] s_topicCopies =
+    [
+        new(Topic.AsSpan()),
+        new(Topic.AsSpan()),
+        new(Topic.AsSpan()),
+        new(Topic.AsSpan())
+    ];
     private readonly IPartitioner _baselinePartitioner = new HashingDefaultPartitioner();
     private readonly IPartitioner _partitioner = new DefaultPartitioner();
     private readonly DefaultPartitioner _repartitioner = new();
@@ -107,6 +116,29 @@ public class PartitionerBenchmarks
         for (int i = 0; i < 1_000; i++)
         {
             string topic = s_topics[i % s_topics.Length];
+            int partition = _partitioner.Partition(
+                topic,
+                ReadOnlySpan<byte>.Empty,
+                keyIsNull: true,
+                PartitionCount);
+            _uniformPartitioner.OnRecordAppended(
+                topic,
+                partition,
+                bytes: 1_000,
+                PartitionCount);
+            result ^= partition;
+        }
+
+        return result;
+    }
+
+    [Benchmark(OperationsPerInvoke = 1_000)]
+    public int PartitionAndRecordNullKeysWithCopiedTopicNames()
+    {
+        int result = 0;
+        for (int i = 0; i < 1_000; i++)
+        {
+            string topic = s_topicCopies[i & 3];
             int partition = _partitioner.Partition(
                 topic,
                 ReadOnlySpan<byte>.Empty,
