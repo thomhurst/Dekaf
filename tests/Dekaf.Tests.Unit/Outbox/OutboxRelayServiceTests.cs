@@ -633,11 +633,48 @@ public class OutboxRelayServiceTests
         }
     }
 
+    [Test]
+    public async Task RepeatedEmptyBatches_WithHasMore_AreReadTwicePerPollInterval()
+    {
+        var time = new ManualTimeProvider();
+        using var notifier = new OutboxNotifier(time);
+        // A store that keeps cutting every read to nothing while reporting more rows must not
+        // spin the relay: two reads, then the bucket waits for the next poll.
+        var store = new PagedStore(pageSize: 10, reportsMore: true) { EmptyReads = 4 };
+        store.Inner.Enqueue(Row(1), Row(2));
+        var publisher = new FakePublisher();
+        var options = new OutboxRelayOptions { MaxPublishDuration = TimeSpan.FromSeconds(5) };
+        using var relay = new OutboxRelayService(store, publisher, options,
+            NullLogger<OutboxRelayService>.Instance, time, notifier);
+        await relay.StartAsync(CancellationToken.None);
+        try
+        {
+            await time.WaitForTimerAsync(options.PollInterval);
+            await Assert.That(store.Reads).IsEqualTo(2);
+            await Assert.That(store.Inner.Rows(0).Count).IsEqualTo(2);
+
+            time.Advance(options.PollInterval);
+            await time.WaitForTimerAsync(options.PollInterval);
+            await Assert.That(store.Reads).IsEqualTo(4);
+            await Assert.That(store.Inner.Rows(0).Count).IsEqualTo(2);
+
+            time.Advance(options.PollInterval);
+            await store.Inner.WaitForEmptyAsync(s_signalTimeout);
+            await Assert.That(publisher.PublishedIds.ToArray()).IsEquivalentTo(new long[] { 1, 2 });
+        }
+        finally
+        {
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
+        }
+    }
+
     /// <summary>
     /// Returns at most <c>pageSize</c> rows per fetch, as a store bounded by a page size does.
     /// </summary>
     private sealed class PagedStore(int pageSize, bool reportsMore) : IOutboxStore, IOutboxBatchStore
     {
+        private int _reads;
+
         public FakeStore Inner
         {
             get;
@@ -647,6 +684,8 @@ public class OutboxRelayServiceTests
         {
             get; set;
         }
+
+        public int Reads => Volatile.Read(ref _reads);
 
         public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(
             OutboxLeaseRequest request, CancellationToken cancellationToken = default)
@@ -669,6 +708,7 @@ public class OutboxRelayServiceTests
         public async ValueTask<OutboxBatch> GetNextBatchWithContinuationAsync(
             int bucket, int maxCount, CancellationToken cancellationToken = default)
         {
+            Interlocked.Increment(ref _reads);
             if (EmptyReads > 0)
             {
                 EmptyReads--;
