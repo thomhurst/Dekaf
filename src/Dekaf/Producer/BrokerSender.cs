@@ -1734,14 +1734,16 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             connectionBuckets[c].Generations = new int[maxCoalesce];
         }
 
-        var sendTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        CancellationTokenSource[] singleConnectionFireAndForgetTimeoutCts = _options.Acks == Acks.None
+        // Send budgets are reused across sends and armed only when a send observes them
+        // (see SendTimeout), so steady-state acked sends make no timer-queue calls.
+        var sendTimeout = new SendTimeout(SendCoalescedTimeoutMs, cancellationToken);
+        SendTimeout[] singleConnectionFireAndForgetTimeouts = _options.Acks == Acks.None
             ? new[]
             {
-                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken),
-                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+                new SendTimeout(SendCoalescedTimeoutMs, cancellationToken),
+                new SendTimeout(SendCoalescedTimeoutMs, cancellationToken)
             }
-            : Array.Empty<CancellationTokenSource>();
+            : Array.Empty<SendTimeout>();
         var pendingSingleConnectionFireAndForgetSend = default(ValueTask);
         bool hasPendingSingleConnectionFireAndForgetSend = false;
         int nextSingleConnectionFireAndForgetSlot = 0;
@@ -1757,15 +1759,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // failures can complete concurrently, so PrepareDeferredNetworkRetry protects it.
         HashSet<string>? retryMetadataRefreshTopics = null;
 
-        // Per-connection timeout CTS for multi-connection mode, reused with TryReset()
-        // to avoid per-send CTS allocation (same pattern as sendTimeoutCts for single-connection).
-        // Entries beyond the current connection count are created lazily on scale-up.
-        CancellationTokenSource[] bucketTimeoutCts = connectionCapacity > 1
-            ? new CancellationTokenSource[connectionCapacity]
-            : Array.Empty<CancellationTokenSource>();
-        for (int c = 0; c < _connectionCount && c < bucketTimeoutCts.Length; c++)
+        // Per-connection send budgets for multi-connection mode, reused across sends like
+        // sendTimeout for single-connection. Entries beyond the current connection count are
+        // created lazily on scale-up.
+        SendTimeout[] bucketTimeouts = connectionCapacity > 1
+            ? new SendTimeout[connectionCapacity]
+            : Array.Empty<SendTimeout>();
+        for (int c = 0; c < _connectionCount && c < bucketTimeouts.Length; c++)
         {
-            bucketTimeoutCts[c] = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            bucketTimeouts[c] = new SendTimeout(SendCoalescedTimeoutMs, cancellationToken);
         }
 
         // Register shutdown token once — persists for the lifetime of the send loop.
@@ -1967,7 +1969,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 connectionBuckets[i].Generations = new int[maxCoalesce];
                             }
 
-                            bucketTimeoutCts[i] ??= CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                            bucketTimeouts[i] ??= new SendTimeout(SendCoalescedTimeoutMs, cancellationToken);
                         }
                     }
                 }
@@ -2447,8 +2449,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 // carry-over while other partitions can still use the open slot.
                                 MutePartitionsForSend(batchesToSend, countToSend);
 
-                                ResetBucketTimeout(ref singleConnectionFireAndForgetTimeoutCts[slot],
-                                    cancellationToken);
+                                SendTimeout slotTimeout = singleConnectionFireAndForgetTimeouts[slot];
+                                slotTimeout.Restart();
 
                                 ValueTask currentSend = SendCoalescedAsync(
                                     batchesToSend,
@@ -2456,7 +2458,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                     singleConnectionFireAndForgetScratches[slot],
                                     0,
                                     carryOver,
-                                    singleConnectionFireAndForgetTimeoutCts[slot].Token);
+                                    slotTimeout);
 
                                 if (hasPendingSingleConnectionFireAndForgetSend)
                                 {
@@ -2481,16 +2483,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                             }
                             else
                             {
-                                if (!sendTimeoutCts.TryReset())
-                                {
-                                    sendTimeoutCts.Dispose();
-                                    sendTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                                }
-
-                                sendTimeoutCts.CancelAfter(SendCoalescedTimeoutMs);
+                                sendTimeout.Restart();
 
                                 await SendCoalescedAsync(batchesToSend, countToSend,
-                                        scratches[0], 0, carryOver, sendTimeoutCts.Token)
+                                        scratches[0], 0, carryOver, sendTimeout)
                                     .ConfigureAwait(false);
                             }
 
@@ -2547,9 +2543,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                                 connectionBuckets[c].Dispatch = false;
 
-                                ResetBucketTimeout(ref bucketTimeoutCts[c], cancellationToken);
+                                SendTimeout bucketTimeout = bucketTimeouts[c];
+                                bucketTimeout.Restart();
                                 parallelSends[pendingSendCount++] = SendConnectionBucketAsync(c, connectionBuckets,
-                                    scratches[c], carryOver, metadataRefreshTopics, bucketTimeoutCts[c].Token);
+                                    scratches[c], carryOver, metadataRefreshTopics, bucketTimeout);
                             }
 
                             int completedSends = await AwaitParallelSendsAsync(parallelSends, pendingSendCount)
@@ -2817,15 +2814,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     LogSendLoopFailed(ex, _brokerId);
                 }
 
-                sendTimeoutCts.Dispose();
-                for (int c = 0; c < singleConnectionFireAndForgetTimeoutCts.Length; c++)
+                sendTimeout.Dispose();
+                for (int c = 0; c < singleConnectionFireAndForgetTimeouts.Length; c++)
                 {
-                    singleConnectionFireAndForgetTimeoutCts[c].Dispose();
+                    singleConnectionFireAndForgetTimeouts[c].Dispose();
                 }
 
-                for (int c = 0; c < bucketTimeoutCts.Length; c++)
+                for (int c = 0; c < bucketTimeouts.Length; c++)
                 {
-                    bucketTimeoutCts[c]?.Dispose();
+                    bucketTimeouts[c]?.Dispose();
                 }
 
                 _eventChannel.Writer.TryComplete();
@@ -5467,9 +5464,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         ProduceRequestScratch scratch,
         int connectionIndex,
         PartitionCarryOver carryOver,
-        CancellationToken cancellationToken,
+        SendTimeout sendTimeout,
         HashSet<string>? metadataRefreshTopics = null)
     {
+        if (_options.Acks == Acks.None)
+        {
+            // The fire-and-forget write observes the budget, so it starts with the send.
+            _ = sendTimeout.Arm();
+        }
+
         // Snapshot batch generations before the first await, while this send still has
         // exclusive ownership handed over by the send loop's coalesce step. If the request
         // builder sorts batches in place, it sorts this generation array in lockstep so
@@ -5617,7 +5620,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
             }
 
-            using KafkaConnectionLease connectionLease = await GetConnectionLeaseAtIndexAsync(connectionIndex, cancellationToken)
+            // Steady state leases the pinned connection synchronously and never arms the send
+            // budget: an acked send writes on the sender lifetime token, so only a wait for the
+            // connection observes the budget.
+            using KafkaConnectionLease connectionLease = await GetConnectionLeaseAtIndexAsync(connectionIndex, sendTimeout)
                 .ConfigureAwait(false);
             IKafkaConnection connection = connectionLease.Connection;
             connectionAcquired = true;
@@ -5667,10 +5673,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 {
                     // Use the caller-timeout overload to avoid per-write
                     // CancellationTokenSource + CancellationTokenRegistration allocations.
-                    // The cancellationToken already carries BrokerSender's sendTimeoutCts timeout.
+                    // The send budget, armed when this send started, bounds the write.
                     request.SenderShutdownToken = _cts.Token;
                     await connection.SendFireAndForgetWithCallerTimeoutAsync<ProduceRequest, ProduceResponse>(
-                        request, (short)apiVersion, cancellationToken).ConfigureAwait(false);
+                        request, (short)apiVersion, sendTimeout.Arm()).ConfigureAwait(false);
 
                     // The write is now ordered on the connection. Release the send-time fence
                     // before resource pins so each batch still owns its original partition.
@@ -5874,8 +5880,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)
         {
             // Shutdown — fail batches permanently (no point retrying).
-            // Check _cts (BrokerSender lifetime token) instead of cancellationToken because
-            // the parameter may be a linked timeout CTS. On timeout, we want retry (Z path),
+            // Check _cts (BrokerSender lifetime token) instead of the send budget because
+            // the budget's token is a linked timeout CTS. On timeout, we want retry (Z path),
             // not permanent failure — only true shutdown should permanently fail batches.
             for (int i = 0; i < count; i++)
             {
@@ -6591,21 +6597,6 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     }
 
     /// <summary>
-    /// Resets a per-connection timeout CTS for reuse, or recreates it if TryReset fails.
-    /// Mirrors the single-connection path's sendTimeoutCts reuse pattern.
-    /// </summary>
-    private static void ResetBucketTimeout(ref CancellationTokenSource cts, CancellationToken shutdownToken)
-    {
-        if (!cts.TryReset())
-        {
-            cts.Dispose();
-            cts = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
-        }
-
-        cts.CancelAfter(SendCoalescedTimeoutMs);
-    }
-
-    /// <summary>
     /// Sends a bucket of batches on the specified connection. Rents a pooled array,
     /// acquires the connection, and calls SendCoalescedAsync.
     /// Takes <paramref name="connectionBuckets"/> array + index instead of ref struct
@@ -6616,7 +6607,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         ProduceRequestScratch scratch,
         PartitionCarryOver carryOver,
         HashSet<string> metadataRefreshTopics,
-        CancellationToken cancellationToken)
+        SendTimeout sendTimeout)
     {
         ref ConnectionBucket bucket = ref connectionBuckets[connIdx];
         ReadyBatch[] batchesToSend = ArrayPool<ReadyBatch>.Shared.Rent(bucket.Count);
@@ -6648,7 +6639,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 scratch,
                 connIdx,
                 carryOver,
-                cancellationToken,
+                sendTimeout,
                 metadataRefreshTopics)
             .ConfigureAwait(false);
     }
@@ -6991,29 +6982,42 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     }
 
     /// <summary>
-    /// Leases and returns the pinned connection for the given connection index.
-    /// Each connection slot caches a healthy connection for reuse, while the lease bridges
-    /// selection to request registration so shared-pool retirement cannot dispose it between them.
-    /// </summary>
-    /// <summary>
     /// Leases the connection pinned to <paramref name="connIdx"/>, completing synchronously
-    /// while it is connected. Otherwise waits, under <paramref name="cancellationToken"/>,
-    /// for the slot's pool acquisition, which runs on the sender lifetime token.
+    /// while it is connected. Each connection slot caches a healthy connection for reuse, while
+    /// the lease bridges selection to request registration so shared-pool retirement cannot
+    /// dispose it between them. Only a send that has to wait arms <paramref name="sendTimeout"/>.
     /// </summary>
-    internal async ValueTask<KafkaConnectionLease> GetConnectionLeaseAtIndexAsync(
+    internal ValueTask<KafkaConnectionLease> GetConnectionLeaseAtIndexAsync(
+        int connIdx,
+        SendTimeout sendTimeout)
+    {
+        return TryAcquirePinnedConnectionLease(connIdx, out KafkaConnectionLease lease)
+            ? new ValueTask<KafkaConnectionLease>(lease)
+            : GetConnectionLeaseSlowAsync(connIdx, sendTimeout.Arm());
+    }
+
+    private bool TryAcquirePinnedConnectionLease(int connIdx, out KafkaConnectionLease lease)
+    {
+        IKafkaConnection? conn = _pinnedConnections[connIdx];
+        if (conn is not null && conn.IsConnected)
+        {
+            return KafkaConnectionLease.TryAcquire(conn, out lease);
+        }
+
+        lease = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Waits, under <paramref name="cancellationToken"/>, for the slot's pool acquisition, which
+    /// runs on the sender lifetime token, and leases the connection it returns.
+    /// </summary>
+    private async ValueTask<KafkaConnectionLease> GetConnectionLeaseSlowAsync(
         int connIdx,
         CancellationToken cancellationToken)
     {
         while (true)
         {
-            IKafkaConnection? conn = _pinnedConnections[connIdx];
-            if (conn is not null
-                && conn.IsConnected
-                && KafkaConnectionLease.TryAcquire(conn, out KafkaConnectionLease pinnedLease))
-            {
-                return pinnedLease;
-            }
-
             Task<IKafkaConnection>? pending = _pendingConnections[connIdx];
             bool startedHere = pending is null;
             if (pending is null)
@@ -7058,6 +7062,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // The pool handed out a retiring connection; give it a moment to publish the
             // replacement before asking again.
             await Task.Delay(s_leaseRetryDelay, cancellationToken).ConfigureAwait(false);
+
+            if (TryAcquirePinnedConnectionLease(connIdx, out lease))
+            {
+                return lease;
+            }
         }
     }
 
