@@ -645,10 +645,12 @@ public sealed class DynamoDbOutboxStoreTests
         });
         var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
+        OutboxBatch batch = await store.GetNextBatchWithContinuationAsync(4, 100);
 
-        // 18 is not published ahead of 17: it waits behind the gap no probe has checked.
-        await Assert.That(string.Join(',', batch.Select(message => message.Id))).IsEqualTo("2,4,6,8,10,12,14,16");
+        // 18 is not published ahead of 17: it waits behind the gap no probe has checked. It is
+        // still pending, so the relay is told to read again rather than wait for a poll.
+        await Assert.That(string.Join(',', batch.Messages.Select(message => message.Id))).IsEqualTo("2,4,6,8,10,12,14,16");
+        await Assert.That(batch.HasMore).IsTrue();
         await Assert.That(queries.Count).IsEqualTo(9);
     }
 
@@ -674,12 +676,125 @@ public sealed class DynamoDbOutboxStoreTests
         });
         var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
+        OutboxBatch batch = await store.GetNextBatchWithContinuationAsync(4, 100);
 
-        await Assert.That(string.Join(',', batch.Select(message => message.Id))).IsEqualTo("1,2,3");
+        await Assert.That(string.Join(',', batch.Messages.Select(message => message.Id))).IsEqualTo("1,2,3");
+        await Assert.That(batch.HasMore).IsTrue();
         await Assert.That(queries.Count).IsEqualTo(4);
         await Assert.That(queries[3].ExpressionAttributeValues[":first"].S).IsEqualTo("0000000000000000004");
         await Assert.That(queries[3].ExpressionAttributeValues[":last"].S).IsEqualTo("0000000000000000004");
+    }
+
+    [Test]
+    public async Task Fetch_ReadsOnePage_AndReportsMore_WhenThePageEndsBeforeTheBucket()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        var queries = new List<QueryRequest>();
+        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            queries.Add(call.Arg<QueryRequest>());
+            // DynamoDB ended the page at 1 MB, three rows into a batch of up to 500.
+            return new QueryResponse
+            {
+                Items = [Message(1), Message(2), Message(3)],
+                LastEvaluatedKey = new Dictionary<string, AttributeValue>
+                {
+                    ["PK"] = new() { S = "OUTBOX#MESSAGES#4" },
+                    ["SK"] = new() { S = DynamoDbOutboxSchema.MessageSortKey(3) }
+                }
+            };
+        });
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
+
+        OutboxBatch batch = await store.GetNextBatchWithContinuationAsync(4, 500);
+
+        // The rows behind the page are left for the next fetch, after this page is published.
+        await Assert.That(string.Join(',', batch.Messages.Select(message => message.Id))).IsEqualTo("1,2,3");
+        await Assert.That(batch.HasMore).IsTrue();
+        await Assert.That(queries.Count).IsEqualTo(1);
+        await Assert.That(queries[0].ExclusiveStartKey).IsNull();
+    }
+
+    [Test]
+    public async Task Fetch_ReportsNothingMore_WhenTheBucketEndsWithinThePage()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new QueryResponse { Items = [Message(1), Message(2)] });
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
+
+        OutboxBatch batch = await store.GetNextBatchWithContinuationAsync(4, 500);
+
+        await Assert.That(batch.Messages.Count).IsEqualTo(2);
+        await Assert.That(batch.HasMore).IsFalse();
+    }
+
+    [Test]
+    public async Task Fetch_ReportsMore_WhenASecondLateArrivalCutsEveryRow()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        var queries = new List<QueryRequest>();
+        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            queries.Add(call.Arg<QueryRequest>());
+            return queries.Count switch
+            {
+                // Each read passed a position just before a transaction committed into it.
+                1 => new QueryResponse { Items = [Message(2)] },
+                2 => new QueryResponse { Count = 1 },
+                3 => new QueryResponse { Items = [Message(3)] },
+                4 => new QueryResponse { Count = 1 },
+                _ => throw new InvalidOperationException("A second late arrival needs no third read.")
+            };
+        });
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
+
+        OutboxBatch batch = await store.GetNextBatchWithContinuationAsync(4, 100);
+
+        // Nothing can be returned in order yet, but the bucket is not empty.
+        await Assert.That(batch.Messages).IsEmpty();
+        await Assert.That(batch.HasMore).IsTrue();
+    }
+
+    [Test]
+    public async Task Fetch_ProbesItsGapsConcurrently_AndCutsAtTheEarliestLateArrival()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        int reads = 0;
+        int probes = 0;
+        var firstProbesInFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            QueryRequest request = call.Arg<QueryRequest>();
+            if (request.Select != Select.COUNT)
+            {
+                // Both reads leave four gaps: in front of 2, 4, 6 and 8.
+                Interlocked.Increment(ref reads);
+                return new QueryResponse { Items = [Message(2), Message(4), Message(6), Message(8)] };
+            }
+
+            // No probe of the first read answers until all four are in flight; probes sent
+            // one after another would never get there.
+            if (Interlocked.Increment(ref probes) == 4)
+            {
+                firstProbesInFlight.SetResult();
+            }
+
+            await firstProbesInFlight.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+            // Transactions keep committing into the gaps at 3 and 5; the one at 3 decides.
+            string first = request.ExpressionAttributeValues[":first"].S;
+            bool found = first == DynamoDbOutboxSchema.MessageSortKey(3) || first == DynamoDbOutboxSchema.MessageSortKey(5);
+            return new QueryResponse { Count = found ? 1 : 0 };
+        });
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
+
+        OutboxBatch batch = await store.GetNextBatchWithContinuationAsync(4, 100);
+
+        await Assert.That(string.Join(',', batch.Messages.Select(message => message.Id))).IsEqualTo("2");
+        await Assert.That(batch.HasMore).IsTrue();
+        await Assert.That(reads).IsEqualTo(2);
+        await Assert.That(probes).IsEqualTo(8);
     }
 
     [Test]

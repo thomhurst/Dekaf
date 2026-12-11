@@ -23,7 +23,7 @@ namespace Dekaf.Outbox.DynamoDB;
 /// <para>This store runs on the relay's polling cadence, not on a Kafka hot path.</para>
 /// </remarks>
 public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRenewalStore, IOutboxLeaseOwnershipStore,
-    IOutboxMetricsStore
+    IOutboxMetricsStore, IOutboxBatchStore
 {
     /// <summary>
     /// Dead heartbeats are pruned once per this many acquisition rounds; records older than
@@ -375,65 +375,84 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         int maxCount,
         CancellationToken cancellationToken = default)
     {
+        OutboxBatch batch = await GetNextBatchWithContinuationAsync(bucket, maxCount, cancellationToken).ConfigureAwait(false);
+        return batch.Messages;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Reads one DynamoDB query page (at most 1 MB) per call, so a bucket of large rows is
+    /// published a page at a time instead of buffered in full before its first publish. The
+    /// batch reports <see cref="OutboxBatch.HasMore"/> when the page ended before the bucket
+    /// did, or when the ordering check cut it short.
+    /// </remarks>
+    public async ValueTask<OutboxBatch> GetNextBatchWithContinuationAsync(
+        int bucket,
+        int maxCount,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentOutOfRangeException.ThrowIfNegative(bucket);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
 
-        List<OutboxMessage> messages = await QueryBatchAsync(bucket, maxCount, cancellationToken).ConfigureAwait(false);
+        (List<OutboxMessage> messages, bool hasMore) = await QueryBatchAsync(bucket, maxCount, cancellationToken).ConfigureAwait(false);
         (int inOrder, bool lateArrival) = await CountInOrderAsync(bucket, messages, cancellationToken).ConfigureAwait(false);
         if (lateArrival)
         {
             // Read once more: the read that follows a committed write sees all of it. Another
             // transaction can commit into a gap during that read too, so it is checked the
             // same way, and a second late arrival cuts the batch short instead of a third read.
-            messages = await QueryBatchAsync(bucket, maxCount, cancellationToken).ConfigureAwait(false);
+            (messages, hasMore) = await QueryBatchAsync(bucket, maxCount, cancellationToken).ConfigureAwait(false);
             (inOrder, _) = await CountInOrderAsync(bucket, messages, cancellationToken).ConfigureAwait(false);
         }
 
         // Only the rows in front of the first gap that is unprobed or holds a late arrival.
         // The next fetch probes that gap again, from the baseline the marked prefix leaves.
+        // The rows cut off are still pending, so the relay reads again without waiting.
         if (inOrder < messages.Count)
         {
             messages.RemoveRange(inOrder, messages.Count - inOrder);
+            hasMore = true;
         }
 
-        return messages;
+        return new OutboxBatch(messages, hasMore);
     }
 
-    private async Task<List<OutboxMessage>> QueryBatchAsync(int bucket, int maxCount, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads one query page. DynamoDB ends a page at <paramref name="maxCount"/> items or 1 MB,
+    /// whichever comes first, and returns a continuation key in either case; the next fetch
+    /// starts from the bucket head again, after the relay has marked this page.
+    /// </summary>
+    private async Task<(List<OutboxMessage> Messages, bool HasMore)> QueryBatchAsync(
+        int bucket, int maxCount, CancellationToken cancellationToken)
     {
-        var messages = new List<OutboxMessage>();
-        Dictionary<string, AttributeValue>? startKey = null;
-        do
+        // Strongly consistent: an eventually consistent read could return rows that
+        // MarkPublishedAsync already deleted, and the relay would publish them again.
+        QueryResponse response = await _client.QueryAsync(new QueryRequest
         {
-            // Strongly consistent: an eventually consistent read could return rows that
-            // MarkPublishedAsync already deleted, and the relay would publish them again.
-            QueryResponse response = await _client.QueryAsync(new QueryRequest
+            TableName = _schema.TableName,
+            KeyConditionExpression = "#pk = :pk",
+            ExpressionAttributeNames = new Dictionary<string, string> { ["#pk"] = _schema.PartitionKeyName },
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
             {
-                TableName = _schema.TableName,
-                KeyConditionExpression = "#pk = :pk",
-                ExpressionAttributeNames = new Dictionary<string, string> { ["#pk"] = _schema.PartitionKeyName },
-                ExpressionAttributeValues = new Dictionary<string, AttributeValue>
-                {
-                    [":pk"] = new() { S = _schema.MessagePartition(bucket) }
-                },
-                ConsistentRead = true,
-                ScanIndexForward = true,
-                Limit = maxCount - messages.Count,
-                ExclusiveStartKey = startKey
-            }, cancellationToken).ConfigureAwait(false);
+                [":pk"] = new() { S = _schema.MessagePartition(bucket) }
+            },
+            ConsistentRead = true,
+            ScanIndexForward = true,
+            Limit = maxCount
+        }, cancellationToken).ConfigureAwait(false);
 
-            foreach (Dictionary<string, AttributeValue> item in response.Items ?? [])
+        List<Dictionary<string, AttributeValue>>? items = response.Items;
+        var messages = new List<OutboxMessage>(items?.Count ?? 0);
+        if (items is not null)
+        {
+            foreach (Dictionary<string, AttributeValue> item in items)
             {
                 ThrowIfWriterBucketCountDiffers(bucket, item);
                 messages.Add(_schema.FromItem(bucket, item));
             }
-
-            // A page ends at 1 MB even when fewer than Limit items were read.
-            startKey = response.LastEvaluatedKey is { Count: > 0 } lastKey ? lastKey : null;
         }
-        while (startKey is not null && messages.Count < maxCount);
 
-        return messages;
+        return (messages, response.LastEvaluatedKey is { Count: > 0 });
     }
 
     /// <summary>
@@ -449,7 +468,8 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
     /// A writer that has reserved but not committed is outside this: its message does not
     /// exist yet, and writers that do not serialize their commits have no order to keep.
     /// The count stops at a gap the probe budget does not reach: an unprobed gap proves
-    /// nothing about the rows behind it.
+    /// nothing about the rows behind it. The probes run concurrently, so a batch with many
+    /// gaps costs one round trip of probes rather than one per gap.
     /// </remarks>
     private async Task<(int InOrder, bool LateArrival)> CountInOrderAsync(
         int bucket, List<OutboxMessage> messages, CancellationToken cancellationToken)
@@ -462,7 +482,9 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         // per fetch until the first batch is marked. A stale value from an earlier ownership
         // is merely a wider gap.
         long expected = bucket < _lastSequence.Length && _lastSequence[bucket] > 0 ? _lastSequence[bucket] + 1 : 1;
-        int probes = 0;
+        GapProbe[]? probes = null;
+        int probeCount = 0;
+        int inOrder = messages.Count;
         for (int index = 0; index < messages.Count; index++)
         {
             OutboxMessage message = messages[index];
@@ -470,22 +492,45 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
             {
                 // The first gap is always within budget, so a batch keeps at least one row
                 // unless a probe finds a late arrival in front of all of them.
-                if (++probes > MaxGapProbes)
+                if (probeCount == MaxGapProbes)
                 {
-                    return (index, false);
+                    inOrder = index;
+                    break;
                 }
 
-                if (await ExistsBetweenAsync(bucket, expected, message.Id - 1, cancellationToken).ConfigureAwait(false))
-                {
-                    return (index, true);
-                }
+                probes ??= new GapProbe[MaxGapProbes];
+                probes[probeCount++] = new GapProbe(index, expected, message.Id - 1);
             }
 
             expected = Math.Max(expected, message.Id + 1);
         }
 
-        return (messages.Count, false);
+        if (probeCount == 0)
+        {
+            return (inOrder, false);
+        }
+
+        GapProbe[] gaps = probes!;
+        bool[] found = new bool[probeCount];
+        await BoundedConcurrency.ForAsync(probeCount, _options.MaxConcurrency, async (probe, token) =>
+        {
+            GapProbe gap = gaps[probe];
+            found[probe] = await ExistsBetweenAsync(bucket, gap.First, gap.Last, token).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+
+        // The earliest gap that holds a late arrival cuts the batch in front of it.
+        for (int probe = 0; probe < probeCount; probe++)
+        {
+            if (found[probe])
+            {
+                return (gaps[probe].Index, true);
+            }
+        }
+
+        return (inOrder, false);
     }
+
+    private readonly record struct GapProbe(int Index, long First, long Last);
 
     private async Task<bool> ExistsBetweenAsync(int bucket, long first, long last, CancellationToken cancellationToken)
     {
