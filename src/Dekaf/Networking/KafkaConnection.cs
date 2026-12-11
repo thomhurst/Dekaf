@@ -1136,7 +1136,12 @@ public sealed partial class KafkaConnection :
         }
     }
 
+    // Every SendAsync suspends on the response, so pool the state machine box instead of
+    // allocating one per request. Runtime Async would ignore the builder.
     [RuntimeAsyncMethodGeneration(false)]
+#if NET
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+#endif
     private async ValueTask<TResponse> SendAsyncCore<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse,
@@ -2288,7 +2293,10 @@ public sealed partial class KafkaConnection :
     /// Shared between SendAsync and SendPipelinedAsync.
     /// </summary>
     [RuntimeAsyncMethodGeneration(false)]
-    private async Task<TResponse> AwaitAndParseResponseAsync<
+#if NET
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+#endif
+    private async ValueTask<TResponse> AwaitAndParseResponseAsync<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>(
         PooledPendingRequest pending,
@@ -2725,11 +2733,7 @@ public sealed partial class KafkaConnection :
         {
             try
             {
-                await SemaphoreHelper.AcquireOrThrowDisposedAsync(
-                        _writeLock,
-                        nameof(KafkaConnection),
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                await AcquireWriteLockAsync(cancellationToken).ConfigureAwait(false);
             }
             catch
             {
@@ -2737,15 +2741,21 @@ public sealed partial class KafkaConnection :
                 throw;
             }
 
-            Task segmentedWriteTask = WriteSegmentedFrameHoldingLockAsync(
+            ValueTask segmentedWrite = WriteSegmentedFrameHoldingLockAsync(
                 metadataArray,
                 prefixLength,
                 encodedRecords,
                 suffixOffset,
                 suffixLength,
                 observation.WriteStartedCallback);
+            if (segmentedWrite.IsCompletedSuccessfully)
+            {
+                segmentedWrite.GetAwaiter().GetResult();
+                return;
+            }
+
             await AwaitBorrowedFrameWriteAsync(
-                    segmentedWriteTask,
+                    segmentedWrite.AsTask(),
                     correlationId,
                     callerOwnsTimeout,
                     observation.WhileWriting(cancellationToken),
@@ -2758,8 +2768,7 @@ public sealed partial class KafkaConnection :
         bool clearSerializedArray = KafkaMessageMetadata<TRequest, TResponse>.ApiKey == ApiKey.SaslAuthenticate;
         try
         {
-            await SemaphoreHelper.AcquireOrThrowDisposedAsync(_writeLock, nameof(KafkaConnection), cancellationToken)
-                .ConfigureAwait(false);
+            await AcquireWriteLockAsync(cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -2771,14 +2780,36 @@ public sealed partial class KafkaConnection :
         // From here the frame write owns both the lock and the buffer; WriteFrameHoldingLockAsync
         // releases them itself so a timed-out caller can abandon the wait without cancelling the
         // socket write mid-frame (see AwaitFrameWriteAsync).
-        Task writeTask = WriteFrameHoldingLockAsync(
+        ValueTask write = WriteFrameHoldingLockAsync(
             serializedArray,
             serializedLength,
             clearSerializedArray,
             observation.WriteStartedCallback);
-        await AwaitFrameWriteAsync(writeTask, correlationId, callerOwnsTimeout,
+        if (write.IsCompletedSuccessfully)
+        {
+            // The socket accepted the whole frame synchronously: nothing to time out or abandon.
+            write.GetAwaiter().GetResult();
+            return;
+        }
+
+        // The write suspended (or faulted). Only this rare path needs a Task: the timeout,
+        // abandonment and abort observers each await the write.
+        await AwaitFrameWriteAsync(write.AsTask(), correlationId, callerOwnsTimeout,
             observation.WhileWriting(cancellationToken),
             (request as ProduceRequest)?.SenderShutdownToken ?? CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Acquires <see cref="_writeLock"/>, without an async state machine when it is free. The
+    /// lock is never disposed, so there is no <see cref="ObjectDisposedException"/> to translate.
+    /// A cancelled token fails even when the lock is free, as <see cref="SemaphoreSlim.WaitAsync(CancellationToken)"/> does.
+    /// </summary>
+    private ValueTask AcquireWriteLockAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return _writeLock.Wait(0, CancellationToken.None)
+            ? ValueTask.CompletedTask
+            : new ValueTask(_writeLock.WaitAsync(cancellationToken));
     }
 
     internal bool TryPreSerializeSingleBatchProduceRequest(
@@ -2934,7 +2965,7 @@ public sealed partial class KafkaConnection :
         return true;
     }
 
-    private async Task WriteSegmentedFrameHoldingLockAsync(
+    private async ValueTask WriteSegmentedFrameHoldingLockAsync(
         byte[] metadataArray,
         int prefixLength,
         ReadOnlySequence<byte> encodedRecords,
@@ -3027,7 +3058,7 @@ public sealed partial class KafkaConnection :
     /// close). Callers that time out abandon the await instead (<see cref="AwaitFrameWriteAsync"/>);
     /// the frame finishes in the background and the connection stays frame-aligned and usable.
     /// </summary>
-    private async Task WriteFrameHoldingLockAsync(
+    private async ValueTask WriteFrameHoldingLockAsync(
         byte[] serializedData,
         int length,
         bool clearArray,

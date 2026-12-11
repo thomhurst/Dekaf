@@ -176,6 +176,18 @@ public class PipelinedResponseAllocationBenchmarks
         return response.ErrorCode;
     }
 
+    /// <summary>
+    /// The ordinary send with a cancelable caller token that never fires, as the consumer passes
+    /// its lifetime token on every fetch. Covers the connection-owned response deadline.
+    /// </summary>
+    [Benchmark]
+    public async ValueTask<ErrorCode> OrdinaryRequestCancelableToken()
+    {
+        ApiVersionsResponse response = await _connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(
+            CreateRequest(), 3, _serverCancellation.Token);
+        return response.ErrorCode;
+    }
+
     [Benchmark]
     public async ValueTask<ErrorCode> ObservedRequest()
     {

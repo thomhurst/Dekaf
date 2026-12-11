@@ -1501,6 +1501,61 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    public async Task FrameWrite_StreamAcceptsFrameSynchronously_CompletesWithoutSuspending()
+    {
+        await using var connection = new KafkaConnection("localhost", 9092);
+        var stream = new MemoryStream();
+        SetPrivateField(connection, "_stream", stream);
+
+        (Task writeTask, SemaphoreSlim writeLock) = await StartFrameWriteAsync(connection);
+
+        // A frame the socket takes in one go must complete inline, so the send path can skip
+        // the timeout and abandonment machinery (and its Task) entirely.
+        await Assert.That(writeTask.IsCompletedSuccessfully).IsTrue();
+        await Assert.That(stream.Length).IsEqualTo(4);
+        await Assert.That(writeLock.CurrentCount).IsEqualTo(1);
+        await Assert.That(GetPrivateField<int>(connection, "_disposed")).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AcquireWriteLock_CancelledTokenAndFreeLock_ThrowsWithoutTakingLock()
+    {
+        await using var connection = new KafkaConnection("localhost", 9092);
+        SemaphoreSlim writeLock = GetPrivateField<SemaphoreSlim>(connection, "_writeLock");
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.That(async () => await InvokeAcquireWriteLockAsync(connection, cts.Token))
+            .Throws<OperationCanceledException>();
+        await Assert.That(writeLock.CurrentCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AcquireWriteLock_HeldLock_WaitsForReleaseOrCancellation()
+    {
+        await using var connection = new KafkaConnection("localhost", 9092);
+        SemaphoreSlim writeLock = GetPrivateField<SemaphoreSlim>(connection, "_writeLock");
+
+        await InvokeAcquireWriteLockAsync(connection, CancellationToken.None);
+        await Assert.That(writeLock.CurrentCount).IsEqualTo(0);
+
+        using var cts = new CancellationTokenSource();
+        Task cancelledWait = InvokeAcquireWriteLockAsync(connection, cts.Token);
+        Task releasedWait = InvokeAcquireWriteLockAsync(connection, CancellationToken.None);
+        await Assert.That(cancelledWait.IsCompleted).IsFalse();
+        await Assert.That(releasedWait.IsCompleted).IsFalse();
+
+        cts.Cancel();
+        await Assert.That(async () => await cancelledWait).Throws<OperationCanceledException>();
+        await Assert.That(releasedWait.IsCompleted).IsFalse();
+
+        writeLock.Release();
+        await releasedWait;
+        await Assert.That(writeLock.CurrentCount).IsEqualTo(0);
+        writeLock.Release();
+    }
+
+    [Test]
     public async Task WriteTimeout_AbandonedWriteCompletes_ConnectionStaysUsable()
     {
         await using var connection = new KafkaConnection("localhost", 9092);
@@ -2027,8 +2082,28 @@ public sealed partial class KafkaConnectionTests
             throw new InvalidOperationException("WriteFrameHoldingLockAsync was not found.");
         }
 
-        var writeTask = (Task)method.Invoke(connection, [buffer, 4, false, null])!;
+        Task writeTask = ((ValueTask)method.Invoke(connection, [buffer, 4, false, null])!).AsTask();
         return (writeTask, writeLock);
+    }
+
+    private static Task InvokeAcquireWriteLockAsync(KafkaConnection connection, CancellationToken cancellationToken)
+    {
+        MethodInfo? method = typeof(KafkaConnection).GetMethod(
+            "AcquireWriteLockAsync",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        if (method is null)
+        {
+            throw new InvalidOperationException("AcquireWriteLockAsync was not found.");
+        }
+
+        try
+        {
+            return ((ValueTask)method.Invoke(connection, [cancellationToken])!).AsTask();
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            return Task.FromException(ex.InnerException);
+        }
     }
 
     private static async ValueTask InvokeAwaitFrameWriteAsync(
