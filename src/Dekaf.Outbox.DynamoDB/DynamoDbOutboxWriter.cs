@@ -259,6 +259,16 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         }
 
         SequenceLane lane = _lanes[bucket];
+        lock (lane)
+        {
+            if (lane.TryStartAlone())
+            {
+                // An idle bucket sends the caller's update directly, with its own token:
+                // no waiter, no batch and no thread-pool hop on the uncontended path.
+                return ReserveAloneAsync(lane, count, cancellationToken);
+            }
+        }
+
         var waiter = new SequenceWaiter(lane, count, cancellationToken);
         if (cancellationToken.CanBeCanceled)
         {
@@ -287,6 +297,30 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         }
 
         return waiter.Task;
+    }
+
+    private async Task<long> ReserveAloneAsync(SequenceLane lane, int count, CancellationToken cancellationToken)
+    {
+        try
+        {
+            UpdateItemResponse response = await _client.UpdateItemAsync(CreateSequenceUpdate(lane.Bucket, count), cancellationToken)
+                .ConfigureAwait(false);
+            return DynamoDbOutboxSchema.ReadNumber(response.Attributes, DynamoDbOutboxSchema.Sequence);
+        }
+        finally
+        {
+            // Callers that queued behind this update share the next one; this caller does not wait for it.
+            SequenceBatch? next;
+            lock (lane)
+            {
+                next = lane.TakeBatch();
+            }
+
+            if (next is not null)
+            {
+                _ = SendBatchesAsync(lane, next);
+            }
+        }
     }
 
     private async Task SendBatchesAsync(SequenceLane lane, SequenceBatch? batch)
@@ -335,7 +369,14 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
 
     private async Task<long> UpdateSequenceAsync(int bucket, long count, CancellationToken cancellationToken)
     {
-        UpdateItemResponse response = await _client.UpdateItemAsync(new UpdateItemRequest
+        UpdateItemResponse response = await _client.UpdateItemAsync(CreateSequenceUpdate(bucket, count), cancellationToken)
+            .ConfigureAwait(false);
+        return DynamoDbOutboxSchema.ReadNumber(response.Attributes, DynamoDbOutboxSchema.Sequence);
+    }
+
+    private UpdateItemRequest CreateSequenceUpdate(int bucket, long count)
+    {
+        return new UpdateItemRequest
         {
             TableName = _schema.TableName,
             Key = _schema.SequenceKey(bucket),
@@ -347,8 +388,7 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
                 [":count"] = DynamoDbOutboxSchema.Number(count)
             },
             ReturnValues = ReturnValue.UPDATED_NEW
-        }, cancellationToken).ConfigureAwait(false);
-        return DynamoDbOutboxSchema.ReadNumber(response.Attributes, DynamoDbOutboxSchema.Sequence);
+        };
     }
 
     /// <summary>One bucket's counter: the callers waiting for the next update. Locked on itself.</summary>
@@ -368,6 +408,19 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         public bool Sending
         {
             get; private set;
+        }
+
+        /// <summary>Marks an idle lane as sending for a caller that updates alone. Call under the lock.</summary>
+        public bool TryStartAlone()
+        {
+            // An idle lane has an empty queue: whoever last sent drained it before going idle.
+            if (Sending)
+            {
+                return false;
+            }
+
+            Sending = true;
+            return true;
         }
 
         /// <summary>Moves the queue into a batch, or marks the lane idle when it is empty. Call under the lock.</summary>
