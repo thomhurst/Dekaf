@@ -1839,6 +1839,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// <summary>Runs on the drain owner after its scan reserved for at least one queued append
     /// and released the queue lock, before any claim (#3389).</summary>
     internal Action? AfterPendingAppendDrainReservationForTest;
+    /// <summary>Runs on the drain owner under the queue lock after it moved the queued appends
+    /// into its private snapshot, before any of them reserves.</summary>
+    internal Action? AfterPendingAppendDrainSnapshotForTest;
     /// <summary>Runs inside a failed <see cref="TryReserveMemory"/> while its BufferMemory charge
     /// is still visible, before the rollback.</summary>
     internal Action? BeforeFailedReservationRollbackForTest;
@@ -3794,6 +3797,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     while (remainingToInspect-- > 0 && _pendingAppends.TryDequeue(out QueuedPendingAppend candidate))
                     {
                         _pendingAppendScan.Add(candidate);
+                    }
+
+                    if (s_perRecordTestHooks)
+                    {
+                        AfterPendingAppendDrainSnapshotForTest?.Invoke();
                     }
 
                     bool memoryExhausted = false;
@@ -10015,20 +10023,23 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             Math.Min(MaximumBufferLeaseBytes, 2 * remainingCapacity),
             (long)Math.Min(maxBufferMemory / shareDivisor, MaximumBufferLeaseBytes));
         // Appends queued for BufferMemory come first: a chunk would take bytes they wait for.
-        if (chunk > recordSize && _pendingAppends.IsEmpty)
+        if (chunk > recordSize && !HasAppendsWaitingForBufferMemory())
         {
             // Publish the flag before the final queue check and the charge. An append that
             // queues after that check then reads the flag in ReclaimBufferLeases and scans this
             // partition, waiting for its lock until this batch has taken the chunk; publishing
             // after the charge let it skip the scan and wait for the batch to seal. The exchange
             // fences the flag store from the queue read; the enqueue side fences with its own
-            // exchange. A flag left set by a chunk not granted costs one extra scan.
+            // exchange. A flag left set by a chunk not granted costs one extra scan. A drain owner
+            // that holds the queued appends in its private snapshot also counts as queued: it
+            // requeues what does not fit without reclaiming, so a chunk granted meanwhile would
+            // hold those appends until the batch seals.
             if (Volatile.Read(ref _bufferLeasesMayBeOutstanding) == 0)
             {
                 Interlocked.Exchange(ref _bufferLeasesMayBeOutstanding, 1);
             }
 
-            if (_pendingAppends.IsEmpty && TryReserveMemory(chunk))
+            if (!HasAppendsWaitingForBufferMemory() && TryReserveMemory(chunk))
             {
                 if (s_perRecordTestHooks)
                 {
@@ -10040,6 +10051,18 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         return TryReserveMemory(recordSize) ? recordSize : 0;
+    }
+
+    /// <summary>
+    /// True while appends wait for BufferMemory: queued, or held in the snapshot of the drain
+    /// owner (<see cref="DrainPendingAppends"/> empties the queue while it evaluates them, and
+    /// sets <c>_draining</c> before it dequeues, so an empty queue read first and an idle guard
+    /// read second mean nothing is waiting). Read once per lease chunk.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool HasAppendsWaitingForBufferMemory()
+    {
+        return !_pendingAppends.IsEmpty || Volatile.Read(ref _draining) != 0;
     }
 
     /// <summary>

@@ -315,6 +315,66 @@ public sealed class SingleLockAdmissionAppendTests
     }
 
     [Test]
+    public async Task QueuedAppend_IsNotHeldBackByLease_GrantedWhileTheDrainOwnsItsSnapshot()
+    {
+        // The drain moves the queued appends out of the queue while it evaluates them. A lease
+        // chunk granted to another partition in that window would make the queued append fail
+        // its reservation and go back to the queue, where nothing reclaims the lease before the
+        // batch seals (linger is 60 s). No chunk may be granted while the drain owns appends.
+        const int BufferMemory = 16_384;
+        RecordAccumulator accumulator = CreateAccumulator(
+            CreateOptions(capOverride: 1_000_000, batchSize: BufferMemory, bufferMemory: BufferMemory));
+        byte[] small = new byte[100];
+        bool snapshotHookRan = false;
+
+        try
+        {
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            long smallRecordSize = accumulator.BufferedBytes;
+            long overhead = smallRecordSize - small.Length;
+
+            // The second record takes a lease chunk, which keeps the large record out below.
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            await Assert.That(accumulator.BufferedBytes).IsGreaterThan(2 * smallRecordSize);
+
+            accumulator.AfterPendingAppendDrainSnapshotForTest = () =>
+            {
+                accumulator.AfterPendingAppendDrainSnapshotForTest = null;
+                snapshotHookRan = true;
+
+                // Partition 2 opens a batch, then its second record would take a lease chunk.
+                bool appended = Task.Run(async () =>
+                        await AppendSpansAsync(accumulator, small, partition: 2)
+                        && await AppendSpansAsync(accumulator, small, partition: 2))
+                    .Wait(TimeSpan.FromSeconds(10));
+                if (!appended)
+                {
+                    throw new TimeoutException("Partition 2 appends did not complete.");
+                }
+            };
+
+            // Fits beside the four small records, but not beside a lease chunk on partition 2.
+            byte[] large = new byte[BufferMemory - (4 * smallRecordSize) - 200 - overhead];
+            Task<bool> queuedAppend = AppendSpansAsync(accumulator, large, partition: 1).AsTask();
+
+            await Assert.That(snapshotHookRan).IsTrue();
+            await Assert.That(await queuedAppend.WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+            await Assert.That(accumulator.BufferedBytes).IsLessThanOrEqualTo(BufferMemory);
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
+            await Assert.That(CountRecords(batches)).IsEqualTo(5);
+            RetireAll(accumulator, batches);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            accumulator.AfterPendingAppendDrainSnapshotForTest = null;
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
     public async Task FastPath_WithMaxBufferedRecords_ReservesBufferMemoryPerRecord()
     {
         // MaxBufferedRecords needs a record slot per record, so the batch takes no lease.
