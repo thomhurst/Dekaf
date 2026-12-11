@@ -15704,7 +15704,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             int pausedSnapshotVersion = Volatile.Read(ref _pausedSnapshotVersion);
-            Dictionary<int, List<TopicPartition>> partitionsByBroker = await GroupPartitionsByBrokerAsync(cancellationToken).ConfigureAwait(false);
+            // Capture before grouping: a topic recreation clears partitions there, which applies a
+            // pending resume and moves the parked fetches out of the paused queue.
+            TopicPartitionSet? parkedPartitions = _pausedPendingFetches.Count == 0 ? null : _deliveryPausedSnapshot;
+            Dictionary<int, List<TopicPartition>> groupedPartitions = await GroupPartitionsByBrokerAsync(cancellationToken).ConfigureAwait(false);
+            Dictionary<int, List<TopicPartition>> partitionsByBroker = ExcludePartitionsWithParkedFetches(groupedPartitions, parkedPartitions);
             int fetchBufferEpoch = Volatile.Read(ref _fetchBufferEpoch);
             KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler>[] fetchSessionSnapshot = ShouldUseFetchSessions && !_fetchSessions.IsEmpty
                 ? _fetchSessions.ToArray()
@@ -15715,6 +15719,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             int brokerCount = partitionsByBroker.Count;
             if (brokerCount == 0 && fetchSessionSnapshot.Length == 0)
             {
+                if (!ReferenceEquals(partitionsByBroker, groupedPartitions))
+                {
+                    // Only parked fetches of resumed partitions were withheld. Return so the
+                    // caller applies the resume and delivers them instead of sleeping.
+                    return;
+                }
+
                 await DelayPausedDirectFetchAsync(
                     pausedSnapshotVersion,
                     consumeCts,
@@ -15777,6 +15788,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                 if (taskCount == 0)
                 {
+                    if (!ReferenceEquals(partitionsByBroker, groupedPartitions))
+                    {
+                        // As above: return so the caller delivers the withheld parked fetches.
+                        return;
+                    }
+
                     await DelayPausedDirectFetchAsync(
                         pausedSnapshotVersion,
                         consumeCts,
@@ -15860,6 +15877,71 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _coordinator?.EndForegroundPollActivity();
             _telemetryMetricCollector.StandardMetrics?.EndPollWait();
         }
+    }
+
+    /// <summary>
+    /// Withholds, from a direct fetch, every partition whose partly delivered fetch is parked by a
+    /// pause the batch loop has not yet reversed. Parking rewinds the direct fetch position to the
+    /// consumed offset, so a resume published before this fetch would otherwise fetch the parked
+    /// records again and deliver them twice once the parked fetch is restored. The partition is
+    /// fetched again after the loop applies the resume and delivers the parked records, which
+    /// advances the position past them. <paramref name="parked"/> is the applied paused snapshot,
+    /// captured before grouping while a fetch was parked, or <see langword="null"/> when none was.
+    /// Foreground only. One count check per fetch cycle while nothing is parked; allocates only
+    /// when a resume races the fetch.
+    /// </summary>
+    private static Dictionary<int, List<TopicPartition>> ExcludePartitionsWithParkedFetches(
+        Dictionary<int, List<TopicPartition>> partitionsByBroker,
+        TopicPartitionSet? parked)
+    {
+        if (parked is null)
+        {
+            return partitionsByBroker;
+        }
+
+        // Every parked fetch's partition is in the applied snapshot, and the live paused set
+        // already excludes it unless a resume is pending, so this usually returns unchanged.
+        Dictionary<int, List<TopicPartition>>? filtered = null;
+        foreach ((int brokerId, List<TopicPartition>? partitions) in partitionsByBroker)
+        {
+            List<TopicPartition>? retained = null;
+            for (int i = 0; i < partitions.Count; i++)
+            {
+                if (parked.Contains(partitions[i]))
+                {
+                    retained ??= partitions.GetRange(0, i);
+                }
+                else
+                {
+                    retained?.Add(partitions[i]);
+                }
+            }
+
+            if (retained is null)
+            {
+                continue;
+            }
+
+            if (filtered is null)
+            {
+                filtered = new Dictionary<int, List<TopicPartition>>(partitionsByBroker.Count);
+                foreach ((int copiedBrokerId, List<TopicPartition>? copiedPartitions) in partitionsByBroker)
+                {
+                    filtered[copiedBrokerId] = copiedPartitions;
+                }
+            }
+
+            if (retained.Count > 0)
+            {
+                filtered[brokerId] = retained;
+            }
+            else
+            {
+                filtered.Remove(brokerId);
+            }
+        }
+
+        return filtered ?? partitionsByBroker;
     }
 
     private async ValueTask DelayPausedDirectFetchAsync(

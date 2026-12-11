@@ -600,6 +600,163 @@ public sealed class ConsumerPauseResumeCacheTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DirectFetch_ResumeBeforeFetchWithParkedFetch_DeliversEachOffsetOnce(bool recreateOtherTopic)
+    {
+        // Pausing parks the partly delivered fetch and rewinds the direct fetch position to the
+        // consumed offset. A resume that lands after the batch loop applied the snapshot but
+        // before the direct fetch must not refetch the records the parked fetch still holds.
+        // Recreating another assigned topic makes the fetch's grouping step apply that resume
+        // itself, moving the parked fetch back to the active queue before the fetch is built.
+        var partition = new TopicPartition("topic-a", 0);
+        // Beyond topic-b's partition count, so its recreation needs no offset reset request.
+        var recreatedPartition = new TopicPartition("topic-b", 1);
+        var requestedOffsets = new List<long>();
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
+        connection.SendAsync<FetchRequest, FetchResponse>(
+                Arg.Any<FetchRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                long fetchOffset = call.Arg<FetchRequest>().Topics[0].Partitions[0].FetchOffset;
+                requestedOffsets.Add(fetchOffset);
+                return ValueTask.FromResult(CreateFetchResponse(partition, fetchOffset, endOffsetExclusive: 10));
+            });
+        pool.GetConnectionByIndexAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(connection));
+
+        await using MetadataManager metadataManager = CreateMetadataManager(pool, new PartitionMetadataSeed("topic-a", 0, 1));
+        await using var consumer = new KafkaConsumer<string, string>(
+            new ConsumerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                ClientId = "test-consumer",
+                EnableFetchSessions = false,
+                QueuedMinMessages = 1
+            },
+            Serializers.String,
+            Serializers.String,
+            pool,
+            metadataManager);
+        if (recreateOtherTopic)
+        {
+            metadataManager.Metadata.Update(
+                new MetadataResponse
+                {
+                    Brokers = [new BrokerMetadata { NodeId = 1, Host = "broker-1", Port = 9091 }],
+                    Topics =
+                    [
+                        new TopicMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            Name = recreatedPartition.Topic,
+                            TopicId = Guid.NewGuid(),
+                            Partitions =
+                            [
+                                new PartitionMetadata
+                                {
+                                    ErrorCode = ErrorCode.None,
+                                    PartitionIndex = 0,
+                                    LeaderId = 1,
+                                    LeaderEpoch = 5,
+                                    ReplicaNodes = [1],
+                                    IsrNodes = [1]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                mergeTopics: true);
+            consumer.Assign(partition, recreatedPartition);
+            // The other topic stays paused, so the fetch never resolves a leader for it.
+            consumer.Pause(recreatedPartition);
+            ((Dictionary<string, Guid>)GetField("_observedTopicIds").GetValue(consumer)!)[recreatedPartition.Topic] = Guid.NewGuid();
+        }
+        else
+        {
+            consumer.Assign(partition);
+        }
+
+        GetField("_initialized").SetValue(consumer, true);
+        var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)GetField("_fetchPositions").GetValue(consumer)!;
+        fetchPositions[partition] = 10;
+        ((Queue<PendingFetchData>)GetField("_pendingFetches").GetValue(consumer)!).Enqueue(CreatePendingFetch(partition, 0, 10));
+        GetField("_pendingFetchDepth").SetValue(consumer, 1);
+        Action prepareDelivery = typeof(KafkaConsumer<string, string>)
+            .GetMethod("PreparePendingFetchesForDelivery", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .CreateDelegate<Action>(consumer);
+        Func<CancellationToken, ValueTask> fetchRecords = typeof(KafkaConsumer<string, string>)
+            .GetMethod("FetchRecordsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<CancellationToken, ValueTask>>(consumer);
+
+        var delivered = new List<long>();
+        for (int i = 0; i < 3; i++)
+        {
+            await Assert.That(TryConsumeOneFromPendingFetches(consumer, out ConsumeResult<string, string> result)).IsTrue();
+            delivered.Add(result.Offset);
+        }
+
+        consumer.Pause(partition);
+        prepareDelivery();
+        await Assert.That(fetchPositions[partition]).IsEqualTo(3L);
+
+        // Resume is published but not yet applied by the batch loop when the direct fetch runs.
+        consumer.Resume(partition);
+        await fetchRecords(CancellationToken.None);
+
+        prepareDelivery();
+        while (TryConsumeOneFromPendingFetches(consumer, out ConsumeResult<string, string> result))
+        {
+            delivered.Add(result.Offset);
+        }
+
+        await fetchRecords(CancellationToken.None);
+        prepareDelivery();
+        while (TryConsumeOneFromPendingFetches(consumer, out ConsumeResult<string, string> result))
+        {
+            delivered.Add(result.Offset);
+        }
+
+        await Assert.That(delivered).IsEquivalentTo([0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L]);
+        await Assert.That(requestedOffsets).IsEquivalentTo([10L]);
+    }
+
+    private static FetchResponse CreateFetchResponse(TopicPartition partition, long fetchOffset, long endOffsetExclusive)
+    {
+        int recordCount = (int)Math.Max(0, endOffsetExclusive - fetchOffset);
+        var records = new Record[recordCount];
+        for (int i = 0; i < records.Length; i++)
+        {
+            records[i] = new Record { OffsetDelta = i, Value = Encoding.UTF8.GetBytes($"value-{fetchOffset + i}") };
+        }
+
+        return new FetchResponse
+        {
+            Responses =
+            [
+                new FetchResponseTopic
+                {
+                    Topic = partition.Topic,
+                    Partitions =
+                    [
+                        new FetchResponsePartition
+                        {
+                            PartitionIndex = partition.Partition,
+                            HighWatermark = endOffsetExclusive,
+                            Records = recordCount == 0
+                                ? []
+                                : [new RecordBatch { BaseOffset = fetchOffset, BaseTimestamp = 1_700_000_000_000, Records = records }]
+                        }
+                    ]
+                }
+            ]
+        };
+    }
+
+    [Test]
     public async Task DirectPausedDelay_ResumePublishedBeforeVersionCapture_CompletesWithoutCancellation()
     {
         // Resume publishes its version, then updates the partition cache, then wakes the waiter.
