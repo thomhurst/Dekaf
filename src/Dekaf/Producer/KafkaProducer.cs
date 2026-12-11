@@ -2459,26 +2459,35 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             cancellationToken);
     }
 
+    // Resolves the record's partition and the partition count the accumulator passes to the
+    // partitioner after the append (0 when no sticky tracking applies), with one sticky decision.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int GetUniformStickyPartitionCount(
+    private int ResolvePartition(
         string topic,
         int? explicitPartition,
         ReadOnlySpan<byte> key,
         bool keyIsNull,
-        int partitionCount)
+        int partitionCount,
+        out int batchCompletionPartitionCount)
     {
-        if (explicitPartition is not null)
+        if (explicitPartition is { } partition)
         {
-            return 0;
+            batchCompletionPartitionCount = 0;
+            return partition;
         }
 
         IUniformStickyPartitioner? uniformStickyPartitioner = _uniformStickyPartitioner;
         if (uniformStickyPartitioner is not null)
         {
-            return uniformStickyPartitioner.UsesStickyPartition(topic, key, keyIsNull) ? partitionCount : 0;
+            int resolved = uniformStickyPartitioner.Partition(
+                topic, key, keyIsNull, partitionCount, out bool usesStickyPartition);
+            batchCompletionPartitionCount = usesStickyPartition ? partitionCount : 0;
+            return resolved;
         }
 
-        return keyIsNull && _partitioner is IBatchCompletionAwarePartitioner ? partitionCount : 0;
+        IPartitioner partitioner = _partitioner;
+        batchCompletionPartitionCount = keyIsNull && partitioner is IBatchCompletionAwarePartitioner ? partitionCount : 0;
+        return partitioner.Partition(topic, key, keyIsNull, partitionCount);
     }
 
     private void TryProduceSyncCore(
@@ -2560,8 +2569,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 }
             }
 
-            int resolvedPartition = partition
-                ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
+            int resolvedPartition = ResolvePartition(
+                topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount, out int batchCompletionPartitionCount);
 
             bool valueIsNull = value is null;
             ReadOnlySpan<byte> valueSpan = ReadOnlySpan<byte>.Empty;
@@ -2587,9 +2596,6 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 valueSpan = valueWriter.WrittenSpan;
                 valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
             }
-
-            int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
-                topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount);
 
             // Get timestamp - use fast cached timestamp when no override provided
             long timestampMs = timestamp?.ToUnixTimeMilliseconds() ?? GetFastTimestampMs();
@@ -3320,10 +3326,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             }
 
             // Determine partition
-            int partition = message.Partition
-                ?? _partitioner.Partition(message.Topic, key.Span, keyIsNull, topicInfo.PartitionCount);
-            int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
-                message.Topic, message.Partition, key.Span, keyIsNull, topicInfo.PartitionCount);
+            int partition = ResolvePartition(
+                message.Topic,
+                message.Partition,
+                key.Span,
+                keyIsNull,
+                topicInfo.PartitionCount,
+                out int batchCompletionPartitionCount);
 
             // Get timestamp
             DateTimeOffset timestamp = message.Timestamp ?? DateTimeOffset.UtcNow;
@@ -8012,10 +8021,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             valueSpan = valueWriter.WrittenSpan;
         }
 
-        int resolvedPartition = partition
-            ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
-        int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
-            topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount);
+        int resolvedPartition = ResolvePartition(
+            topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount, out int batchCompletionPartitionCount);
 
         long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
 
@@ -8083,10 +8090,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 valueSpan = valueWriter.WrittenSpan;
             }
 
-            int resolvedPartition = partition
-                ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
-            int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
-                topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount);
+            int resolvedPartition = ResolvePartition(
+                topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount, out int batchCompletionPartitionCount);
 
             long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
 
@@ -8153,10 +8158,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             ReadOnlySpan<byte> keySpan = keyIsNull
                 ? ReadOnlySpan<byte>.Empty
                 : keyBuffer.AsSpan(0, keyLength);
-            int resolvedPartition = _partitioner.Partition(
-                topic, keySpan, keyIsNull, topicInfo.PartitionCount);
-            int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
-                topic, explicitPartition: null, keySpan, keyIsNull, topicInfo.PartitionCount);
+            int resolvedPartition = ResolvePartition(
+                topic,
+                explicitPartition: null,
+                keySpan,
+                keyIsNull,
+                topicInfo.PartitionCount,
+                out int batchCompletionPartitionCount);
 
             // Serialize after the user partitioner returns: it may reenter produce and overwrite
             // this thread's reusable value buffer.
@@ -8310,10 +8318,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             valueSpan = valueWriter.WrittenSpan;
         }
 
-        int resolvedPartition = partition
-            ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
-        int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
-            topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount);
+        int resolvedPartition = ResolvePartition(
+            topic, partition, keySpan, keyIsNull, topicInfo.PartitionCount, out int batchCompletionPartitionCount);
 
         long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
 
@@ -9089,10 +9095,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         ProducerThreadCache cache)
     {
         ReadOnlySpan<byte> keySpan = key.Span;
-        int partition = explicitPartition
-            ?? _partitioner.Partition(topic, keySpan, keyIsNull, topicInfo.PartitionCount);
-        int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
-            topic, explicitPartition, keySpan, keyIsNull, topicInfo.PartitionCount);
+        int partition = ResolvePartition(
+            topic, explicitPartition, keySpan, keyIsNull, topicInfo.PartitionCount, out int batchCompletionPartitionCount);
         long timestampMs = explicitTimestampMs ?? GetFastTimestampMs(cache);
 
         Header[]? pooledHeaderArray = null;

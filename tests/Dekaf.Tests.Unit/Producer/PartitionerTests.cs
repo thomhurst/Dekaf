@@ -153,6 +153,122 @@ public class DefaultPartitionerTests
     }
 
     [Test]
+    public async Task OnRecordAppended_AfterRotation_IgnoresRecordsForThePreviousPartition()
+    {
+        var partitioner = new DefaultPartitioner(stickyBatchSize: 10);
+        var uniform = (IUniformStickyPartitioner)partitioner;
+        const int PartitionCount = 5;
+
+        int partition1 = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, true, PartitionCount);
+        uniform.OnRecordAppended(Topic, partition1, bytes: 10, PartitionCount);
+        int partition2 = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, true, PartitionCount);
+
+        // A record resolved before the rotation must not count toward the new partition.
+        uniform.OnRecordAppended(Topic, partition1, bytes: 10, PartitionCount);
+        uniform.OnRecordAppended(Topic, partition2, bytes: 9, PartitionCount);
+        int stillSticky = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, true, PartitionCount);
+        uniform.OnRecordAppended(Topic, partition2, bytes: 1, PartitionCount);
+        int partition3 = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, true, PartitionCount);
+
+        await Assert.That(partition2).IsNotEqualTo(partition1);
+        await Assert.That(stillSticky).IsEqualTo(partition2);
+        await Assert.That(partition3).IsNotEqualTo(partition2);
+    }
+
+    [Test]
+    public async Task OnRecordAppended_AfterAnotherPartitionerAssignsOnTheSameThread_UpdatesOnlyItsOwnState()
+    {
+        var first = new DefaultPartitioner(stickyBatchSize: 10);
+        var second = new DefaultPartitioner(stickyBatchSize: 10);
+        const int PartitionCount = 5;
+
+        int secondPartition = second.Partition(Topic, ReadOnlySpan<byte>.Empty, true, PartitionCount);
+        int firstPartition = first.Partition(Topic, ReadOnlySpan<byte>.Empty, true, PartitionCount);
+
+        // The first partitioner assigned last on this thread; the append belongs to the second.
+        ((IUniformStickyPartitioner)second).OnRecordAppended(Topic, secondPartition, bytes: 10, PartitionCount);
+
+        await Assert.That(first.Partition(Topic, ReadOnlySpan<byte>.Empty, true, PartitionCount)).IsEqualTo(firstPartition);
+        await Assert.That(second.Partition(Topic, ReadOnlySpan<byte>.Empty, true, PartitionCount)).IsNotEqualTo(secondPartition);
+    }
+
+    [Test]
+    public async Task OnRecordAppended_WithEqualTopicFromAnotherStringInstance_CountsTowardTheSameState()
+    {
+        var partitioner = new DefaultPartitioner(stickyBatchSize: 10);
+        var uniform = (IUniformStickyPartitioner)partitioner;
+        const int PartitionCount = 5;
+        string copy = new(Topic.AsSpan());
+
+        int partition1 = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, true, PartitionCount);
+        int copyPartition = partitioner.Partition(copy, ReadOnlySpan<byte>.Empty, true, PartitionCount);
+        uniform.OnRecordAppended(copy, partition1, bytes: 5, PartitionCount);
+        uniform.OnRecordAppended(Topic, partition1, bytes: 5, PartitionCount);
+        int partition2 = partitioner.Partition(copy, ReadOnlySpan<byte>.Empty, true, PartitionCount);
+
+        await Assert.That(ReferenceEquals(copy, Topic)).IsFalse();
+        await Assert.That(copyPartition).IsEqualTo(partition1);
+        await Assert.That(partition2).IsNotEqualTo(partition1);
+    }
+
+    [Test]
+    [Arguments(true, "", true)]
+    [Arguments(false, "", true)]
+    [Arguments(false, "key", false)]
+    public async Task UniformPartition_ReportsStickyDecisionAndMatchesPublicPartition(
+        bool keyIsNull,
+        string keyText,
+        bool expectedSticky)
+    {
+        IUniformStickyPartitioner[] partitioners = [new DefaultPartitioner(), new StickyPartitioner()];
+        byte[] key = Encoding.UTF8.GetBytes(keyText);
+        foreach (IUniformStickyPartitioner uniform in partitioners)
+        {
+            foreach (int partitionCount in new[] { 1, 5 })
+            {
+                int resolved = uniform.Partition(Topic, key, keyIsNull, partitionCount, out bool usesStickyPartition);
+                int expected = ((IPartitioner)uniform).Partition(Topic, key, keyIsNull, partitionCount);
+
+                await Assert.That(usesStickyPartition).IsEqualTo(expectedSticky);
+                await Assert.That(resolved).IsEqualTo(expected);
+            }
+        }
+    }
+
+    [Test]
+    public async Task OnRecordAppended_FromConcurrentThreads_RotatesAndKeepsAValidPartition()
+    {
+        var partitioner = new DefaultPartitioner(stickyBatchSize: 1_000);
+        var uniform = (IUniformStickyPartitioner)partitioner;
+        const int PartitionCount = 7;
+        const int Threads = 8;
+        const int RecordsPerThread = 10_000;
+        int[] partitionsSeen = new int[PartitionCount];
+        using var start = new Barrier(Threads);
+
+        var workers = new Task[Threads];
+        for (int t = 0; t < Threads; t++)
+        {
+            workers[t] = Task.Factory.StartNew(() =>
+            {
+                start.SignalAndWait();
+                for (int i = 0; i < RecordsPerThread; i++)
+                {
+                    int partition = partitioner.Partition(Topic, ReadOnlySpan<byte>.Empty, true, PartitionCount);
+                    Interlocked.Increment(ref partitionsSeen[partition]);
+                    uniform.OnRecordAppended(Topic, partition, bytes: 10, PartitionCount);
+                }
+            }, TaskCreationOptions.LongRunning);
+        }
+
+        await Task.WhenAll(workers);
+
+        // 800 KB in 1 KB sticky batches spreads records over every partition.
+        await Assert.That(partitionsSeen.Count(static count => count > 0)).IsEqualTo(PartitionCount);
+        await Assert.That(partitionsSeen.Sum()).IsEqualTo(Threads * RecordsPerThread);
+    }
+
+    [Test]
     public async Task Partition_WhenIgnoreKeysTrue_UsesStickyPartitionForKeyedMessages()
     {
         var partitioner = new DefaultPartitioner(stickyBatchSize: 1024, ignoreKeys: true);
@@ -1002,8 +1118,10 @@ public class SinglePartitionFastPathTests
     {
         IPartitioner warmedPartitioner = CreatePartitioner(partitionerType);
         IPartitioner freshPartitioner = CreatePartitioner(partitionerType);
-        SetRandomStateIfPresent(warmedPartitioner, RandomState);
-        SetRandomStateIfPresent(freshPartitioner, RandomState);
+        // Random partitioners on .NET 6+ draw from Random.Shared and keep no per-instance state,
+        // so only seeded sequences can be compared.
+        bool deterministic = TrySetRandomState(warmedPartitioner, RandomState)
+            & TrySetRandomState(freshPartitioner, RandomState);
         byte[] key = Encoding.UTF8.GetBytes(keyText);
 
         for (int i = 0; i < 32; i++)
@@ -1017,6 +1135,11 @@ public class SinglePartitionFastPathTests
         {
             int actual = warmedPartitioner.Partition(Topic, key, keyIsNull, MultiPartitionCount);
             int expected = freshPartitioner.Partition(Topic, key, keyIsNull, MultiPartitionCount);
+            if (!deterministic)
+            {
+                await Assert.That(actual).IsGreaterThanOrEqualTo(0).And.IsLessThan(MultiPartitionCount);
+                continue;
+            }
 
             await Assert.That(actual)
                 .IsEqualTo(expected)
@@ -1040,20 +1163,26 @@ public class SinglePartitionFastPathTests
             ?? throw new InvalidOperationException($"Could not create {partitionerType.Name}."));
     }
 
-    private static void SetRandomStateIfPresent(IPartitioner partitioner, int state)
+    // Returns false when the partitioner draws from shared randomness that cannot be seeded.
+    private static bool TrySetRandomState(IPartitioner partitioner, int state)
     {
         FieldInfo? selectorField = partitioner.GetType().GetField(
             "_randomPartitionSelector",
             BindingFlags.NonPublic | BindingFlags.Instance);
         if (selectorField?.GetValue(partitioner) is not { } selector)
         {
-            return;
+            return true;
         }
 
-        FieldInfo stateField = selector.GetType().GetField(
+        FieldInfo? stateField = selector.GetType().GetField(
             "_state",
-            BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new MissingFieldException(selector.GetType().Name, "_state");
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        if (stateField is null)
+        {
+            return false;
+        }
+
         stateField.SetValue(selector, state);
+        return true;
     }
 }
