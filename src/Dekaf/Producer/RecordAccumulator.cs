@@ -15976,6 +15976,10 @@ internal sealed class ReadyBatch
             // Counted exactly once here — see DekafMetrics.RecordBatchDelivered.
             Diagnostics.DekafMetrics.RecordBatchDelivered(_topicPartition.Topic, _recordCount, EncodedSize);
 
+            // Records of a batch nearly always share one millisecond timestamp, so the last
+            // conversion is reused for the next record with the same timestamp.
+            var timestampCache = new MetadataTimestampCache(timestamp);
+
             // Complete per-message completion sources with metadata
             if (_completionSourcesCount > 0 && _completionSourcesArray is not null)
             {
@@ -15991,7 +15995,7 @@ internal sealed class ReadyBatch
                         Topic = _topicPartition.Topic,
                         Partition = _topicPartition.Partition,
                         Offset = GetRecordOffset(baseOffset, recordIndex),
-                        Timestamp = timestamp ?? ToMetadataTimestamp(source.RecordTimestampMs)
+                        Timestamp = timestampCache.Get(source.RecordTimestampMs)
                     }))
                     {
 #if DEBUG
@@ -16023,7 +16027,7 @@ internal sealed class ReadyBatch
                                     Topic = _topicPartition.Topic,
                                     Partition = _topicPartition.Partition,
                                     Offset = GetRecordOffset(baseOffset, recordIndex),
-                                    Timestamp = timestamp ?? ToMetadataTimestamp(timestampMs)
+                                    Timestamp = timestampCache.Get(timestampMs)
                                 },
                                 null);
                         }
@@ -16053,6 +16057,44 @@ internal sealed class ReadyBatch
     private static long GetRecordOffset(long baseOffset, int recordIndex)
     {
         return baseOffset < 0 ? -1 : baseOffset + recordIndex;
+    }
+
+    /// <summary>
+    /// Converts record timestamps for <see cref="RecordMetadata.Timestamp"/>, reusing the previous
+    /// conversion while the timestamp repeats. A log append time, when given, replaces every one.
+    /// </summary>
+    private struct MetadataTimestampCache
+    {
+        private readonly DateTimeOffset? _logAppendTime;
+        private long _lastTimestampMs;
+        private DateTimeOffset _lastTimestamp;
+        private bool _hasLast;
+
+        public MetadataTimestampCache(DateTimeOffset? logAppendTime)
+        {
+            _logAppendTime = logAppendTime;
+            _lastTimestampMs = 0;
+            _lastTimestamp = default;
+            _hasLast = false;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public DateTimeOffset Get(long timestampMs)
+        {
+            if (_logAppendTime is { } logAppendTime)
+            {
+                return logAppendTime;
+            }
+
+            if (!_hasLast || timestampMs != _lastTimestampMs)
+            {
+                _lastTimestamp = ToMetadataTimestamp(timestampMs);
+                _lastTimestampMs = timestampMs;
+                _hasLast = true;
+            }
+
+            return _lastTimestamp;
+        }
     }
 
     /// <summary>
