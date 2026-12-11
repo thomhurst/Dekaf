@@ -939,23 +939,40 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         _recordTailTruncated || (_records is LazyRecordList lazyRecords && lazyRecords.HasTruncatedTail);
 
     /// <summary>
-    /// Parses this lazy batch's records up to <paramref name="index"/>, clamped to the record count,
-    /// with one reader for the whole run, and returns how many records are parsed. A truncated tail
-    /// shortens <see cref="LazyRecordCount"/>, so the result can stop short of <paramref name="index"/>.
-    /// Corruption inside the run throws, as the indexer would on reaching that record. The index is a
-    /// <see cref="long"/> so a window end computed from a large poll budget cannot overflow.
+    /// Parses this lazy batch's records from <paramref name="firstIndex"/> up to <paramref name="lastIndex"/>,
+    /// clamped to the record count, with one reader for the whole run, and returns how many records are parsed.
+    /// A truncated tail shortens <see cref="LazyRecordCount"/>, so the result can stop short of
+    /// <paramref name="lastIndex"/>. Corruption surfaces as the indexer would surface it: only when the caller
+    /// reaches the corrupt record. A run that parses at least one record from <paramref name="firstIndex"/> on
+    /// before it hits corruption returns that prefix, and the next call, which starts at the corrupt record,
+    /// throws. The last index is a <see cref="long"/> so a window end computed from a large poll budget cannot overflow.
     /// </summary>
-    internal int ParseLazyRecordsUpTo(long index)
+    internal int ParseLazyRecordsUpTo(int firstIndex, long lastIndex)
     {
         ThrowIfNotLazyRecordList();
-        if (index >= _recordCount)
+        if (lastIndex >= _recordCount)
         {
-            index = _recordCount - 1;
+            lastIndex = _recordCount - 1;
         }
 
-        if (index >= _parsedRecordCount)
+        if (lastIndex >= _parsedRecordCount)
         {
-            EnsureLazyRecordsParsedUpTo((int)index);
+            try
+            {
+                EnsureLazyRecordsParsedUpTo((int)lastIndex);
+            }
+            catch (Exception)
+            {
+                // Not an exception filter: a filter runs before the parse's finally commits its progress.
+                if (_parsedRecordCount <= firstIndex)
+                {
+                    throw;
+                }
+
+                // Look-ahead corruption: the caller first handles the records before it, which can
+                // stop the poll (a deserialization failure, for example) before it reaches the bad one.
+                // Parsing is deterministic, so the call that resumes at the corrupt record throws again.
+            }
         }
 
         return _parsedRecordCount;
