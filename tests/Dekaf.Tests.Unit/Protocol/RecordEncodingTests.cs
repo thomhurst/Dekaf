@@ -4,6 +4,7 @@ using System.Text;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Records;
 using Dekaf.Serialization;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Unit.Protocol;
 
@@ -73,8 +74,8 @@ public class RecordEncodingTests
             byte[] arrayWriterBytes = WriteRecord(record, new ArrayBufferWriter<byte>(), out int arrayWriterCount);
             byte[] exactWriterBytes = WriteRecord(record, new ExactSpanBufferWriter(), out int exactWriterCount);
 
-            await Assert.That(arrayWriterBytes).IsEquivalentTo(expected);
-            await Assert.That(exactWriterBytes).IsEquivalentTo(expected);
+            await Assert.That(arrayWriterBytes).IsEquivalentTo(expected, CollectionOrdering.Matching);
+            await Assert.That(exactWriterBytes).IsEquivalentTo(expected, CollectionOrdering.Matching);
             await Assert.That(arrayWriterCount).IsEqualTo(expected.Length);
             await Assert.That(exactWriterCount).IsEqualTo(expected.Length);
 
@@ -122,7 +123,7 @@ public class RecordEncodingTests
                 record.Headers,
                 record.EffectiveHeaderCount);
 
-            await Assert.That(encoded).IsEquivalentTo(expected);
+            await Assert.That(encoded).IsEquivalentTo(expected, CollectionOrdering.Matching);
         }
     }
 
@@ -135,7 +136,7 @@ public class RecordEncodingTests
 
             byte[] written = WriteHeader(header, out int bytesWritten);
 
-            await Assert.That(written).IsEquivalentTo(expected);
+            await Assert.That(written).IsEquivalentTo(expected, CollectionOrdering.Matching);
             await Assert.That(bytesWritten).IsEqualTo(expected.Length);
             await Assert.That(HeaderProtocol.CalculateSize(in header)).IsEqualTo(expected.Length);
         }
@@ -155,11 +156,11 @@ public class RecordEncodingTests
 
             foreach (bool exact in new[] { false, true })
             {
-                await Assert.That(WriteWith(exact, (ref KafkaProtocolWriter w) => w.WriteString(value))).IsEquivalentTo(expectedString);
-                await Assert.That(WriteWith(exact, (ref KafkaProtocolWriter w) => w.WriteString(value.AsSpan()))).IsEquivalentTo(expectedString);
-                await Assert.That(WriteWith(exact, (ref KafkaProtocolWriter w) => w.WriteCompactString(value))).IsEquivalentTo(expectedCompact);
-                await Assert.That(WriteWith(exact, (ref KafkaProtocolWriter w) => w.WriteCompactString(value.AsSpan()))).IsEquivalentTo(expectedCompact);
-                await Assert.That(WriteWith(exact, (ref KafkaProtocolWriter w) => w.WriteStringContent(value))).IsEquivalentTo(utf8);
+                await Assert.That(WriteWith(exact, (ref KafkaProtocolWriter w) => w.WriteString(value))).IsEquivalentTo(expectedString, CollectionOrdering.Matching);
+                await Assert.That(WriteWith(exact, (ref KafkaProtocolWriter w) => w.WriteString(value.AsSpan()))).IsEquivalentTo(expectedString, CollectionOrdering.Matching);
+                await Assert.That(WriteWith(exact, (ref KafkaProtocolWriter w) => w.WriteCompactString(value))).IsEquivalentTo(expectedCompact, CollectionOrdering.Matching);
+                await Assert.That(WriteWith(exact, (ref KafkaProtocolWriter w) => w.WriteCompactString(value.AsSpan()))).IsEquivalentTo(expectedCompact, CollectionOrdering.Matching);
+                await Assert.That(WriteWith(exact, (ref KafkaProtocolWriter w) => w.WriteStringContent(value))).IsEquivalentTo(utf8, CollectionOrdering.Matching);
             }
         }
     }
@@ -174,7 +175,7 @@ public class RecordEncodingTests
         writer.WriteString("client-id");
         writer.WriteStringContent("client-id");
 
-        await Assert.That(output.SizeHints).IsEquivalentTo(new[] { 1 + 9, 2 + 9, 9 });
+        await Assert.That(output.SizeHints).IsEquivalentTo(new[] { 1 + 9, 2 + 9, 9 }, CollectionOrdering.Matching);
     }
 
     private delegate void WriterAction(ref KafkaProtocolWriter writer);
@@ -217,12 +218,12 @@ public class RecordEncodingTests
         byte[] roomy = new byte[16];
         int offset = 1;
         Record.WriteVarInt(roomy, ref offset, value);
-        await Assert.That(roomy.AsSpan(1, offset - 1).ToArray()).IsEquivalentTo(expected);
+        await Assert.That(roomy.AsSpan(1, offset - 1).ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
 
         byte[] exact = new byte[expected.Length];
         offset = 0;
         Record.WriteVarInt(exact, ref offset, value);
-        await Assert.That(exact).IsEquivalentTo(expected);
+        await Assert.That(exact).IsEquivalentTo(expected, CollectionOrdering.Matching);
         await Assert.That(offset).IsEqualTo(expected.Length);
     }
 
@@ -231,12 +232,12 @@ public class RecordEncodingTests
         byte[] roomy = new byte[16];
         int offset = 1;
         Record.WriteVarLong(roomy, ref offset, value);
-        await Assert.That(roomy.AsSpan(1, offset - 1).ToArray()).IsEquivalentTo(expected);
+        await Assert.That(roomy.AsSpan(1, offset - 1).ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
 
         byte[] exact = new byte[expected.Length];
         offset = 0;
         Record.WriteVarLong(exact, ref offset, value);
-        await Assert.That(exact).IsEquivalentTo(expected);
+        await Assert.That(exact).IsEquivalentTo(expected, CollectionOrdering.Matching);
         await Assert.That(offset).IsEqualTo(expected.Length);
     }
 

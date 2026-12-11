@@ -12,7 +12,9 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// exact-sized span (the accumulator append), writing a record through
 /// <see cref="KafkaProtocolWriter"/> (the batch serializer), writing a pre-encoded batch's
 /// header, and the short UTF-8 string writes of protocol fields, header keys and the
-/// built-in string serializer. Every case reports nanoseconds per record or per string.
+/// built-in string serializer. Every case reports nanoseconds per record or per string, except
+/// the <c>RecordBatch.Write</c> case, which reports per 100-record batch because the batch header
+/// is a per-batch cost.
 /// </summary>
 [MemoryDiagnoser]
 [ThroughputJob]

@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
 using Dekaf.Serialization;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Unit.Serialization;
 
@@ -191,7 +192,7 @@ public class SerializerTests
         serializer.Serialize(data, ref buffer, context);
         byte[] result = serializer.Deserialize(buffer.WrittenMemory, context);
 
-        await Assert.That(result).IsEquivalentTo(data);
+        await Assert.That(result).IsEquivalentTo(data, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -656,7 +657,7 @@ public class SerializerTests
         serializer.Serialize(data, ref buffer, context);
         ReadOnlyMemory<byte> result = serializer.Deserialize(buffer.WrittenMemory, context);
 
-        await Assert.That(result.ToArray()).IsEquivalentTo(data);
+        await Assert.That(result.ToArray()).IsEquivalentTo(data, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -669,7 +670,7 @@ public class SerializerTests
         ReadOnlyMemory<byte> result = serializer.Deserialize((ReadOnlyMemory<byte>)originalData, context);
 
         // Verify value equality
-        await Assert.That(result.ToArray()).IsEquivalentTo(originalData);
+        await Assert.That(result.ToArray()).IsEquivalentTo(originalData, CollectionOrdering.Matching);
 
         // Verify zero-copy: the returned memory must share the same underlying array
         bool gotSegment = MemoryMarshal.TryGetArray(result, out ArraySegment<byte> segment);
@@ -737,7 +738,7 @@ public class SerializerTests
         serializer.Serialize(slice, ref buffer, context);
         ReadOnlyMemory<byte> result = serializer.Deserialize(buffer.WrittenMemory, context);
 
-        await Assert.That(result.ToArray()).IsEquivalentTo(new byte[] { 3, 4, 5, 6 });
+        await Assert.That(result.ToArray()).IsEquivalentTo(new byte[] { 3, 4, 5, 6 }, CollectionOrdering.Matching);
     }
 
     #endregion
