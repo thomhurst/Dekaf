@@ -169,9 +169,9 @@ public sealed partial class KafkaConnection :
     private readonly PooledPendingRequest?[] _pendingRequestTable;
     private readonly int _pendingRequestSlotMask;
     private readonly int _maxPendingRequests;
-    // Wakes reservations that found every slot taken. Released only while a waiter is
-    // registered, so the uncontended path never touches it. Never disposed: a request that
-    // completes after disposal still releases its slot.
+    // Wakes reservations that found every slot taken. Released only while fewer wake-ups are
+    // queued than waiters are registered, so the uncontended path never touches it. Never
+    // disposed: a request that completes after disposal still releases its slot.
     private readonly SemaphoreSlim _pendingRequestSlotWaiters = new(0);
     private readonly CancellationTokenSource _pendingRequestSlotCts = new();
     private TaskCompletionSource? _pendingRequestsDrained;
@@ -3931,7 +3931,12 @@ public sealed partial class KafkaConnection :
 
         // No timer work on the response path: the armed timer evaluates the stamped deadline
         // when it fires and goes dormant if nothing is pending.
-        if (Volatile.Read(ref _pendingRequestSlotWaiterCount) != 0)
+        // Signal only while queued wake-ups are fewer than registered waiters. Each queued
+        // wake-up is consumed after this decrement and its consumer retries, so a waiter that
+        // already has one still sees the released slot, and a burst of releases cannot leave
+        // wake-ups behind that later full-connection reservations would spin through.
+        int waiters = Volatile.Read(ref _pendingRequestSlotWaiterCount);
+        if (waiters != 0 && _pendingRequestSlotWaiters.CurrentCount < waiters)
         {
             _pendingRequestSlotWaiters.Release();
         }

@@ -286,6 +286,48 @@ public sealed class KafkaConnectionPipelinedTests
     }
 
     [Test]
+    [Timeout(30_000)]
+    public async Task PendingRequests_BurstOfReleases_QueuesNoMoreWakeupsThanWaiters(
+        CancellationToken cancellationToken)
+    {
+        var connection = new KafkaConnection("localhost", 9092);
+        int capacity = GetPrivateField<int>(connection, "_maxPendingRequests");
+        SemaphoreSlim waiterSemaphore = GetPrivateField<SemaphoreSlim>(connection, "_pendingRequestSlotWaiters");
+
+        try
+        {
+            for (int i = 0; i < capacity; i++)
+            {
+                await ReservePendingRequestSlotAsync(connection);
+            }
+
+            Task waiter = ReservePendingRequestSlotAsync(connection).AsTask();
+            await Assert.That(waiter.IsCompleted).IsFalse();
+            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestSlotWaiterCount")).IsEqualTo(1);
+
+            // Every reservation completes while the one waiter is still registered.
+            for (int i = 0; i < capacity; i++)
+            {
+                ReleasePendingRequestSlot(connection);
+            }
+
+            await waiter.WaitAsync(cancellationToken);
+            int reserved = GetPrivateField<int>(connection, "_pendingRequestCount");
+
+            // Release the waiter's reservation before asserting, so disposal never waits on it.
+            ReleasePendingRequestSlot(connection);
+
+            await Assert.That(reserved).IsEqualTo(1);
+            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestSlotWaiterCount")).IsEqualTo(0);
+            await Assert.That(waiterSemaphore.CurrentCount).IsLessThanOrEqualTo(1);
+        }
+        finally
+        {
+            await connection.DisposeAsync();
+        }
+    }
+
+    [Test]
     public async Task PendingRequests_DisposeCancelsBlockedSlotWaiters()
     {
         var connection = new KafkaConnection("localhost", 9092);
