@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using Dekaf.Internal;
 
@@ -126,17 +127,57 @@ public ref struct KafkaProtocolReader
     /// </summary>
     internal readonly bool SlicesCopy => _isContiguous && !_hasMemory;
 
+    /// <summary>
+    /// Reads the next <paramref name="count"/> bytes as one span when the reader is over contiguous
+    /// memory and that many bytes remain, so a caller can decode a fixed-size structure with a
+    /// single bounds check. Returns false, consuming nothing, otherwise.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool TryReadContiguousSpan(int count, out ReadOnlySpan<byte> span)
+    {
+        int position = _position;
+        if (_isContiguous && (uint)count <= (uint)(_span.Length - position))
+        {
+            span = _span.Slice(position, count);
+            _position = position + count;
+            return true;
+        }
+
+        span = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Checks that <paramref name="size"/> bytes remain in contiguous mode, advances past them and
+    /// returns a reference to the first, so fixed-width reads pay one unsigned bounds check.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ref byte AdvanceContiguous(int size)
+    {
+        int position = _position;
+        if ((uint)(_span.Length - position) < (uint)size)
+        {
+            ThrowInsufficientData();
+        }
+
+        _position = position + size;
+        return ref Unsafe.Add(ref MemoryMarshal.GetReference(_span), (nint)(uint)position);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public sbyte ReadInt8()
     {
         if (_isContiguous)
         {
-            if (_position >= _span.Length)
+            ReadOnlySpan<byte> span = _span;
+            int position = _position;
+            if ((uint)position >= (uint)span.Length)
             {
                 ThrowInsufficientData();
             }
 
-            return (sbyte)_span[_position++];
+            _position = position + 1;
+            return (sbyte)span[position];
         }
 
         return ReadInt8Slow();
@@ -158,12 +199,15 @@ public ref struct KafkaProtocolReader
     {
         if (_isContiguous)
         {
-            if (_position >= _span.Length)
+            ReadOnlySpan<byte> span = _span;
+            int position = _position;
+            if ((uint)position >= (uint)span.Length)
             {
                 ThrowInsufficientData();
             }
 
-            return _span[_position++];
+            _position = position + 1;
+            return span[position];
         }
 
         return ReadUInt8Slow();
@@ -185,14 +229,8 @@ public ref struct KafkaProtocolReader
     {
         if (_isContiguous)
         {
-            if (_position + 2 > _span.Length)
-            {
-                ThrowInsufficientData();
-            }
-
-            short result = BinaryPrimitives.ReadInt16BigEndian(_span.Slice(_position));
-            _position += 2;
-            return result;
+            short value = Unsafe.ReadUnaligned<short>(ref AdvanceContiguous(sizeof(short)));
+            return BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(value) : value;
         }
 
         return ReadInt16Slow();
@@ -223,14 +261,8 @@ public ref struct KafkaProtocolReader
     {
         if (_isContiguous)
         {
-            if (_position + 4 > _span.Length)
-            {
-                ThrowInsufficientData();
-            }
-
-            int result = BinaryPrimitives.ReadInt32BigEndian(_span.Slice(_position));
-            _position += 4;
-            return result;
+            int value = Unsafe.ReadUnaligned<int>(ref AdvanceContiguous(sizeof(int)));
+            return BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(value) : value;
         }
 
         return ReadInt32Slow();
@@ -261,14 +293,8 @@ public ref struct KafkaProtocolReader
     {
         if (_isContiguous)
         {
-            if (_position + 8 > _span.Length)
-            {
-                ThrowInsufficientData();
-            }
-
-            long result = BinaryPrimitives.ReadInt64BigEndian(_span.Slice(_position));
-            _position += 8;
-            return result;
+            long value = Unsafe.ReadUnaligned<long>(ref AdvanceContiguous(sizeof(long)));
+            return BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(value) : value;
         }
 
         return ReadInt64Slow();
@@ -299,14 +325,8 @@ public ref struct KafkaProtocolReader
     {
         if (_isContiguous)
         {
-            if (_position + 2 > _span.Length)
-            {
-                ThrowInsufficientData();
-            }
-
-            ushort result = BinaryPrimitives.ReadUInt16BigEndian(_span.Slice(_position));
-            _position += 2;
-            return result;
+            ushort value = Unsafe.ReadUnaligned<ushort>(ref AdvanceContiguous(sizeof(ushort)));
+            return BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(value) : value;
         }
 
         return ReadUInt16Slow();
@@ -337,14 +357,8 @@ public ref struct KafkaProtocolReader
     {
         if (_isContiguous)
         {
-            if (_position + 4 > _span.Length)
-            {
-                ThrowInsufficientData();
-            }
-
-            uint result = BinaryPrimitives.ReadUInt32BigEndian(_span.Slice(_position));
-            _position += 4;
-            return result;
+            uint value = Unsafe.ReadUnaligned<uint>(ref AdvanceContiguous(sizeof(uint)));
+            return BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(value) : value;
         }
 
         return ReadUInt32Slow();
@@ -413,14 +427,8 @@ public ref struct KafkaProtocolReader
     {
         if (_isContiguous)
         {
-            if (_position + 8 > _span.Length)
-            {
-                ThrowInsufficientData();
-            }
-
-            double result = BinaryPrimitives.ReadDoubleBigEndian(_span.Slice(_position));
-            _position += 8;
-            return result;
+            long bits = Unsafe.ReadUnaligned<long>(ref AdvanceContiguous(sizeof(long)));
+            return BitConverter.Int64BitsToDouble(BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(bits) : bits);
         }
 
         return ReadFloat64Slow();
@@ -495,40 +503,77 @@ public ref struct KafkaProtocolReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private uint ReadVarUIntFast()
     {
-        if (_position >= _span.Length)
+        ReadOnlySpan<byte> span = _span;
+        int position = _position;
+        if ((uint)position >= (uint)span.Length)
         {
             ThrowInsufficientData();
         }
 
         // Fast path: single byte (0-127) - most common case
-        byte b0 = _span[_position];
-        if ((b0 & 0x80) == 0)
+        uint b0 = span[position];
+        if (b0 < 0x80)
         {
-            _position++;
+            _position = position + 1;
             return b0;
         }
 
         // Two-byte path (128-16383) - second most common
-        if (_position + 1 >= _span.Length)
+        if ((uint)(position + 1) >= (uint)span.Length)
         {
             ThrowInsufficientData();
         }
 
-        byte b1 = _span[_position + 1];
-        if ((b1 & 0x80) == 0)
+        uint b1 = span[position + 1];
+        if (b1 < 0x80)
         {
-            _position += 2;
-            return (uint)(b0 & 0x7F) | ((uint)b1 << 7);
+            _position = position + 2;
+            return (b0 & 0x7F) | (b1 << 7);
+        }
+
+        // Three-byte path (16384-2097151). ZigZag doubles positive values, so record lengths
+        // and value lengths from 8 KiB up to 1 MiB take three bytes.
+        if ((uint)(position + 2) < (uint)span.Length)
+        {
+            uint b2 = span[position + 2];
+            if (b2 < 0x80)
+            {
+                _position = position + 3;
+                return (b0 & 0x7F) | ((b1 & 0x7F) << 7) | (b2 << 14);
+            }
         }
 
         // Start slow path at byte 2 with partial result from the two bytes already peeked
-        _position += 2;
-        return ReadVarUIntSlowContiguous((uint)(b0 & 0x7F) | ((uint)(b1 & 0x7F) << 7), shift: 14);
+        _position = position + 2;
+        return ReadVarUIntSlowContiguous((b0 & 0x7F) | ((b1 & 0x7F) << 7), shift: 14);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private uint ReadVarUIntSlowContiguous(uint result, int shift)
     {
+        int position = _position;
+        int maxBytes = (35 - shift) / 7;
+        if (_span.Length - position >= maxBytes)
+        {
+            // Every byte the encoding may still use is present: decode without per-byte bounds checks.
+            ref byte next = ref Unsafe.Add(ref MemoryMarshal.GetReference(_span), (nint)(uint)position);
+            for (int i = 0; i < maxBytes; i++)
+            {
+                byte b = Unsafe.Add(ref next, i);
+                result |= (uint)(b & 0x7F) << shift;
+                if ((b & 0x80) == 0)
+                {
+                    ThrowIfVarUIntOverflows(b, shift);
+                    _position = position + i + 1;
+                    return result;
+                }
+
+                shift += 7;
+            }
+
+            ThrowMalformedVarInt();
+        }
+
         while (shift < 35)
         {
             if (_position >= _span.Length)
@@ -593,40 +638,65 @@ public ref struct KafkaProtocolReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ulong ReadVarULongFast()
     {
-        if (_position >= _span.Length)
+        ReadOnlySpan<byte> span = _span;
+        int position = _position;
+        if ((uint)position >= (uint)span.Length)
         {
             ThrowInsufficientData();
         }
 
         // Fast path: single byte (0-127) - most common for small timestamp deltas
-        byte b0 = _span[_position];
-        if ((b0 & 0x80) == 0)
+        uint b0 = span[position];
+        if (b0 < 0x80)
         {
-            _position++;
+            _position = position + 1;
             return b0;
         }
 
         // Two-byte path (128-16383) - second most common
-        if (_position + 1 >= _span.Length)
+        if ((uint)(position + 1) >= (uint)span.Length)
         {
             ThrowInsufficientData();
         }
 
-        byte b1 = _span[_position + 1];
-        if ((b1 & 0x80) == 0)
+        uint b1 = span[position + 1];
+        if (b1 < 0x80)
         {
-            _position += 2;
-            return (uint)(b0 & 0x7F) | ((ulong)b1 << 7);
+            _position = position + 2;
+            return (b0 & 0x7F) | (b1 << 7);
         }
 
         // Start slow path at byte 2 with partial result from the two bytes already peeked
-        _position += 2;
-        return ReadVarULongSlowContiguous((uint)(b0 & 0x7F) | ((ulong)(b1 & 0x7F) << 7), shift: 14);
+        _position = position + 2;
+        return ReadVarULongSlowContiguous((b0 & 0x7F) | ((b1 & 0x7F) << 7), shift: 14);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private ulong ReadVarULongSlowContiguous(ulong result, int shift)
     {
+        int position = _position;
+        int maxBytes = (70 - shift) / 7;
+        if (_span.Length - position >= maxBytes)
+        {
+            // Every byte the encoding may still use is present: decode without per-byte bounds checks.
+            ref byte next = ref Unsafe.Add(ref MemoryMarshal.GetReference(_span), (nint)(uint)position);
+            for (int i = 0; i < maxBytes; i++)
+            {
+                byte b = Unsafe.Add(ref next, i);
+                result |= (ulong)(b & 0x7F) << shift;
+                if ((b & 0x80) == 0)
+                {
+                    ThrowIfVarULongOverflows(b, shift);
+                    _position = position + i + 1;
+                    return result;
+                }
+
+                shift += 7;
+            }
+
+            ThrowMalformedVarInt();
+        }
+
         while (shift < 70)
         {
             if (_position >= _span.Length)
@@ -1063,7 +1133,59 @@ public ref struct KafkaProtocolReader
             ThrowInsufficientData();
         }
 
-        return ReadMemorySlice(count);
+        if (_isContiguous && _hasMemory)
+        {
+            // Record keys, values and header values arrive here. Slice the backing memory
+            // directly rather than re-dispatching through the general ReadMemorySlice.
+            int position = _position;
+            int remaining = _span.Length - position;
+            if ((uint)count > (uint)remaining)
+            {
+                ThrowInvalidLength(count, remaining);
+            }
+
+            _position = position + count;
+            return count == 0 ? ReadOnlyMemory<byte>.Empty : _memory.Slice(position, count);
+        }
+
+        return ReadMemorySliceFallback(count);
+    }
+
+    /// <summary>
+    /// Reads <paramref name="length"/> UTF-8 bytes bounded by <paramref name="limit"/> (an absolute
+    /// <see cref="Consumed"/> offset) and interns them from the span, without materializing a
+    /// <see cref="ReadOnlyMemory{T}"/> slice or, on span-backed readers, copying to an array.
+    /// Fails exactly as <see cref="ReadMemorySlice(int, long)"/> would for the same length.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal string ReadInternedString(Utf8StringInternCache cache, int length, long limit)
+    {
+        if (length > limit - Consumed)
+        {
+            ThrowInsufficientData();
+        }
+
+        if (_isContiguous)
+        {
+            int position = _position;
+            int remaining = _span.Length - position;
+            if ((uint)length > (uint)remaining)
+            {
+                ThrowInvalidLength(length, remaining);
+            }
+
+            string result = cache.Intern(_span.Slice(position, length));
+            _position = position + length;
+            return result;
+        }
+
+        return ReadInternedStringSlow(cache, length);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private string ReadInternedStringSlow(Utf8StringInternCache cache, int length)
+    {
+        return cache.Intern(ReadMemorySlice(length));
     }
 
     /// <summary>

@@ -99,7 +99,7 @@ internal static class HeaderProtocol
     internal static Header Read(ref KafkaProtocolReader reader, long bodyEnd)
     {
         int keyLength = reader.ReadVarInt();
-        string key = s_keyCache.Intern(reader.ReadMemorySlice(keyLength, bodyEnd));
+        string key = reader.ReadInternedString(s_keyCache, keyLength, bodyEnd);
 
         int valueLength = reader.ReadVarInt();
         bool isValueNull = valueLength < 0;

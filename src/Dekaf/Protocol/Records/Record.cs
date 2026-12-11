@@ -176,6 +176,20 @@ public readonly record struct Record
         ref KafkaProtocolReader reader,
         RecordHeaderRoutingPlan? headerRoutingPlan)
     {
+        ReadInto(ref reader, headerRoutingPlan, out Record record);
+        return record;
+    }
+
+    /// <summary>
+    /// Reads a record straight into <paramref name="record"/>, typically a slot of a parsed-record
+    /// array, so the ~80-byte struct is not copied through intermediate return buffers.
+    /// <paramref name="record"/> is written only when the record parses.
+    /// </summary>
+    internal static void ReadInto(
+        ref KafkaProtocolReader reader,
+        RecordHeaderRoutingPlan? headerRoutingPlan,
+        out Record record)
+    {
         int length = reader.ReadVarInt();
         if (length < 0)
         {
@@ -197,10 +211,11 @@ public readonly record struct Record
                 // would cost one array per key, value, and header field. Copy the body once
                 // and slice that array instead, as the former sub-reader path did.
                 var bodyReader = new KafkaProtocolReader(reader.ReadMemorySlice(length));
-                return ReadBody(ref bodyReader, length, bodyStart: 0, headerRoutingPlan);
+                ReadBody(ref bodyReader, length, bodyStart: 0, headerRoutingPlan, out record);
+                return;
             }
 
-            return ReadBody(ref reader, length, bodyStart, headerRoutingPlan);
+            ReadBody(ref reader, length, bodyStart, headerRoutingPlan, out record);
         }
         catch (RecordBodyLengthMismatchException ex)
         {
@@ -216,11 +231,12 @@ public readonly record struct Record
         }
     }
 
-    private static Record ReadBody(
+    private static void ReadBody(
         ref KafkaProtocolReader reader,
         int length,
         long bodyStart,
-        RecordHeaderRoutingPlan? headerRoutingPlan)
+        RecordHeaderRoutingPlan? headerRoutingPlan,
+        out Record record)
     {
         long bodyEnd = bodyStart + length;
 
@@ -237,76 +253,92 @@ public readonly record struct Record
         ReadOnlyMemory<byte> value = isValueNull ? ReadOnlyMemory<byte>.Empty : reader.ReadMemorySlice(valueLength, bodyEnd);
 
         int headerCount = reader.ReadVarInt();
+        if (headerCount == 0)
+        {
+            // Most records carry no headers. The body-length check alone covers a zero count:
+            // it reports a body read past its declared end as insufficient data, as the
+            // header-count validation would.
+            ValidateBodyLength(length, reader.Consumed - bodyStart);
+            record = new Record
+            {
+                Length = length,
+                Attributes = attributes,
+                TimestampDelta = timestampDelta,
+                OffsetDelta = offsetDelta,
+                Key = key,
+                IsKeyNull = isKeyNull,
+                Value = value,
+                IsValueNull = isValueNull,
+                RoutedHeaderTailOffset = headerRoutingPlan is null
+                    ? 0
+                    : RecordHeaderRoutingPlan.FullyIndexedWithoutTail
+            };
+            return;
+        }
+
         ValidateHeaderCount(headerCount, length, reader.Consumed - bodyStart, reader.Remaining);
 
-        Header[]? headers = null;
         int routedHeaderIndex0 = 0;
         int routedHeaderIndex1 = 0;
         int routedHeaderTailOffset = headerRoutingPlan is null
             ? 0
             : RecordHeaderRoutingPlan.FullyIndexedWithoutTail;
-        if (headerCount > 0)
+
+        // Rent from ArrayPool to avoid per-record allocation.
+        // The rented array may be oversized; HeaderCount tracks the valid count.
+        // The array is returned to the pool when the owning LazyRecordList is disposed.
+        int routedHeaderTailCount = headerRoutingPlan is { Count: > 2 }
+            ? headerRoutingPlan.GetRoutingTailCapacity(headerCount)
+            : 0;
+        Header[] headers = ArrayPool<Header>.Shared.Rent(checked(headerCount + routedHeaderTailCount));
+        if (routedHeaderTailCount > 0)
         {
-            // Rent from ArrayPool to avoid per-record allocation.
-            // The rented array may be oversized; HeaderCount tracks the valid count.
-            // The array is returned to the pool when the owning LazyRecordList is disposed.
-            int routedHeaderTailCount = headerRoutingPlan is { Count: > 2 }
-                ? headerRoutingPlan.GetRoutingTailCapacity(headerCount)
-                : 0;
-            headers = ArrayPool<Header>.Shared.Rent(checked(headerCount + routedHeaderTailCount));
-            if (routedHeaderTailCount > 0)
-            {
-                routedHeaderTailOffset = headerCount;
-                headers.AsSpan(routedHeaderTailOffset, routedHeaderTailCount).Clear();
-            }
+            routedHeaderTailOffset = headerCount;
+            headers.AsSpan(routedHeaderTailOffset, routedHeaderTailCount).Clear();
+        }
 
-            try
+        try
+        {
+            for (int i = 0; i < headerCount; i++)
             {
-                for (int i = 0; i < headerCount; i++)
+                Header header = HeaderProtocol.Read(ref reader, bodyEnd);
+                headers[i] = header;
+                if (headerRoutingPlan is not null
+                    && headerRoutingPlan.TryGetSlot(header.Key, out int slot))
                 {
-                    Header header = HeaderProtocol.Read(ref reader, bodyEnd);
-                    headers[i] = header;
-                    if (headerRoutingPlan is not null
-                        && headerRoutingPlan.TryGetSlot(header.Key, out int slot))
+                    int index = i + 1;
+                    switch (slot)
                     {
-                        int index = i + 1;
-                        switch (slot)
-                        {
-                            case 0:
-                                routedHeaderIndex0 = index;
-                                break;
-                            case 1:
-                                routedHeaderIndex1 = index;
-                                break;
-                            default:
-                                int mask = routedHeaderTailCount - 1;
-                                int bucket = RecordHeaderRoutingPlan.GetRoutingTailBucket(slot, mask);
-                                while (headers[routedHeaderTailOffset + bucket].Key is { } existingKey
-                                       && !string.Equals(existingKey, header.Key, StringComparison.Ordinal))
-                                {
-                                    bucket = (bucket + 1) & mask;
-                                }
+                        case 0:
+                            routedHeaderIndex0 = index;
+                            break;
+                        case 1:
+                            routedHeaderIndex1 = index;
+                            break;
+                        default:
+                            int mask = routedHeaderTailCount - 1;
+                            int bucket = RecordHeaderRoutingPlan.GetRoutingTailBucket(slot, mask);
+                            while (headers[routedHeaderTailOffset + bucket].Key is { } existingKey
+                                   && !string.Equals(existingKey, header.Key, StringComparison.Ordinal))
+                            {
+                                bucket = (bucket + 1) & mask;
+                            }
 
-                                headers[routedHeaderTailOffset + bucket] = header;
-                                break;
-                        }
+                            headers[routedHeaderTailOffset + bucket] = header;
+                            break;
                     }
                 }
+            }
 
-                ValidateBodyLength(length, reader.Consumed - bodyStart);
-            }
-            catch
-            {
-                ArrayPool<Header>.Shared.Return(headers, clearArray: true);
-                throw;
-            }
-        }
-        else
-        {
             ValidateBodyLength(length, reader.Consumed - bodyStart);
         }
+        catch
+        {
+            ArrayPool<Header>.Shared.Return(headers, clearArray: true);
+            throw;
+        }
 
-        return new Record
+        record = new Record
         {
             Length = length,
             Attributes = attributes,
@@ -491,7 +523,7 @@ public readonly record struct Record
         // Bound the declared record body by the actual readable bytes so corrupt frames
         // cannot force a giant ArrayPool rent before the first header read fails.
         long readableRecordBytes = Math.Min(remainingInRecord, readerRemaining);
-        if (headerCount > readableRecordBytes / 2)
+        if (headerCount > readableRecordBytes >> 1)
         {
             throw new MalformedProtocolDataException($"Invalid record header count {headerCount}");
         }
