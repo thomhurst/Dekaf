@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using Dekaf.Networking;
 
@@ -163,7 +164,8 @@ public class RentedBufferWriterTests
     [Test]
     public async Task Growth_WithClearOnRelease_ClearsReplacedArray()
     {
-        var writer = RentedBufferWriter.Rent(initialCapacity: 8, offset: 4, clearOnRelease: true);
+        var arrays = new NonReusingArrayPool();
+        var writer = RentedBufferWriter.Rent(initialCapacity: 8, offset: 4, clearOnRelease: true, arrays);
         byte[] replaced = FillCurrentArray(writer, 0x5A);
 
         // Outgrow the 12-byte rental so the writer returns the credential-bearing array.
@@ -177,7 +179,8 @@ public class RentedBufferWriterTests
     [Test]
     public async Task Dispose_WithClearOnRelease_ClearsReturnedArray()
     {
-        var writer = RentedBufferWriter.Rent(initialCapacity: 8, offset: 4, clearOnRelease: true);
+        var arrays = new NonReusingArrayPool();
+        var writer = RentedBufferWriter.Rent(initialCapacity: 8, offset: 4, clearOnRelease: true, arrays);
         byte[] returned = FillCurrentArray(writer, 0x5A);
 
         writer.Dispose();
@@ -188,9 +191,10 @@ public class RentedBufferWriterTests
     [Test]
     public async Task Rent_AfterClearingWriterDisposed_DoesNotKeepClearOnRelease()
     {
-        RentedBufferWriter.Rent(initialCapacity: 8, offset: 0, clearOnRelease: true).Dispose();
+        var arrays = new NonReusingArrayPool();
+        RentedBufferWriter.Rent(initialCapacity: 8, offset: 0, clearOnRelease: true, arrays).Dispose();
 
-        var writer = RentedBufferWriter.Rent(initialCapacity: 8, offset: 0);
+        var writer = RentedBufferWriter.Rent(initialCapacity: 8, offset: 0, clearOnRelease: false, arrays);
         byte[] returned = FillCurrentArray(writer, 0x5A);
         writer.Dispose();
 
@@ -207,5 +211,25 @@ public class RentedBufferWriterTests
         byte[] array = segment.Array!;
         array.AsSpan().Fill(value);
         return array;
+    }
+
+    /// <summary>
+    /// Hands out a new array on every rent and never reuses a returned one, so a test can inspect
+    /// a returned array without a parallel test renting and overwriting it.
+    /// </summary>
+    private sealed class NonReusingArrayPool : ArrayPool<byte>
+    {
+        public override byte[] Rent(int minimumLength)
+        {
+            return new byte[minimumLength];
+        }
+
+        public override void Return(byte[] array, bool clearArray = false)
+        {
+            if (clearArray)
+            {
+                Array.Clear(array);
+            }
+        }
     }
 }

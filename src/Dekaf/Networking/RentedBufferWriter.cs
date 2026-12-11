@@ -24,6 +24,7 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
     private const int MaxPoolSize = 256;
     private static readonly Reservoir.ObjectPool<RentedBufferWriter, PoolPolicy> s_pool = new(MaxPoolSize);
 
+    private ArrayPool<byte> _arrayPool = null!;
     private byte[] _buffer = null!;
     private int _written;
     private bool _detached;
@@ -43,9 +44,25 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static RentedBufferWriter Rent(int initialCapacity, int offset, bool clearOnRelease = false)
     {
+        return Rent(initialCapacity, offset, clearOnRelease, DekafPools.SerializationBuffers);
+    }
+
+    /// <param name="arrayPool">
+    /// The pool every array is rented from and returned to. Only tests pass a pool other than
+    /// <see cref="DekafPools.SerializationBuffers"/>, so they can inspect returned arrays that no
+    /// parallel test can rent again.
+    /// </param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static RentedBufferWriter Rent(
+        int initialCapacity,
+        int offset,
+        bool clearOnRelease,
+        ArrayPool<byte> arrayPool)
+    {
         RentedBufferWriter writer = s_pool.Rent();
+        writer._arrayPool = arrayPool;
         writer._written = offset;
-        writer._buffer = DekafPools.SerializationBuffers.Rent(initialCapacity + offset);
+        writer._buffer = arrayPool.Rent(initialCapacity + offset);
         writer._detached = false;
         writer._active = true;
         writer._clearOnRelease = clearOnRelease;
@@ -79,9 +96,10 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
         _buffer = null!;
         if (!_detached)
         {
-            DekafPools.SerializationBuffers.Return(buffer, clearArray: _clearOnRelease);
+            _arrayPool.Return(buffer, clearArray: _clearOnRelease);
         }
 
+        _arrayPool = null!;
         s_pool.Return(this);
     }
 
@@ -136,9 +154,9 @@ internal sealed class RentedBufferWriter : IBufferWriter<byte>, IDisposable
             throw new InvalidOperationException("Cannot grow buffer: maximum size reached.");
         }
 
-        byte[] newBuffer = DekafPools.SerializationBuffers.Rent(newSize);
+        byte[] newBuffer = _arrayPool.Rent(newSize);
         _buffer.AsSpan(0, _written).CopyTo(newBuffer);
-        DekafPools.SerializationBuffers.Return(_buffer, clearArray: _clearOnRelease);
+        _arrayPool.Return(_buffer, clearArray: _clearOnRelease);
         _buffer = newBuffer;
     }
 

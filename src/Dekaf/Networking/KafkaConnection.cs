@@ -6234,14 +6234,24 @@ internal sealed class ResponseBufferPool
         }
 
         int capacity = GetNativeBucketCapacity(minimumLength);
+        return NativeResponseBuffer.Rent(this, RentNativePointer(capacity), capacity);
+    }
+
+    /// <summary>
+    /// Takes a retained buffer of exactly <paramref name="capacity"/> bytes, a bucket capacity,
+    /// or allocates one. The caller returns it with <see cref="ReturnNative"/>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal nint RentNativePointer(int capacity)
+    {
         NativeBufferBucket? bucket = Volatile.Read(ref _nativeBuckets[GetNativeBucketIndex(capacity)]);
         if (bucket is not null && bucket.TryRent(out nint pointer))
         {
             Interlocked.Decrement(ref _retainedNativeBufferCount);
-            return NativeResponseBuffer.Rent(this, pointer, capacity);
+            return pointer;
         }
 
-        return NativeResponseBuffer.Rent(this, Marshal.AllocHGlobal(capacity), capacity);
+        return Marshal.AllocHGlobal(capacity);
     }
 
     internal void ReturnNative(IntPtr pointer, int capacity)

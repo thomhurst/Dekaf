@@ -138,24 +138,19 @@ public class ResponseBufferPoolTests
     [Test]
     public async Task NativePool_RentAndReturnOfRetainedBuffer_DoNotAllocate()
     {
+        const int Capacity = ResponseBufferPool.MinNativeBucketCapacity;
         var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
-        pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes).Return();
+        pool.ReturnNative(pool.RentNativePointer(Capacity), Capacity);
 
-        // The NativeResponseBuffer wrapper pool is process-wide, so a parallel test can take the
-        // warmed wrapper and force one wrapper allocation. Keep the best of three windows: an
-        // allocation per return shows up in every window, a borrowed wrapper does not.
-        long allocated = long.MaxValue;
-        for (int attempt = 0; attempt < 3 && allocated != 0; attempt++)
+        // Measure the buffer pool alone. The NativeResponseBuffer wrapper pool is process-wide,
+        // so a parallel test could take its warmed wrapper and make this window allocate one.
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
         {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 100; i++)
-            {
-                pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes).Return();
-            }
-
-            allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+            pool.ReturnNative(pool.RentNativePointer(Capacity), Capacity);
         }
 
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         pool.TrimNativeBuffers();
 
         await Assert.That(allocated).IsEqualTo(0);
