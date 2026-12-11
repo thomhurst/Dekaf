@@ -14657,6 +14657,7 @@ internal sealed class ReadyBatch
         _preSerializationAccumulator = accumulator;
         _preSerializationSenderWakeup = senderWakeup;
         _preSerializationGeneration = Generation;
+        Volatile.Write(ref _preSerializationWaiter, null);
         Volatile.Write(ref _preSerializationState, PreSerializationPending);
     }
 
@@ -14665,6 +14666,9 @@ internal sealed class ReadyBatch
         _preSerializationAccumulator = null;
         _preSerializationSenderWakeup = null;
         Volatile.Write(ref _preSerializationState, PreSerializationNone);
+
+        // After the state write: a waiter that registers after this exchange re-reads None.
+        Interlocked.Exchange(ref _preSerializationWaiter, null)?.TrySetResult(true);
     }
 
     internal void StartPreSerialization()
@@ -14712,27 +14716,87 @@ internal sealed class ReadyBatch
         }
         finally
         {
+            // Claim the waiter slot first, so a waiter that registers later sees the sentinel and
+            // spins out the last write instead of blocking on a signal that never comes.
+            TaskCompletionSource<bool>? waiter =
+                Interlocked.Exchange(ref _preSerializationWaiter, s_preSerializationFinishing);
+
             // Last touch: a waiting pool return may recycle the batch as soon as it sees this.
             Volatile.Write(ref _preSerializationState, PreSerializationComplete);
+
+            // Never touches the batch; continuations run asynchronously.
+            if (waiter is not null && !ReferenceEquals(waiter, s_preSerializationFinishing))
+            {
+                waiter.TrySetResult(true);
+            }
         }
     }
 
     /// <summary>
     /// Waits for prepared pre-serialization to finish, including work not yet queued. Failure, purge
-    /// and pool-return paths only; the work is a single batch's compression, so spinning with
-    /// yields and sleeps is enough.
+    /// and pool-return paths only. A prepared batch that is never queued must be released with
+    /// <see cref="ClearUnstartedPreSerialization"/>, or this waits forever.
     /// </summary>
+    /// <remarks>
+    /// Spins briefly first, because the work is usually one batch's compression. A longer wait
+    /// blocks on a <see cref="Task"/>, as the per-batch task did before: the runtime reports a
+    /// thread-pool thread blocked on a task to the pool, which adds a thread, so the queued work can
+    /// run even when every worker is waiting on a batch. Spinning alone would keep them busy.
+    /// </remarks>
     internal void WaitForPreSerializationIfStarted()
     {
-        if (Volatile.Read(ref _preSerializationState) == PreSerializationNone)
+        if (Volatile.Read(ref _preSerializationState) != PreSerializationPending)
         {
             return;
         }
 
         SpinWait spinner = default;
-        while (Volatile.Read(ref _preSerializationState) == PreSerializationPending)
+        while (!spinner.NextSpinWillYield)
         {
             spinner.SpinOnce();
+            if (Volatile.Read(ref _preSerializationState) != PreSerializationPending)
+            {
+                return;
+            }
+        }
+
+        WaitForPreSerializationBlocking();
+    }
+
+    /// <summary>Whether a waiter is registered for the blocking wait. Tests only.</summary>
+    internal bool HasBlockedPreSerializationWaiterForTest =>
+        Volatile.Read(ref _preSerializationWaiter) is { } waiter
+        && !ReferenceEquals(waiter, s_preSerializationFinishing);
+
+    private void WaitForPreSerializationBlocking()
+    {
+        // Slow path (failure, purge or pool return racing queued work): allocates one waiter.
+        SpinWait spinner = default;
+        while (Volatile.Read(ref _preSerializationState) == PreSerializationPending)
+        {
+            TaskCompletionSource<bool>? waiter = Volatile.Read(ref _preSerializationWaiter);
+            if (waiter is null)
+            {
+                var created = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                waiter = Interlocked.CompareExchange(ref _preSerializationWaiter, created, null) ?? created;
+            }
+
+            if (ReferenceEquals(waiter, s_preSerializationFinishing))
+            {
+                // The work has finished and is writing its completion state.
+                spinner.SpinOnce();
+                continue;
+            }
+
+            // Re-check after registering: the work and ClearUnstartedPreSerialization exchange the
+            // slot before (work) or after (clear) leaving Pending, so one of them signals this waiter
+            // or this read sees the new state.
+            if (Volatile.Read(ref _preSerializationState) != PreSerializationPending)
+            {
+                return;
+            }
+
+            waiter.Task.GetAwaiter().GetResult();
         }
     }
 
@@ -15028,6 +15092,8 @@ internal sealed class ReadyBatch
     private int _preSerializationGeneration;
     private RecordAccumulator? _preSerializationAccumulator;
     private Action? _preSerializationSenderWakeup;
+    private TaskCompletionSource<bool>? _preSerializationWaiter; // slow-path waiter, or the sentinel below
+    private static readonly TaskCompletionSource<bool> s_preSerializationFinishing = new();
 
     /// <summary>
     /// True when this batch has been returned to the pool. The authoritative signal for
@@ -15210,6 +15276,7 @@ internal sealed class ReadyBatch
         Volatile.Write(ref _preSerialized, 0);
         _preSerializationAccumulator = null;
         _preSerializationSenderWakeup = null;
+        Volatile.Write(ref _preSerializationWaiter, null);
         Volatile.Write(ref _preSerializationState, PreSerializationNone);
 
         _topicPartition = topicPartition;
