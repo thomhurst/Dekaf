@@ -343,7 +343,6 @@ public sealed class SingleLockAdmissionAppendTests
 
             await Assert.That(admitted).IsFalse();
             await Assert.That(budget.AdmissionBlockEvents).IsGreaterThan(blockEventsBefore);
-            pool.Return(completion);
 
             // Nothing was reserved by the refused attempt.
             List<ReadyBatch> sealedBatches = DrainAll(accumulator);
@@ -483,6 +482,76 @@ public sealed class SingleLockAdmissionAppendTests
     }
 
     [Test]
+    [Timeout(30_000)]
+    public async Task BorrowedHeaders_RecordMissesFastPath_QueuedRecordOwnsItsHeaderCopy(
+        CancellationToken cancellationToken)
+    {
+        const int BatchSize = 4_096;
+        RecordAccumulator accumulator = CreateAccumulator(CreateOptions(capOverride: 1, BatchSize));
+        var pool = new ValueTaskSourcePool<RecordMetadata>();
+        byte[] value = new byte[100];
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Header[] expected =
+        [
+            new("app", "first"u8.ToArray()),
+            new("null-value", (byte[]?)null),
+            new("non-ascii-\u00fc", new byte[] { 1, 2, 3 }),
+        ];
+        var overwrite = new Header("overwritten", "x"u8.ToArray());
+
+        try
+        {
+            BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(LeaderNodeId)!;
+            await Assert.That(await AppendSpansAsync(accumulator, value, partition: 0, cancellationToken)).IsTrue();
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> charged = DrainAll(accumulator);
+            await Assert.That(budget.IsOverBudget()).IsTrue();
+
+            // Over budget: the awaited entry declines the record, and the caller keeps its headers
+            // untouched to hand to the queued path.
+            var awaitedBorrowed = (Header[])expected.Clone();
+            PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
+            await Assert.That(accumulator.TryAppendFromSpansWithCompletion(
+                Topic, 0, timestamp, keyData: default, keyIsNull: true, value, valueIsNull: false,
+                awaitedBorrowed, completion, partitionCount: 0,
+                RecordAccumulator.NoTransactionalGeneration)).IsFalse();
+            for (int i = 0; i < expected.Length; i++)
+            {
+                await Assert.That(awaitedBorrowed[i].Key).IsEqualTo(expected[i].Key);
+            }
+
+            // The fire-and-forget entry queues the record. The caller reuses its buffer before the
+            // record lands, so the queued record must own a copy of the headers.
+            var borrowed = (Header[])expected.Clone();
+            ValueTask<bool> blocked = accumulator.AppendFromSpansAsync(
+                Topic, 0, timestamp, keyData: default, keyIsNull: true, value, valueIsNull: false,
+                borrowed, callback: null, partitionCount: 0, RecordAccumulator.NoTransactionalGeneration,
+                cancellationToken);
+            await Assert.That(blocked.IsCompleted).IsFalse();
+            borrowed.AsSpan().Fill(overwrite);
+
+            await SealAllAsync(accumulator);
+            RetireAll(accumulator, charged);
+            await Assert.That(await blocked).IsTrue();
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> landed = DrainAll(accumulator);
+            await Assert.That(CountRecords(landed)).IsEqualTo(1);
+            List<Header[]> encoded = ReadRecordHeaders(landed[0]);
+            await AssertHeadersEncodedAsync(encoded[0], expected, activity: null);
+
+            RetireAll(accumulator, landed);
+            await Assert.That(budget.UnackedBytes).IsEqualTo(0);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+            await pool.DisposeAsync();
+        }
+    }
+
+    [Test]
     public async Task MemoryManagerHeaderValue_TakesReservationPath_AndEncodesOutsideLock()
     {
         const int BatchSize = 64 * 1024;
@@ -571,7 +640,7 @@ public sealed class SingleLockAdmissionAppendTests
         return result;
     }
 
-    private static async Task AssertHeadersEncodedAsync(Header[] actual, Header[] expected, Activity activity)
+    private static async Task AssertHeadersEncodedAsync(Header[] actual, Header[] expected, Activity? activity)
     {
         await Assert.That(actual.Length).IsEqualTo(expected.Length);
         for (int i = 0; i < expected.Length; i++)
@@ -579,7 +648,7 @@ public sealed class SingleLockAdmissionAppendTests
             await Assert.That(actual[i].Key).IsEqualTo(expected[i].Key);
             await Assert.That(actual[i].IsValueNull).IsEqualTo(expected[i].IsValueNull);
             byte[]? expectedValue = expected[i].HasDeferredTraceparent
-                ? EncodeTraceparent(activity)
+                ? EncodeTraceparent(activity!)
                 : expected[i].IsValueNull ? null : expected[i].Value.ToArray();
             if (expectedValue is not null)
             {
