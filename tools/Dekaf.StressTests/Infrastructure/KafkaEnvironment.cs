@@ -193,9 +193,14 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                 $"PLAINTEXT://{MultiBrokerHostname(nodeId)}:9092,EXTERNAL://localhost:{clientPort}");
         }
 
-        string interBroker = $"PLAINTEXT://localhost:{HostInterBrokerPortBase + nodeId}";
-        return ($"{interBroker},CONTROLLER://localhost:{HostControllerPortBase + nodeId},EXTERNAL://localhost:{clientPort}",
-            $"{interBroker},EXTERNAL://localhost:{clientPort}");
+        int interBrokerPort = HostInterBrokerPortBase + nodeId;
+        int controllerPort = HostControllerPortBase + nodeId;
+        // Bind wildcard (empty host -> dual-stack [::]:port on Linux, matching the workflow's
+        // single broker). Binding "localhost" resolves to IPv4 127.0.0.1 only, so librdkafka
+        // clients connecting to "localhost" hit Connection refused on ipv6#[::1] and abort
+        // watermark queries when all three broker handles fail their first connect together.
+        return ($"PLAINTEXT://:{interBrokerPort},CONTROLLER://:{controllerPort},EXTERNAL://:{clientPort}",
+            $"PLAINTEXT://localhost:{interBrokerPort},EXTERNAL://localhost:{clientPort}");
     }
 
     internal static string MultiBrokerQuorumVoters(int brokerCount, bool hostNetwork)

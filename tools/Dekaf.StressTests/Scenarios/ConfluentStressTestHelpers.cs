@@ -86,31 +86,68 @@ internal static class ConfluentStressTestHelpers
         return endOffsets;
     }
 
+    private const int EndOffsetQueryMaxAttempts = 3;
+    private static readonly TimeSpan s_endOffsetQueryAttemptTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_endOffsetQueryRetryDelay = TimeSpan.FromMilliseconds(500);
+
     /// <summary>
     /// Sums the high watermarks across all partitions of <paramref name="topic"/> via a
-    /// short-lived Confluent consumer. See
+    /// short-lived Confluent consumer. Retries brief transient client-startup failures
+    /// (such as librdkafka's broker-handle replacement race on a fresh multi-broker consumer)
+    /// while still returning null when the broker is genuinely unreachable. See
     /// <see cref="StressTestHelpers.QueryTotalEndOffsetAsync"/> for why producer
     /// scenarios snapshot this before and after the run.
     /// </summary>
-    internal static long? QueryTotalEndOffset(string bootstrapServers, string topic, int partitionCount)
+    internal static Task<long?> QueryTotalEndOffsetAsync(string bootstrapServers, string topic, int partitionCount)
     {
-        try
-        {
-            var config = new ConfluentKafka.ConsumerConfig
+        return QueryTotalEndOffsetWithRetriesAsync(
+            () =>
             {
-                BootstrapServers = bootstrapServers,
-                ClientId = "stress-watermark-query",
-                GroupId = $"stress-watermark-{Guid.NewGuid():N}"
-            };
+                var config = new ConfluentKafka.ConsumerConfig
+                {
+                    BootstrapServers = bootstrapServers,
+                    ClientId = "stress-watermark-query",
+                    GroupId = $"stress-watermark-{Guid.NewGuid():N}"
+                };
 
-            using ConfluentKafka.IConsumer<ConfluentKafka.Ignore, ConfluentKafka.Ignore> consumer = new ConfluentKafka.ConsumerBuilder<ConfluentKafka.Ignore, ConfluentKafka.Ignore>(config).Build();
-            return QueryEndOffsets(consumer, topic, partitionCount, TimeSpan.FromSeconds(10)).Sum();
-        }
-        catch (Exception ex)
+                using ConfluentKafka.IConsumer<ConfluentKafka.Ignore, ConfluentKafka.Ignore> consumer = new ConfluentKafka.ConsumerBuilder<ConfluentKafka.Ignore, ConfluentKafka.Ignore>(config).Build();
+                return QueryEndOffsets(consumer, topic, partitionCount, s_endOffsetQueryAttemptTimeout).Sum();
+            },
+            EndOffsetQueryMaxAttempts,
+            s_endOffsetQueryRetryDelay);
+    }
+
+    internal static async Task<long?> QueryTotalEndOffsetWithRetriesAsync(
+        Func<long> query,
+        int maxAttempts,
+        TimeSpan retryDelay)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            Console.WriteLine($"  Warning: end offset query failed: {ex.Message}");
-            return null;
+            try
+            {
+                return query();
+            }
+            catch (Exception ex)
+            {
+                if (attempt == maxAttempts)
+                {
+                    Console.WriteLine($"  Warning: end offset query failed after {attempt} attempts: {ex.Message}");
+                    return null;
+                }
+
+                Console.WriteLine($"  Warning: end offset query attempt {attempt}/{maxAttempts} failed: {ex.Message}; retrying...");
+
+                if (retryDelay > TimeSpan.Zero)
+                {
+                    await Task.Delay(retryDelay).ConfigureAwait(false);
+                }
+            }
         }
+
+        return null;
     }
 
     /// <summary>
@@ -203,7 +240,7 @@ internal static class ConfluentStressTestHelpers
         CancellationToken cancellationToken,
         bool awaitDelivery = false)
     {
-        long? startOffset = QueryTotalEndOffset(options.BootstrapServers, options.Topic, options.Partitions);
+        long? startOffset = await QueryTotalEndOffsetAsync(options.BootstrapServers, options.Topic, options.Partitions).ConfigureAwait(false);
         string value = new string('x', options.MessageSizeBytes);
         Console.WriteLine($"  Warming up {scenario.Client} {scenario.Name}: {options.ProducerWarmupSeconds}s of workload in six drain/reuse cycles...");
         await producer.ProduceAsync(options.Topic, new ConfluentKafka.Message<string, string>
@@ -229,7 +266,7 @@ internal static class ConfluentStressTestHelpers
         TKey warmupKey,
         TValue warmupValue)
     {
-        long? warmupStartOffset = QueryTotalEndOffset(options.BootstrapServers, options.Topic, options.Partitions);
+        long? warmupStartOffset = await QueryTotalEndOffsetAsync(options.BootstrapServers, options.Topic, options.Partitions).ConfigureAwait(false);
 
         Console.WriteLine($"  Warming up {producerName}...");
         for (int i = 0; i < StressTestHelpers.ProducerWarmupMessageCount; i++)
@@ -265,7 +302,7 @@ internal static class ConfluentStressTestHelpers
         string operation)
     {
         return StressTestHelpers.WaitForEndOffsetCatchUpAsync(
-            () => Task.FromResult(QueryTotalEndOffset(options.BootstrapServers, options.Topic, options.Partitions)),
+            () => QueryTotalEndOffsetAsync(options.BootstrapServers, options.Topic, options.Partitions),
             startOffset,
             acceptedMessages,
             throughput,

@@ -50,8 +50,19 @@ public sealed class KafkaEnvironmentTests
         ];
 
         await Assert.That(ports.Distinct().Count()).IsEqualTo(9);
+
+        foreach (int id in Enumerable.Range(1, 3))
+        {
+            foreach (string listener in KafkaEnvironment.MultiBrokerListeners(id, hostNetwork: true).Listeners.Split(','))
+            {
+                // Empty bind host keeps Kafka on a dual-stack wildcard socket so ipv6#[::1]
+                // connections from clients resolving "localhost" are not refused.
+                await Assert.That(listener).Contains("://:");
+            }
+        }
+
         await Assert.That(KafkaEnvironment.MultiBrokerListeners(2, hostNetwork: true)).IsEqualTo((
-            "PLAINTEXT://localhost:29193,CONTROLLER://localhost:29293,EXTERNAL://localhost:29093",
+            "PLAINTEXT://:29193,CONTROLLER://:29293,EXTERNAL://:29093",
             "PLAINTEXT://localhost:29193,EXTERNAL://localhost:29093"));
         await Assert.That(KafkaEnvironment.MultiBrokerQuorumVoters(3, hostNetwork: true))
             .IsEqualTo("1@localhost:29292,2@localhost:29293,3@localhost:29294");
