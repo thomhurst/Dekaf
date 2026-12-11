@@ -210,9 +210,9 @@ public class HotPathAllocationTests
     private static int Fire(KafkaProducer<string, string> producer)
     {
         RecordAccumulator accumulator = producer.RecordAccumulator;
-        long bufferedBefore = accumulator.BufferedBytes;
+        int recordsBefore = accumulator.GetOpenBatchRecordCountForTest(Topic, partition: 0);
         producer.FireAsync(Topic, "allocation-key", "allocation-value").GetAwaiter().GetResult();
-        return accumulator.BufferedBytes > bufferedBefore ? 1 : 0;
+        return AppendedOneRecord(accumulator, recordsBefore);
     }
 
     private static int FireWithFields(
@@ -221,7 +221,7 @@ public class HotPathAllocationTests
         Action<RecordMetadata, Exception?>? handler)
     {
         RecordAccumulator accumulator = producer.RecordAccumulator;
-        long bufferedBefore = accumulator.BufferedBytes;
+        int recordsBefore = accumulator.GetOpenBatchRecordCountForTest(Topic, partition: 0);
         producer.FireAsync(
             Topic,
             "allocation-key",
@@ -230,7 +230,14 @@ public class HotPathAllocationTests
             partition: 0,
             DateTimeOffset.UnixEpoch,
             handler).GetAwaiter().GetResult();
-        return accumulator.BufferedBytes > bufferedBefore ? 1 : 0;
+        return AppendedOneRecord(accumulator, recordsBefore);
+    }
+
+    // The open batch's record count, not BufferedBytes: the single-lock append path leases
+    // BufferMemory per batch, so most accepted records leave BufferedBytes unchanged.
+    private static int AppendedOneRecord(RecordAccumulator accumulator, int recordsBefore)
+    {
+        return accumulator.GetOpenBatchRecordCountForTest(Topic, partition: 0) == recordsBefore + 1 ? 1 : 0;
     }
 
     private static AllocationMeasurement WarmAndMeasure(

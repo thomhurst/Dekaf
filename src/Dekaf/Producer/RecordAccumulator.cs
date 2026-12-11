@@ -1554,6 +1554,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private readonly bool _unackedBudgetEnabled;
     private readonly int _admissionLeaseQuantumBytes;
 
+    // BufferMemory leasing on the single-lock append path (ReserveBufferLeaseUnderLock).
+    private const int MaximumBufferLeaseBytes = 64 * 1024;
+    private const int MinimumBufferLeaseShareDivisor = 16;
+
     /// <summary>
     /// Serializes mute reference acquisition and release with partition retirement.
     /// Never acquire a deque lock while holding this lock.
@@ -2311,7 +2315,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     // Buffer memory tracking for backpressure.
     // Stored as long so Volatile.Read/Interlocked.Exchange apply; always holds a non-negative value.
     private long _maxBufferMemory;
-    private long _bufferedBytes;
+    // Updated by every appending thread (once per lease chunk on the single-lock path) and by
+    // every release; padded so those writes do not invalidate the read-mostly fields around it.
+    private PaddedInt64 _bufferedBytes;
     // ProducerOptions.MaxBufferedRecords: 0 disables the record-count limit, and then
     // _bufferedRecords is never touched. Fixed for the accumulator's lifetime, so every record
     // reserved while it is enabled is released while it is enabled.
@@ -2498,7 +2504,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         /// Bytes in sealed or in-flight batches for this partition. Access atomically because
         /// append and sender threads update it concurrently.
         /// </summary>
-        public long QueueBytes;
+        public PaddedInt64 QueueBytes;
 
         /// <summary>
         /// Set when this partition cannot reserve more broker-window bytes. The linger loop
@@ -2712,7 +2718,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             PartitionDeque pd = entry.Value;
             using var guard = new SpinLockGuard(ref pd.Lock);
             if (pd.CurrentBatch is not null || pd.Count != 0 || pd.RotationInProgress || pd.AppendInProgress
-                || Volatile.Read(ref pd.QueueBytes) != 0 || Volatile.Read(ref pd.AdmissionInProgress) != 0
+                || Volatile.Read(ref pd.QueueBytes.Value) != 0 || Volatile.Read(ref pd.AdmissionInProgress) != 0
                 || Volatile.Read(ref pd.LingerQueued) != 0)
             {
                 pd.IdleAtLastSweep = false;
@@ -2745,7 +2751,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 }
 
                 _partitionDeques.TryRemove(entry);
-                Interlocked.CompareExchange(ref _partitionDequeCache[pd.Partition & DequeCacheMask], null, pd);
+                Interlocked.CompareExchange(ref _partitionDequeCache[GetDequeCacheIndex(pd.Topic, pd.Partition)], null, pd);
             }
         }
     }
@@ -3479,7 +3485,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             splitRecords += child.RecordCount;
         }
 
-        Interlocked.Add(ref _bufferedBytes, splitBytes);
+        Interlocked.Add(ref _bufferedBytes.Value, splitBytes);
         // The children carry the source's records: count them before the source's release below
         // returns its slots, so the record count never dips and lets waiters past the limit.
         if (_maxBufferedRecords != 0)
@@ -3757,7 +3763,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 // spacing keeps a live spin from flooding the log.
                 if (drainPassCount == drainSpinTripwire)
                 {
-                    LogPendingAppendDrainSpinning(drainPassCount, _pendingAppends.Count, Volatile.Read(ref _bufferedBytes));
+                    LogPendingAppendDrainSpinning(drainPassCount, _pendingAppends.Count, Volatile.Read(ref _bufferedBytes.Value));
                     drainSpinTripwire *= 10;
                 }
 
@@ -3886,7 +3892,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                         && !arenaChargesFilledBuffer
                         && _accountsLiveArenas
                         && Volatile.Read(ref _arenaChargedBytes) > arenaChargedAtPassStart
-                        && Volatile.Read(ref _bufferedBytes) > Volatile.Read(ref _maxBufferMemory))
+                        && Volatile.Read(ref _bufferedBytes.Value) > Volatile.Read(ref _maxBufferMemory))
                     {
                         arenaChargesFilledBuffer = true;
                     }
@@ -4008,7 +4014,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 // another pass (preventing a spin while admission remains blocked).
                 if ((!madeProgress && !drainRequested)
                     || _pendingAppends.IsEmpty
-                    || (ulong)Volatile.Read(ref _bufferedBytes) >= (ulong)Volatile.Read(ref _maxBufferMemory)
+                    || (ulong)Volatile.Read(ref _bufferedBytes.Value) >= (ulong)Volatile.Read(ref _maxBufferMemory)
                     || IsBufferedRecordLimitReached())
                 {
                     return true;
@@ -4204,7 +4210,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     internal long GetPartitionQueueBytes(string topic, int partition)
     {
         return _partitionDeques.TryGetValue(new TopicPartition(topic, partition), out PartitionDeque? pd)
-            ? Math.Max(0, Volatile.Read(ref pd.QueueBytes))
+            ? Math.Max(0, Volatile.Read(ref pd.QueueBytes.Value))
             : 0;
     }
 
@@ -4241,16 +4247,21 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         using var guard = new SpinLockGuard(ref deque.Lock);
         return deque.CurrentBatch is not null || deque.RotationInProgress || deque.Count != 0
-            || Volatile.Read(ref deque.QueueBytes) != 0 || Volatile.Read(ref deque.SlowPathAppendCount) != 0
+            || Volatile.Read(ref deque.QueueBytes.Value) != 0 || Volatile.Read(ref deque.SlowPathAppendCount) != 0
             || Volatile.Read(ref deque.AppendWorkerItemCount) != 0;
     }
 
     internal void SetPartitionQueueBytesForTest(string topic, int partition, long bytes)
     {
-        Volatile.Write(ref GetOrCreateDeque(topic, partition).QueueBytes, bytes);
+        Volatile.Write(ref GetOrCreateDeque(topic, partition).QueueBytes.Value, bytes);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal int GetOpenBatchRecordCountForTest(string topic, int partition)
+    {
+        return GetOrCreateDeque(topic, partition).CurrentBatch?.RecordCount ?? 0;
+    }
+
     internal int ResolvePartitionDequeForTest(string topic, int partition)
     {
         return GetOrCreateDeque(topic, partition).Partition + 1;
@@ -5183,7 +5194,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return 0;
         }
 
-        Interlocked.Add(ref _bufferedBytes, bytes);
+        Interlocked.Add(ref _bufferedBytes.Value, bytes);
         Interlocked.Add(ref _arenaChargedBytes, bytes);
         return bytes;
     }
@@ -5279,10 +5290,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         // Fill BufferMemory before publishing the debt, so a concurrent release never subtracts
         // bytes that were not added yet.
-        long fill = Math.Max(0, Volatile.Read(ref _maxBufferMemory) - Volatile.Read(ref _bufferedBytes));
+        long fill = Math.Max(0, Volatile.Read(ref _maxBufferMemory) - Volatile.Read(ref _bufferedBytes.Value));
         if (fill > 0)
         {
-            Interlocked.Add(ref _bufferedBytes, fill);
+            Interlocked.Add(ref _bufferedBytes.Value, fill);
         }
 
         Interlocked.Add(ref _arenaDebtBytes, recordSize + fill);
@@ -5310,7 +5321,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
-        Interlocked.Add(ref _bufferedBytes, -debt);
+        Interlocked.Add(ref _bufferedBytes.Value, -debt);
         if (!drain)
         {
             return true;
@@ -5349,8 +5360,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     // The per-RecordAccumulator L1 makes producer switches O(1) on one thread. A weak per-thread
     // conflict cache keeps partition-affine producer threads isolated without retaining accumulator
     // graphs after disposal. Both are direct-mapped: round-robin partitions otherwise fall through
-    // to the ConcurrentDictionary on every message.
-    private const int DequeCacheSize = 16;
+    // to the ConcurrentDictionary on every message. The slot mixes a topic hash into the
+    // partition, since every topic numbers its partitions from 0: indexing by partition alone made
+    // two topics, or more than DequeCacheSize partitions, evict each other on every message.
+    private const int DequeCacheSize = 64;
     private const int DequeCacheMask = DequeCacheSize - 1;
     private const int DequeThreadCacheWays = 2;
     private const int DequeThreadCacheSize = DequeCacheSize * DequeThreadCacheWays;
@@ -5368,7 +5381,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private PartitionDeque GetOrCreateDeque(string topic, int partition)
     {
-        int cacheIndex = partition & DequeCacheMask;
+        int cacheIndex = GetDequeCacheIndex(topic, partition);
         PartitionDeque? cached = Volatile.Read(ref _partitionDequeCache[cacheIndex]);
         if (Volatile.Read(ref _disposed) == 0
             && cached is not null
@@ -5378,6 +5391,24 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         return GetOrCreateDequeCacheMiss(topic, partition, cacheIndex);
+    }
+
+    /// <summary>
+    /// Direct-mapped cache slot for a topic-partition. The topic hash reads only the length and
+    /// the first and last characters: O(1) per message, it separates the topic names a
+    /// multi-topic producer typically uses, and equal strings that are not the same instance
+    /// still share a slot. The odd multiplier keeps any 64 consecutive partitions of one topic in
+    /// distinct slots.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int GetDequeCacheIndex(string topic, int partition)
+    {
+        int length = topic.Length;
+        uint topicHash = length == 0
+            ? 0u
+            : ((uint)length * 0x9E3779B1u) ^ ((uint)topic[0] * 0x85EBCA6Bu) ^ ((uint)topic[length - 1] * 0xC2B2AE35u);
+        topicHash ^= topicHash >> 13;
+        return (int)(((uint)partition * 0x9E3779B1u) ^ topicHash) & DequeCacheMask;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -5605,7 +5636,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private void ReactivateDeferredLinger(TopicPartition topicPartition, PartitionDeque pd)
     {
         if (Volatile.Read(ref pd.LingerDeferred) == 0
-            || Volatile.Read(ref pd.QueueBytes) > 0
+            || Volatile.Read(ref pd.QueueBytes.Value) > 0
             || IsMuted(pd)
             || Interlocked.CompareExchange(ref pd.LingerDeferred, 0, 1) != 1)
         {
@@ -7027,11 +7058,15 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The BufferMemory reservation is taken before the lock, exactly as the reservation path
-    /// does: <see cref="TryReserveMemory"/> is a contended accumulator-wide atomic, and holding
-    /// the partition lock across it made four threads on four distinct partitions ~55% slower
-    /// per record (AccumulatorAdmissionAppendBenchmarks 4T-split, 64 ns to 100 ns) even though
-    /// nothing else contends for those locks.
+    /// <see cref="TryReserveMemory"/> is a contended accumulator-wide atomic: taking it per record
+    /// under the partition lock made four threads on four distinct partitions ~55% slower per
+    /// record (AccumulatorAdmissionAppendBenchmarks 4T-split, 64 ns to 100 ns) even though nothing
+    /// else contends for those locks. Without MaxBufferedRecords the batch therefore leases
+    /// BufferMemory in chunks (<see cref="ReserveBufferLeaseUnderLock"/>): most records consume
+    /// the batch's lease under the lock they already hold, the atomic runs once per chunk, and the
+    /// seal-time overestimate refund returns what the batch did not use. With MaxBufferedRecords
+    /// each record needs its own record slot, so the exact reservation is still taken before the
+    /// lock, as the reservation path does.
     /// </para>
     /// <para>
     /// Every early exit returns whatever it reserved (BufferMemory, and the broker lease when one
@@ -7071,11 +7106,22 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
-        // BufferMemory exhausted: the reservation path queues the record behind the same
-        // backpressure.
-        if (!TryReserveMemory(recordSize))
+        // Without MaxBufferedRecords, BufferMemory is leased to the batch under the partition
+        // lock below, so most records take no accumulator-wide atomic. MaxBufferedRecords needs
+        // a record slot per record, so that mode keeps the exact per-record reservation, taken
+        // before the lock for the reason in the remarks.
+        bool leaseBufferMemory = _maxBufferedRecords == 0;
+        int bufferBytesToUndo = 0;
+        if (!leaseBufferMemory)
         {
-            return false;
+            // BufferMemory exhausted: the reservation path queues the record behind the same
+            // backpressure.
+            if (!TryReserveMemory(recordSize))
+            {
+                return false;
+            }
+
+            bufferBytesToUndo = recordSize;
         }
 
         PartitionBatch? batchToComplete = null;
@@ -7083,6 +7129,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int leaseBytes = 0;
         long leaseGeneration = 0;
         bool committed = false;
+        bool consumeBufferLease = false;
         int actualBytesAdded = 0;
 
         try
@@ -7101,6 +7148,24 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 || !currentBatch.CanFitEstimatedRecord(recordSize))
             {
                 return false;
+            }
+
+            if (leaseBufferMemory)
+            {
+                if (currentBatch.BufferLeaseBytes >= recordSize)
+                {
+                    consumeBufferLease = true;
+                }
+                else
+                {
+                    // Once per lease chunk, not per record. BufferMemory exhausted: the
+                    // reservation path queues the record behind the same backpressure.
+                    bufferBytesToUndo = ReserveBufferLeaseUnderLock(currentBatch, recordSize);
+                    if (bufferBytesToUndo == 0)
+                    {
+                        return false;
+                    }
+                }
             }
 
             if (_unackedBudgetEnabled)
@@ -7146,6 +7211,16 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 currentBatch.AddAdmissionLease(leaseBudget, leaseGeneration, leaseBytes);
             }
 
+            if (consumeBufferLease)
+            {
+                currentBatch.ConsumeBufferLease(recordSize);
+            }
+            else if (leaseBufferMemory)
+            {
+                // The record took recordSize of the new chunk; the batch keeps the rest.
+                currentBatch.AddBufferLease(bufferBytesToUndo - recordSize);
+            }
+
             committed = true;
             actualBytesAdded = result.ActualSizeAdded;
             ProducerDebugCounters.RecordMessageAppended(hasCompletionSource: completionSource is not null);
@@ -7164,12 +7239,17 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         {
             // Runs after the guard released the lock (ReleaseMemory drains pending appends and
             // must never run under pd.Lock). Nothing to undo on the committed path: the batch
-            // now owns both the record's BufferMemory and the lease credit.
+            // now owns the record's BufferMemory, any BufferMemory lease, and the admission
+            // lease credit. A record that would have consumed an existing BufferMemory lease
+            // took nothing from it, so only bytes reserved by this call are returned.
             if (!committed)
             {
                 // Lease first: the drain may need that credit.
                 leaseBudget?.Release(leaseBytes);
-                ReleaseMemoryAndRecords(recordSize, records: 1);
+                if (bufferBytesToUndo != 0)
+                {
+                    ReleaseMemoryAndRecords(bufferBytesToUndo, records: leaseBufferMemory ? 0 : 1);
+                }
             }
         }
 
@@ -7500,11 +7580,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void AddPartitionQueueBytes(PartitionDeque pd, int bytes)
     {
-        long current = Volatile.Read(ref pd.QueueBytes);
+        long current = Volatile.Read(ref pd.QueueBytes.Value);
         while (true)
         {
             long updated = SaturatingAdd(current, bytes);
-            long observed = Interlocked.CompareExchange(ref pd.QueueBytes, updated, current);
+            long observed = Interlocked.CompareExchange(ref pd.QueueBytes.Value, updated, current);
             if (observed == current)
             {
                 return;
@@ -7517,11 +7597,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool RemovePartitionQueueBytes(PartitionDeque pd, int bytes)
     {
-        long current = Volatile.Read(ref pd.QueueBytes);
+        long current = Volatile.Read(ref pd.QueueBytes.Value);
         while (true)
         {
             long updated = Math.Max(0, current - bytes);
-            long observed = Interlocked.CompareExchange(ref pd.QueueBytes, updated, current);
+            long observed = Interlocked.CompareExchange(ref pd.QueueBytes.Value, updated, current);
             if (observed == current)
             {
                 return updated == 0;
@@ -7620,7 +7700,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool ShouldDeferPartialBatchSeal(PartitionDeque pd, PartitionBatch batch)
     {
-        bool hasPipelineBatch = Volatile.Read(ref pd.QueueBytes) > 0;
+        bool hasPipelineBatch = Volatile.Read(ref pd.QueueBytes.Value) > 0;
         return ShouldDeferPartialBatchSeal(
             IsMuted(pd),
             _serializeBatchesPerPartition,
@@ -8171,7 +8251,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// <summary>
     /// Gets the current buffered memory usage in bytes.
     /// </summary>
-    public long BufferedBytes => Volatile.Read(ref _bufferedBytes);
+    public long BufferedBytes => Volatile.Read(ref _bufferedBytes.Value);
+
+    internal void SetBufferedBytesForTest(long value)
+    {
+        Volatile.Write(ref _bufferedBytes.Value, value);
+    }
 
     /// <summary>
     /// Gets the maximum buffer memory limit in bytes.
@@ -8422,7 +8507,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// Gets the current buffer utilization as a ratio (0.0 to 1.0+).
     /// Used by adaptive connection scaling to confirm buffer is actually full.
     /// </summary>
-    internal double BufferUtilization => (double)Volatile.Read(ref _bufferedBytes) / (double)(ulong)Volatile.Read(ref _maxBufferMemory);
+    internal double BufferUtilization => (double)Volatile.Read(ref _bufferedBytes.Value) / (double)(ulong)Volatile.Read(ref _maxBufferMemory);
 
     /// <summary>
     /// Attempts to reserve buffer memory for a record without blocking.
@@ -8438,9 +8523,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     internal bool TryReserveMemory(int recordSize)
     {
         // Hoisted once per call — rebalancing is rare and one-cycle staleness is acceptable
-        // (matches the snapshot semantics already used for _bufferedBytes).
+        // (matches the snapshot semantics already used for _bufferedBytes.Value).
         ulong max = (ulong)Volatile.Read(ref _maxBufferMemory);
-        long newValue = Interlocked.Add(ref _bufferedBytes, recordSize);
+        long newValue = Interlocked.Add(ref _bufferedBytes.Value, recordSize);
 
         if ((ulong)newValue <= max)
         {
@@ -8462,7 +8547,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // The rollback does not drain: a release that drained while this charge was visible may
         // have left a queued append that now fits. The enqueue paths close that window
         // (HasRoomForQueuedAppend).
-        Interlocked.Add(ref _bufferedBytes, -recordSize);
+        Interlocked.Add(ref _bufferedBytes.Value, -recordSize);
         return false;
     }
 
@@ -8478,7 +8563,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private bool HasRoomForQueuedAppend()
     {
         return !IsBufferedRecordLimitReached()
-            && (ulong)Volatile.Read(ref _bufferedBytes) < (ulong)Volatile.Read(ref _maxBufferMemory);
+            && (ulong)Volatile.Read(ref _bufferedBytes.Value) < (ulong)Volatile.Read(ref _maxBufferMemory);
     }
 
     /// <summary>
@@ -8563,7 +8648,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // ProducerDataPool bucket capacity to reduce pool misses.
         MaybeRatchetPoolCapacity(pressureCount);
 
-        long currentBufferedBytes = Volatile.Read(ref _bufferedBytes);
+        long currentBufferedBytes = Volatile.Read(ref _bufferedBytes.Value);
         ulong currentMaxBufferMemory = (ulong)Volatile.Read(ref _maxBufferMemory);
         LogBufferMemoryWaiting(recordSize, currentBufferedBytes, currentMaxBufferMemory);
         long currentTicks = Dekaf.MonotonicClock.GetMilliseconds();
@@ -8608,7 +8693,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
             // Re-check AFTER incrementing to close the missed-signal window.
             // Without this, ReleaseMemory can see waiters=0 and skip the signal.
-            if ((ulong)Volatile.Read(ref _bufferedBytes) < (ulong)Volatile.Read(ref _maxBufferMemory)
+            if ((ulong)Volatile.Read(ref _bufferedBytes.Value) < (ulong)Volatile.Read(ref _maxBufferMemory)
                 && !IsBufferedRecordLimitReached())
             {
                 Interlocked.Decrement(ref _bufferSpaceWaiters);
@@ -8780,7 +8865,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     internal void ReleaseMemoryAndRecords(int batchSize, int records)
     {
         ReleaseBufferedRecordsWithoutDrain(records);
-        long newValue = Interlocked.Add(ref _bufferedBytes, -batchSize);
+        long newValue = Interlocked.Add(ref _bufferedBytes.Value, -batchSize);
         LogBufferMemoryReleased(batchSize, newValue);
 
         // DEFENSIVE: Detect accounting bugs early
@@ -8911,7 +8996,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// </summary>
     private void ReleaseMemoryWithoutDrain(int size)
     {
-        Interlocked.Add(ref _bufferedBytes, -size);
+        Interlocked.Add(ref _bufferedBytes.Value, -size);
         // No drain or signal — we're already inside the drain loop.
     }
 
@@ -9891,6 +9976,37 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         && (currentBatch is null
             || !currentBatch.CanFitEstimatedRecord(recordSize)
             || !currentBatch.HasAdmissionCapacity(budget, recordSize));
+    }
+
+    /// <summary>
+    /// Reserves BufferMemory for <paramref name="batch"/> when its lease cannot cover the next
+    /// record: one chunk shared by the following records, or exactly <paramref name="recordSize"/>
+    /// when the chunk does not fit, so a nearly full BufferMemory still admits every record that
+    /// fits on its own. Returns the bytes reserved, or 0 when BufferMemory is exhausted.
+    /// </summary>
+    /// <remarks>
+    /// Called under the partition lock, once per chunk rather than once per record. The chunk is
+    /// capped at <see cref="MaximumBufferLeaseBytes"/>, at the batch's remaining capacity (twice
+    /// it, since each record reserves its worst-case size), and at
+    /// BufferMemory / max(16, 4 * open batches), so unassigned leases hold about a quarter of
+    /// BufferMemory at most. The batch returns what it did not assign when it seals.
+    /// </remarks>
+    private int ReserveBufferLeaseUnderLock(PartitionBatch batch, int recordSize)
+    {
+        ulong maxBufferMemory = (ulong)Volatile.Read(ref _maxBufferMemory);
+        ulong shareDivisor = (ulong)Math.Max(MinimumBufferLeaseShareDivisor, 4L * Volatile.Read(ref _unsealedBatchCount));
+        long remainingCapacity = Math.Max(
+            0L,
+            (long)batch.EffectiveBatchSizeLimit - RecordBatch.TotalBatchHeaderSize - batch.EstimatedSize);
+        int chunk = (int)Math.Min(
+            Math.Min(MaximumBufferLeaseBytes, 2 * remainingCapacity),
+            (long)Math.Min(maxBufferMemory / shareDivisor, MaximumBufferLeaseBytes));
+        if (chunk > recordSize && TryReserveMemory(chunk))
+        {
+            return chunk;
+        }
+
+        return TryReserveMemory(recordSize) ? recordSize : 0;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -12514,6 +12630,10 @@ internal sealed class PartitionBatch
     private int _encodedRecordsLength;
     private int _estimatedSize;
     private int _reservedSize;
+    // BufferMemory the single-lock append path reserved for this batch ahead of its records and
+    // has not yet assigned to one. Counted in OverestimatedBytes, so the seal-time refund (or a
+    // failed completion) returns it with the per-record overestimate.
+    private int _bufferLeaseBytes;
     private BrokerUnackedByteBudget? _admissionBudget;
     private long _admissionGeneration;
     private int _admissionReservedBytes;
@@ -12664,6 +12784,7 @@ internal sealed class PartitionBatch
         _encodedRecordsLength = 0;
         _estimatedSize = 0;
         _reservedSize = 0;
+        _bufferLeaseBytes = 0;
         ReleaseAdmissionReservation();
         _isCompleted = 0;  // Only reset here - see remarks
         _completedBatch = null;
@@ -12787,6 +12908,7 @@ internal sealed class PartitionBatch
         _encodedRecordsLength = 0;
         _estimatedSize = 0;
         _reservedSize = 0;
+        _bufferLeaseBytes = 0;
         ReleaseAdmissionReservation();
         // _isCompleted stays at 1 - batch is "completed" while in pool
         _completedBatch = null;
@@ -12870,7 +12992,26 @@ internal sealed class PartitionBatch
     public int RecordCount => _recordCount;
     public int EstimatedSize => _estimatedSize;
     public int ReservedSize => _reservedSize;
-    public int OverestimatedBytes => Math.Max(0, _reservedSize - _estimatedSize);
+    public int OverestimatedBytes => Math.Max(0, _reservedSize - _estimatedSize) + _bufferLeaseBytes;
+
+    /// <summary>Unassigned BufferMemory lease held by this batch. Read and changed under the partition lock.</summary>
+    internal int BufferLeaseBytes => _bufferLeaseBytes;
+
+    /// <summary>Assigns <paramref name="bytes"/> of the batch's BufferMemory lease to a committed record.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ConsumeBufferLease(int bytes)
+    {
+        Debug.Assert(bytes <= _bufferLeaseBytes);
+        _bufferLeaseBytes -= bytes;
+    }
+
+    /// <summary>Adds reserved BufferMemory that later records of this batch may consume.</summary>
+    internal void AddBufferLease(int bytes)
+    {
+        // Never above one lease chunk plus less than one record, so this cannot overflow, and
+        // it runs after the record committed, where an exception would orphan its accounting.
+        _bufferLeaseBytes += bytes;
+    }
     public int CompletionSourcesCount => _completionSourceCount;
     public bool IsExactlyAtSizeLimit =>
         (long)RecordBatch.TotalBatchHeaderSize + _encodedRecordsLength == EffectiveBatchSizeLimit;
@@ -13855,7 +13996,7 @@ internal sealed class PartitionBatch
 
     internal int FailCompleteFailure(Exception exception, out int recordsToRelease)
     {
-        int bytesToRelease = _reservedSize;
+        int bytesToRelease = _reservedSize + _bufferLeaseBytes;
         // Every committed record carries its own reservation (bytes and record slot).
         recordsToRelease = _recordCount;
         ReleaseAdmissionReservation();
@@ -13910,6 +14051,7 @@ internal sealed class PartitionBatch
         _encodedRecordsLength = 0;
         _estimatedSize = 0;
         _reservedSize = 0;
+        _bufferLeaseBytes = 0;
         _completedBatch = null;
 
         return bytesToRelease;
@@ -13940,6 +14082,7 @@ internal sealed class PartitionBatch
         _encodedRecordsLength = 0;
         _estimatedSize = 0;
         _reservedSize = 0;
+        _bufferLeaseBytes = 0;
         _completedBatch = null;
     }
 

@@ -66,7 +66,9 @@ internal sealed class BrokerUnackedByteBudget
     private readonly object? _probeDiagnosticsLock;
     private readonly Queue<BrokerBudgetProbeEvent>? _probeEvents;
 
-    private long _unackedBytes;
+    // Charged by appending threads and released by the sender; padded away from the read-mostly
+    // budget and generation fields.
+    private PaddedInt64 _unackedBytes;
     private long _budgetBytes;
     private long _generation;
     private long _admissionBlockEvents;
@@ -166,7 +168,7 @@ internal sealed class BrokerUnackedByteBudget
         return ComputeBudget(batchSize, connectionCount, batchMultiplier: 1);
     }
 
-    internal long UnackedBytes => Volatile.Read(ref _unackedBytes);
+    internal long UnackedBytes => Volatile.Read(ref _unackedBytes.Value);
     internal long BudgetBytes => Volatile.Read(ref _budgetBytes);
     internal long CurrentGeneration => Volatile.Read(ref _generation);
     internal BrokerWindowPhase Phase => _controller.Phase;
@@ -198,7 +200,7 @@ internal sealed class BrokerUnackedByteBudget
         while (true)
         {
             long generationBefore = Volatile.Read(ref _generation);
-            long used = Volatile.Read(ref _unackedBytes);
+            long used = Volatile.Read(ref _unackedBytes.Value);
             long limit = Volatile.Read(ref _budgetBytes);
             bool oversized = bytes > limit;
             if (oversized ? used > limit : used > limit - bytes)
@@ -213,7 +215,7 @@ internal sealed class BrokerUnackedByteBudget
                 return false;
             }
 
-            if (Interlocked.CompareExchange(ref _unackedBytes, used + bytes, used) != used)
+            if (Interlocked.CompareExchange(ref _unackedBytes.Value, used + bytes, used) != used)
             {
                 continue;
             }
@@ -227,7 +229,7 @@ internal sealed class BrokerUnackedByteBudget
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsOverBudget()
     {
-        return Volatile.Read(ref _unackedBytes) >= Volatile.Read(ref _budgetBytes);
+        return Volatile.Read(ref _unackedBytes.Value) >= Volatile.Read(ref _budgetBytes);
     }
 
     /// <summary>
@@ -239,7 +241,7 @@ internal sealed class BrokerUnackedByteBudget
     {
         if (bytes > 0)
         {
-            Interlocked.Add(ref _unackedBytes, bytes);
+            Interlocked.Add(ref _unackedBytes.Value, bytes);
         }
     }
 
@@ -251,7 +253,7 @@ internal sealed class BrokerUnackedByteBudget
             return;
         }
 
-        long remaining = Interlocked.Add(ref _unackedBytes, -bytes);
+        long remaining = Interlocked.Add(ref _unackedBytes.Value, -bytes);
         if (remaining < 0)
         {
             Interlocked.Increment(ref _accountingUnderflowCount);
@@ -270,7 +272,7 @@ internal sealed class BrokerUnackedByteBudget
     {
         while (observed < 0)
         {
-            long prior = Interlocked.CompareExchange(ref _unackedBytes, 0, observed);
+            long prior = Interlocked.CompareExchange(ref _unackedBytes.Value, 0, observed);
             if (prior == observed)
             {
                 return 0;
@@ -428,7 +430,7 @@ internal sealed class BrokerUnackedByteBudget
             sendTimestamp,
             appLimited,
             oldestBatchTimestamp,
-            Volatile.Read(ref _unackedBytes),
+            Volatile.Read(ref _unackedBytes.Value),
             admissionGeneration);
     }
 
@@ -486,7 +488,7 @@ internal sealed class BrokerUnackedByteBudget
     {
         long outstandingPeak = Math.Max(
             Interlocked.Exchange(ref _pendingOutstandingPeakBytes, 0),
-            Volatile.Read(ref _unackedBytes));
+            Volatile.Read(ref _unackedBytes.Value));
         BrokerWindowDecision decision = _controller.CompleteInterval(
             AdmissionBlockEvents,
             outstandingPeak,

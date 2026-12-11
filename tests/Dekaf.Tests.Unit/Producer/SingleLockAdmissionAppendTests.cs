@@ -19,7 +19,8 @@ public sealed class SingleLockAdmissionAppendTests
         long capOverride,
         int batchSize,
         ulong bufferMemory = 64L * 1024 * 1024,
-        int lingerMs = 60_000)
+        int lingerMs = 60_000,
+        int maxBufferedRecords = 0)
     {
         return new()
         {
@@ -31,6 +32,7 @@ public sealed class SingleLockAdmissionAppendTests
             MaxBlockMs = 30_000,
             DeliveryLatencyTargetMs = 10,
             UnackedByteBudgetCapOverride = capOverride,
+            MaxBufferedRecords = maxBufferedRecords,
         };
     }
 
@@ -128,6 +130,113 @@ public sealed class SingleLockAdmissionAppendTests
             RetireAll(accumulator, batches);
             await Assert.That(budget.UnackedBytes).IsEqualTo(0);
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task FastPath_LeasesBufferMemoryPerBatch_AndSealRefundsTheUnusedLease()
+    {
+        const int BatchSize = 16_384;
+        RecordAccumulator accumulator = CreateAccumulator(CreateOptions(capOverride: 1_000_000, BatchSize));
+        byte[] value = new byte[100];
+
+        try
+        {
+            // The first record creates the batch on the reservation path (exact reservation);
+            // the second takes one BufferMemory lease chunk for the batch.
+            await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            long afterFirst = accumulator.BufferedBytes;
+            await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            long afterLease = accumulator.BufferedBytes;
+            await Assert.That(afterLease - afterFirst).IsGreaterThan(afterFirst);
+
+            // Later records consume the batch's lease: no accumulator-wide charge per record.
+            for (int i = 0; i < 20; i++)
+            {
+                await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            }
+
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(afterLease);
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
+            await Assert.That(batches.Count).IsEqualTo(1);
+            await Assert.That(CountRecords(batches)).IsEqualTo(22);
+
+            // The seal returns the unused lease with the per-record overestimate, leaving
+            // exactly the bytes the sender releases on delivery.
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(batches[0].DataSize);
+
+            RetireAll(accumulator, batches);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task FastPath_SmallBufferMemory_ReservesEachRecordExactly_AndBackpressuresWhenFull()
+    {
+        // BufferMemory / 16 is below one record, so no chunk fits: every record reserves exactly
+        // its own size and the whole BufferMemory stays usable before backpressure starts. The
+        // batch is larger than BufferMemory, so no rotation refunds an overestimate meanwhile.
+        const int BufferMemory = 1_600;
+        RecordAccumulator accumulator = CreateAccumulator(
+            CreateOptions(capOverride: 1_000_000, batchSize: 4_096, bufferMemory: BufferMemory));
+        byte[] value = new byte[100];
+
+        try
+        {
+            await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            long recordSize = accumulator.BufferedBytes;
+            int fits = (int)(BufferMemory / recordSize);
+
+            for (int i = 1; i < fits; i++)
+            {
+                ValueTask<bool> append = AppendSpansAsync(accumulator, value);
+                await Assert.That(append.IsCompleted).IsTrue();
+                await Assert.That(await append).IsTrue();
+                await Assert.That(accumulator.BufferedBytes).IsEqualTo(recordSize * (i + 1));
+            }
+
+            ValueTask<bool> blocked = AppendSpansAsync(accumulator, value);
+            await Assert.That(blocked.IsCompleted).IsFalse();
+
+            await SealAllAsync(accumulator);
+            RetireAll(accumulator, DrainAll(accumulator));
+            await Assert.That(await blocked.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task FastPath_WithMaxBufferedRecords_ReservesBufferMemoryPerRecord()
+    {
+        // MaxBufferedRecords needs a record slot per record, so the batch takes no lease.
+        RecordAccumulator accumulator = CreateAccumulator(
+            CreateOptions(capOverride: 1_000_000, batchSize: 16_384, maxBufferedRecords: 1_000));
+        byte[] value = new byte[100];
+
+        try
+        {
+            await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            long recordSize = accumulator.BufferedBytes;
+            for (int i = 1; i < 5; i++)
+            {
+                await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+                await Assert.That(accumulator.BufferedBytes).IsEqualTo(recordSize * (i + 1));
+            }
+
+            await Assert.That(accumulator.BufferedRecords).IsEqualTo(5);
         }
         finally
         {
