@@ -234,11 +234,16 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         var partition = new TopicPartition(topic, 0);
         await using IAdminClient admin = CreateAdminClient();
         await using IKafkaProducer<string, string> initialProducer = await CreateProducerAsync(cancellationToken).ConfigureAwait(false);
+        var assignments = new AssignmentCountingListener(partition);
+        // Without prefetch only this test's own calls apply assignments and resets, so every
+        // reset of the recreated partition runs after the records it must skip exist.
         await using IKafkaConsumer<string, string> consumer = await CreateGroupConsumerAsync(
             topic,
             groupId,
             AutoOffsetReset.Latest,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            assignments,
+            queuedMinMessages: 1).ConfigureAwait(false);
 
         await WaitForPositionWithoutRecordsAsync(consumer, partition, expectedPosition: 0, cancellationToken)
             .ConfigureAwait(false);
@@ -251,6 +256,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         ], cancellationToken).ConfigureAwait(false);
 
         consumer.Pause(partition);
+        int assignmentsBeforeRecreation = assignments.Count;
         Guid oldTopicId = await GetTopicIdAsync(admin, topic, cancellationToken).ConfigureAwait(false);
         _ = await RecreateTopicAsync(admin, topic, oldTopicId, partitions: 1, cancellationToken)
             .ConfigureAwait(false);
@@ -261,8 +267,16 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
             .ConfigureAwait(false);
         consumer.Resume(partition);
 
-        await WaitForPositionWithoutRecordsAsync(consumer, partition, expectedPosition: 2, cancellationToken)
-            .ConfigureAwait(false);
+        // The broker assigns partitions by topic ID, so it revokes the deleted topic's partition
+        // and assigns the recreated one. That new assignment resolves "latest" again; a record
+        // produced before it is applied would be skipped. Wait until it is applied.
+        await WaitForReassignedPositionWithoutRecordsAsync(
+            (KafkaConsumer<string, string>)consumer,
+            assignments,
+            assignmentsBeforeRecreation,
+            partition,
+            expectedPosition: 2,
+            cancellationToken).ConfigureAwait(false);
         await ProduceAsync(newProducer, topic, partition: 0, "new-after-reset", cancellationToken)
             .ConfigureAwait(false);
 
@@ -401,9 +415,11 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         string topic,
         string groupId,
         AutoOffsetReset autoOffsetReset,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IRebalanceListener? rebalanceListener = null,
+        int? queuedMinMessages = null)
     {
-        IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithAllowAutoCreateTopics(false)
             .WithGroupId(groupId)
@@ -411,7 +427,18 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
             .WithAutoOffsetStore(false)
             .WithMetadataMaxAge(s_metadataMaxAge)
-            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory());
+        if (rebalanceListener is not null)
+        {
+            builder = builder.WithRebalanceListener(rebalanceListener);
+        }
+
+        if (queuedMinMessages is { } minMessages)
+        {
+            builder = builder.WithQueuedMinMessages(minMessages);
+        }
+
+        IKafkaConsumer<string, string> consumer = await builder
             .BuildAsync(cancellationToken)
             .ConfigureAwait(false);
         consumer.Subscribe(topic);
@@ -516,6 +543,35 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         }
     }
 
+    private static async Task WaitForReassignedPositionWithoutRecordsAsync(
+        KafkaConsumer<string, string> consumer,
+        AssignmentCountingListener assignments,
+        int assignmentsBeforeRecreation,
+        TopicPartition partition,
+        long expectedPosition,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            // OnPartitionsAssigned runs before the consumer applies that assignment, so the
+            // assignment pass below applies the recreated partition and initializes its position.
+            bool reassigned = assignments.Count > assignmentsBeforeRecreation;
+            await consumer.EnsureAssignmentForPollAsync(cancellationToken).ConfigureAwait(false);
+            if (reassigned && consumer.GetPosition(partition) == expectedPosition)
+            {
+                return;
+            }
+
+            ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(500), cancellationToken)
+                .ConfigureAwait(false);
+            if (record is not null)
+            {
+                throw new InvalidOperationException(
+                    $"Expected latest offset reset to skip {record.Value.TopicPartitionOffset}.");
+            }
+        }
+    }
+
     private static async Task<Guid> RecreateTopicAsync(
         IAdminClient admin,
         string topic,
@@ -607,6 +663,44 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class AssignmentCountingListener(TopicPartition partition) : IRebalanceListener
+    {
+        private int _count;
+
+        /// <summary>How many assignments included the partition.</summary>
+        public int Count => Volatile.Read(ref _count);
+
+        public ValueTask OnPartitionsAssignedAsync(
+            IEnumerable<TopicPartition> partitions,
+            CancellationToken cancellationToken)
+        {
+            foreach (TopicPartition assigned in partitions)
+            {
+                if (assigned == partition)
+                {
+                    Interlocked.Increment(ref _count);
+                    break;
+                }
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask OnPartitionsRevokedAsync(
+            IEnumerable<TopicPartition> partitions,
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask OnPartitionsLostAsync(
+            IEnumerable<TopicPartition> partitions,
+            CancellationToken cancellationToken)
+        {
+            return ValueTask.CompletedTask;
         }
     }
 }
