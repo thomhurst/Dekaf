@@ -278,6 +278,214 @@ public sealed class DynamoDbOutboxWriterTests
         await Assert.That(client.ReceivedCalls()).IsEmpty();
     }
 
+    [Test]
+    public async Task ConcurrentReservations_ShareTheNextUpdate_InContiguousSlices()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        var gate = new GatedSequences(client);
+        var writer = new DynamoDbOutboxWriter(client, s_options);
+
+        ValueTask<TransactWriteItem> first = writer.CreateTransactWriteItemAsync(Message(3));
+        await gate.WaitForRequestsAsync(1);
+        ValueTask<TransactWriteItem> second = writer.CreateTransactWriteItemAsync(Message(3));
+        ValueTask<IReadOnlyList<TransactWriteItem>> third = writer.CreateTransactWriteItemsAsync([Message(3), Message(3)]);
+        ValueTask<TransactWriteItem> fourth = writer.CreateTransactWriteItemAsync(Message(3));
+        ValueTask<TransactWriteItem> otherBucket = writer.CreateTransactWriteItemAsync(Message(4));
+        await gate.WaitForRequestsAsync(2);
+
+        gate.Release(0);
+        await gate.WaitForRequestsAsync(3);
+        gate.Release(1);
+        gate.Release(2);
+
+        await Assert.That(SequenceOf(await first)).IsEqualTo(1);
+        await Assert.That(SequenceOf(await second)).IsEqualTo(2);
+        await Assert.That(string.Join(' ', (await third).Select(SequenceOf))).IsEqualTo("3 4");
+        await Assert.That(SequenceOf(await fourth)).IsEqualTo(5);
+        await Assert.That(SequenceOf(await otherBucket)).IsEqualTo(1);
+        // The three callers that queued behind the first update shared one update of four.
+        await Assert.That(string.Join(' ', gate.Reservations))
+            .IsEqualTo("OUTBOX#SEQUENCE#3+1 OUTBOX#SEQUENCE#4+1 OUTBOX#SEQUENCE#3+4");
+    }
+
+    [Test]
+    public async Task UncontendedReservations_SendOneUpdateEach_InCallOrder()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        List<string> reservations = CountSequences(client);
+        var writer = new DynamoDbOutboxWriter(client, s_options);
+
+        long firstSequence = SequenceOf(await writer.CreateTransactWriteItemAsync(Message(1)));
+        long secondSequence = SequenceOf(await writer.CreateTransactWriteItemAsync(Message(1)));
+
+        await Assert.That(firstSequence).IsEqualTo(1);
+        await Assert.That(secondSequence).IsEqualTo(2);
+        await Assert.That(reservations.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task QueuedReservation_Cancelled_IsLeftOutOfTheNextUpdate()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        var gate = new GatedSequences(client);
+        var writer = new DynamoDbOutboxWriter(client, s_options);
+        using var cancellation = new CancellationTokenSource();
+
+        ValueTask<TransactWriteItem> first = writer.CreateTransactWriteItemAsync(Message(0));
+        await gate.WaitForRequestsAsync(1);
+        ValueTask<TransactWriteItem> cancelled = writer.CreateTransactWriteItemAsync(Message(0), cancellation.Token);
+        ValueTask<TransactWriteItem> kept = writer.CreateTransactWriteItemAsync(Message(0));
+        await cancellation.CancelAsync();
+
+        await Assert.That(async () => await cancelled).Throws<OperationCanceledException>();
+        gate.Release(0);
+        await gate.WaitForRequestsAsync(2);
+        gate.Release(1);
+
+        await Assert.That(SequenceOf(await first)).IsEqualTo(1);
+        await Assert.That(SequenceOf(await kept)).IsEqualTo(2);
+        await Assert.That(string.Join(' ', gate.Reservations)).IsEqualTo("OUTBOX#SEQUENCE#0+1 OUTBOX#SEQUENCE#0+1");
+    }
+
+    [Test]
+    public async Task SharedUpdate_IsCancelledOnlyWhenEveryCallerInItGivesUp()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        var gate = new GatedSequences(client);
+        var writer = new DynamoDbOutboxWriter(client, s_options);
+        using var firstCancellation = new CancellationTokenSource();
+        using var secondCancellation = new CancellationTokenSource();
+
+        ValueTask<TransactWriteItem> leader = writer.CreateTransactWriteItemAsync(Message(0));
+        await gate.WaitForRequestsAsync(1);
+        ValueTask<TransactWriteItem> firstShared = writer.CreateTransactWriteItemAsync(Message(0), firstCancellation.Token);
+        ValueTask<TransactWriteItem> secondShared = writer.CreateTransactWriteItemAsync(Message(0), secondCancellation.Token);
+        gate.Release(0);
+        await gate.WaitForRequestsAsync(2);
+
+        await firstCancellation.CancelAsync();
+        await Assert.That(async () => await firstShared).Throws<OperationCanceledException>();
+        await Assert.That(gate.Tokens[1].IsCancellationRequested).IsFalse();
+
+        await secondCancellation.CancelAsync();
+        await Assert.That(async () => await secondShared).Throws<OperationCanceledException>();
+        await Assert.That(gate.Tokens[1].IsCancellationRequested).IsTrue();
+
+        await Assert.That(SequenceOf(await leader)).IsEqualTo(1);
+        gate.Release(1);
+        // The lane is free again once the abandoned update ends.
+        ValueTask<TransactWriteItem> after = writer.CreateTransactWriteItemAsync(Message(0));
+        await gate.WaitForRequestsAsync(3);
+        gate.Release(2);
+        await Assert.That(SequenceOf(await after)).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task SharedUpdate_Failure_ReachesEveryCaller_AndTheBucketRecovers()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        var gate = new GatedSequences(client);
+        var writer = new DynamoDbOutboxWriter(client, s_options);
+
+        ValueTask<TransactWriteItem> leader = writer.CreateTransactWriteItemAsync(Message(0));
+        await gate.WaitForRequestsAsync(1);
+        ValueTask<TransactWriteItem> firstShared = writer.CreateTransactWriteItemAsync(Message(0));
+        ValueTask<TransactWriteItem> secondShared = writer.CreateTransactWriteItemAsync(Message(0));
+        gate.Release(0);
+        await gate.WaitForRequestsAsync(2);
+        gate.Fail(1, new ProvisionedThroughputExceededException("throttled"));
+
+        await Assert.That(SequenceOf(await leader)).IsEqualTo(1);
+        await Assert.That(async () => await firstShared).Throws<ProvisionedThroughputExceededException>();
+        await Assert.That(async () => await secondShared).Throws<ProvisionedThroughputExceededException>();
+
+        ValueTask<TransactWriteItem> after = writer.CreateTransactWriteItemAsync(Message(0));
+        await gate.WaitForRequestsAsync(3);
+        gate.Release(2);
+        await Assert.That(SequenceOf(await after)).IsEqualTo(2);
+    }
+
+    private static long SequenceOf(TransactWriteItem item)
+    {
+        return long.Parse(item.Put.Item["SK"].S, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Atomic counters whose updates each wait for the test to release them, so a test controls
+    /// which update is in flight. A released update applies its <c>ADD</c> at release time.
+    /// </summary>
+    private sealed class GatedSequences
+    {
+        private readonly Dictionary<string, long> _counters = [];
+        private readonly List<(UpdateItemRequest Request, TaskCompletionSource<UpdateItemResponse> Response)> _requests = [];
+        private readonly SemaphoreSlim _arrived = new(0);
+        private int _observed;
+
+        public GatedSequences(IAmazonDynamoDB client)
+        {
+            client.UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+            {
+                var response = new TaskCompletionSource<UpdateItemResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+                lock (_requests)
+                {
+                    _requests.Add((call.Arg<UpdateItemRequest>(), response));
+                    Tokens.Add(call.Arg<CancellationToken>());
+                }
+
+                _arrived.Release();
+                return response.Task;
+            });
+        }
+
+        /// <summary>The partition and count of each update, in the order they were sent.</summary>
+        public List<string> Reservations
+        {
+            get
+            {
+                lock (_requests)
+                {
+                    return [.. _requests.Select(entry => $"{entry.Request.Key["PK"].S}+{entry.Request.ExpressionAttributeValues[":count"].N}")];
+                }
+            }
+        }
+
+        public List<CancellationToken> Tokens { get; } = [];
+
+        public async Task WaitForRequestsAsync(int count)
+        {
+            while (_observed < count)
+            {
+                if (!await _arrived.WaitAsync(TimeSpan.FromSeconds(30)))
+                {
+                    throw new TimeoutException($"Expected {count} counter updates; saw {_observed}.");
+                }
+
+                _observed++;
+            }
+        }
+
+        public void Release(int index)
+        {
+            (UpdateItemRequest request, TaskCompletionSource<UpdateItemResponse> response) = _requests[index];
+            string partition = request.Key["PK"].S;
+            long next = _counters.GetValueOrDefault(partition)
+                + long.Parse(request.ExpressionAttributeValues[":count"].N, CultureInfo.InvariantCulture);
+            _counters[partition] = next;
+            response.SetResult(new UpdateItemResponse
+            {
+                Attributes = new Dictionary<string, AttributeValue>
+                {
+                    ["Sequence"] = new() { N = next.ToString(CultureInfo.InvariantCulture) }
+                }
+            });
+        }
+
+        public void Fail(int index, Exception failure)
+        {
+            _requests[index].Response.SetException(failure);
+        }
+    }
+
     /// <summary>Atomic counters, as <c>ADD</c> with <c>UPDATED_NEW</c> behaves.</summary>
     private static List<string> CountSequences(IAmazonDynamoDB client, Dictionary<string, long>? counters = null)
     {

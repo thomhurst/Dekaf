@@ -117,7 +117,9 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
         IReadOnlyList<OutboxMessage> read = await store.GetNextBatchAsync(1, 200);
         await Assert.That(read.Count).IsEqualTo(80);
         await Assert.That(read.Select(message => message.MessageId).Order().SequenceEqual(ids.Order())).IsTrue();
-        await Assert.That(read.Select(message => message.Id).Distinct().Count()).IsEqualTo(80);
+        // Concurrent reservations on one writer share counter updates; nothing was cancelled,
+        // so the shared slices leave no gaps and never hand out a number twice.
+        await Assert.That(read.Select(message => message.Id).Order().SequenceEqual(Enumerable.Range(1, 80).Select(id => (long)id))).IsTrue();
     }
 
     [Test]
