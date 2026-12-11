@@ -215,6 +215,51 @@ public class RecordParsingFastPathTests
     }
 
     [Test]
+    public async Task LazyRecordList_CorruptionInSameParseCall_StillReturnsParsedHeaderArrays()
+    {
+        var second = new Record { OffsetDelta = 1, Value = "second"u8.ToArray() };
+        byte[] bytes = EncodeRecords(RecordWithHeader(offsetDelta: 0), second, second);
+        int secondRecordStart = EncodeRecords(RecordWithHeader(offsetDelta: 0)).Length;
+        bytes.AsSpan(secondRecordStart, 6).Fill(0x80);
+        var lazyList = LazyRecordList.Create(bytes, count: 3);
+
+        // One call parses the header-bearing record and then hits the corruption, so only
+        // the progress committed in the parse loop's finally lets disposal see that record.
+        await Assert.That(() => lazyList.EnsureAllParsed()).Throws<MalformedProtocolDataException>();
+        Header[] headers = lazyList.GetParsedArray()![0].Headers!;
+        await Assert.That(headers[0].Key).IsEqualTo("h");
+
+        lazyList.Dispose();
+
+        await Assert.That(headers[0].Key).IsNull();
+    }
+
+    [Test]
+    public async Task RecordBatch_CorruptionInSameParseCall_StillReturnsParsedHeaderArrays()
+    {
+        var second = new Record { OffsetDelta = 1, Value = "second"u8.ToArray() };
+        byte[] bytes = WriteBatch(new RecordBatch
+        {
+            LastOffsetDelta = 2,
+            Records = [RecordWithHeader(offsetDelta: 0), second, second]
+        });
+        int secondRecordStart = RecordBatch.TotalBatchHeaderSize + EncodeRecords(RecordWithHeader(offsetDelta: 0)).Length;
+        bytes.AsSpan(secondRecordStart, 6).Fill(0x80);
+        var reader = new KafkaProtocolReader(bytes);
+        var batch = RecordBatch.Read(ref reader, codecs: null, availableBytes: int.MaxValue, checkCrcs: false);
+
+        // Read the slot directly rather than through the indexer, which would re-parse the
+        // record if the failed call had not committed its progress.
+        await Assert.That(() => batch.EnsureAllRecordsParsed()).Throws<MalformedProtocolDataException>();
+        Header[] headers = batch.GetParsedRecordsArray()![batch.GetParsedRecordsOffset()].Headers!;
+        await Assert.That(headers[0].Key).IsEqualTo("h");
+
+        batch.Dispose();
+
+        await Assert.That(headers[0].Key).IsNull();
+    }
+
+    [Test]
     public async Task RecordBatch_Dispose_ReturnsHeaderArraysAfterHeaderlessRecords()
     {
         byte[] bytes = WriteBatch(new RecordBatch
