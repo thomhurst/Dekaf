@@ -513,11 +513,12 @@ internal sealed class PendingFetchData : IDisposable
         }
 
         instance._maximumRecordCount = (int)Math.Clamp(maximumRecordCount, 1, int.MaxValue);
+        // Also the prefetch accounting size (PrefetchedBytes), with or without a fetch state.
+        instance._bufferedBytes = encodedBytes;
         if (fetchState is not null)
         {
             instance._fetchState = fetchState;
             instance._bufferedRecords = maximumRecordCount;
-            instance._bufferedBytes = encodedBytes;
             fetchState.AddBuffered(maximumRecordCount, encodedBytes);
         }
 
@@ -1577,7 +1578,7 @@ internal sealed class PendingFetchData : IDisposable
         _emittedBytesConsumed = 0;
         _skipRecordsBelowOffset = -1;
         _stopAtOffsetExclusive = -1;
-        PrefetchedBytes = 0;
+        _bufferedBytes = 0;
         PartitionIndex = 0;
         TopicPartition = default;
         Topic = null!;
@@ -1608,10 +1609,18 @@ internal sealed class PendingFetchData : IDisposable
     private int _maximumRecordCount = 1;
 
     /// <summary>
-    /// The estimated response bytes this fetch holds in the consumer's prefetch accounting,
-    /// computed once when the prefetch loop publishes it, so release subtracts exactly what was added.
+    /// Kafka FetchResponse partition header bytes (API version 11+): partition index (4), error code (2),
+    /// high watermark (8), last stable offset (8), log start offset (8), aborted transactions count (4)
+    /// and record set size (4), about 38 bytes.
     /// </summary>
-    internal long PrefetchedBytes;
+    internal const int PerPartitionResponseOverhead = 38;
+
+    /// <summary>
+    /// The estimated response bytes this fetch holds in the consumer's prefetch accounting: the
+    /// partition header plus each batch with its length prefix. Summed once in <see cref="Create"/>,
+    /// so publish and release read the same value without scanning the batches again.
+    /// </summary>
+    internal long PrefetchedBytes => PerPartitionResponseOverhead + _bufferedBytes;
 
     // The partition state these records are counted in until Dispose. Once per fetched batch.
     private PartitionFetchState? _fetchState;
@@ -8902,26 +8911,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Per-partition response overhead in a FetchResponse (Kafka FetchResponse API version 11+):
-    /// partition header (4 bytes partition index, 2 bytes error code, 8 bytes high watermark,
-    /// 8 bytes last stable offset, 8 bytes log start offset, 4 bytes aborted transactions count,
-    /// 4 bytes record set size) = ~38 bytes.
-    /// Plus per-batch header overhead (baseOffset + batchLength prefix = 12 bytes) not included in BatchLength.
+    /// The prefetch accounting size of <paramref name="pending"/>: the per-partition FetchResponse
+    /// header plus each batch and its 12-byte baseOffset and batchLength prefix, which
+    /// <see cref="RecordBatch.BatchLength"/> excludes. <see cref="PendingFetchData.Create"/> sums it once.
     /// </summary>
-    private const int PerPartitionResponseOverhead = 38;
-    private const int PerBatchHeaderOverhead = PendingFetchData.RecordBatchLengthPrefix;
-
     internal static long EstimatePendingFetchBytes(PendingFetchData pending)
     {
-        IReadOnlyList<RecordBatch> batches = pending.GetBatches();
-        long bytes = PerPartitionResponseOverhead;
-        for (int i = 0; i < batches.Count; i++)
-        {
-            RecordBatch batch = batches[i];
-            bytes += batch.BatchLength + PerBatchHeaderOverhead;
-        }
-
-        return bytes;
+        return pending.PrefetchedBytes;
     }
 
     public ValueTask<ConsumeResult<TKey, TValue>?> ConsumeOneAsync(
@@ -13704,15 +13700,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int fetchBufferEpoch,
         CancellationToken cancellationToken)
     {
-        // Estimate each fetch once, and count the whole response with one atomic. A fetch that is
-        // dropped instead of published is subtracted again, once per wait or at the end.
+        // Count the whole response with one atomic. Each fetch's size was summed when it was
+        // created; a fetch that is dropped instead of published is subtracted again, once per wait
+        // or at the end.
         long trackedBytes = 0;
         for (int j = 0; j < pendingItems.Count; j++)
         {
-            PendingFetchData item = pendingItems[j];
-            long bytes = EstimatePendingFetchBytes(item);
-            item.PrefetchedBytes = bytes;
-            trackedBytes += bytes;
+            trackedBytes += pendingItems[j].PrefetchedBytes;
         }
 
         Interlocked.Add(ref _prefetchedBytes, trackedBytes);

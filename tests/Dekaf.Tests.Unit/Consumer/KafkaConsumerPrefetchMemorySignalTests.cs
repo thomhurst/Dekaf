@@ -203,8 +203,9 @@ public sealed class KafkaConsumerPrefetchMemorySignalTests
             // Not assigned: dropped at publication, and its bytes are returned at once.
             PendingFetchData.Create("test-topic", 2, [new RecordBatch { BatchLength = 400, Records = [] }])
         ];
-        long first = KafkaConsumer<string, string>.EstimatePendingFetchBytes(items[0]);
-        long second = KafkaConsumer<string, string>.EstimatePendingFetchBytes(items[1]);
+        // 38 bytes of partition header, plus each batch and its 12-byte length prefix.
+        long first = 38 + (100 + 12) + (50 + 12);
+        long second = 38 + (200 + 12);
 
         await (ValueTask)GetConsumerMethod("WritePrefetchedItemsAsync").Invoke(
             consumer,

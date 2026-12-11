@@ -1425,8 +1425,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(retainedPrefetched)).IsTrue();
         SetPrefetchedBytes(
             consumer,
-            StampPrefetchedBytes(revokedPrefetched)
-            + StampPrefetchedBytes(retainedPrefetched));
+            revokedPrefetched.PrefetchedBytes
+            + retainedPrefetched.PrefetchedBytes);
 
         GetCoordinator(consumer).RequestRejoin();
 
@@ -1912,7 +1912,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(stalePrefetchedFetch)).IsTrue();
         SetPrefetchedBytes(
             consumer,
-            StampPrefetchedBytes(stalePrefetchedFetch));
+            stalePrefetchedFetch.PrefetchedBytes);
 
         ConsumerCoordinator coordinator = GetCoordinator(consumer);
         ProcessCoordinatorAssignment(
@@ -1973,7 +1973,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await Assert.That(GetPrefetchBuffer(consumer).TryWrite(prefetchedFetch)).IsTrue();
         SetPrefetchedBytes(
             consumer,
-            StampPrefetchedBytes(prefetchedFetch));
+            prefetchedFetch.PrefetchedBytes);
 
         ConsumerCoordinator coordinator = GetCoordinator(consumer);
         ProcessCoordinatorAssignment(coordinator, CreateAssignmentWithNewPartitions([0], [0]));
@@ -4588,12 +4588,6 @@ public sealed partial class ConsumerAssignmentFastPathTests
         {
             DisposeCount++;
         }
-    }
-
-    // The prefetch publisher records each fetch's estimate on it; releases subtract that value.
-    private static long StampPrefetchedBytes(PendingFetchData fetch)
-    {
-        return fetch.PrefetchedBytes = KafkaConsumer<string, string>.EstimatePendingFetchBytes(fetch);
     }
 
     private static void SetPrefetchedBytes(KafkaConsumer<string, string> consumer, long bytes)
