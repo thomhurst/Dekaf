@@ -3,6 +3,7 @@ using System.Reflection;
 using Dekaf.Consumer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
+using Dekaf.Protocol.Records;
 
 namespace Dekaf.Tests.Unit.Consumer;
 
@@ -156,6 +157,33 @@ public sealed partial class ConsumerDirtyCommitTests
 
         await Assert.That(fetchPositions[s_ownedP0]).IsEqualTo(7);
         await Assert.That(consumer.GetPosition(s_ownedP0)).IsEqualTo(7);
+    }
+
+    [Test]
+    public async Task IncrementalAssign_ExplicitOffsetForPartitionLostWithUnreadRecords_StartsAtThatOffset()
+    {
+        await using KafkaConsumer<string, string> consumer = CreateConsumer([], ErrorCode.None);
+        consumer.Subscribe("topic-a");
+        PublishInitializedAssignment(consumer, s_ownedP0);
+        long ownershipStart = ((ConcurrentDictionary<TopicPartition, long>)typeof(KafkaConsumer<string, string>)
+                .GetField("_ownershipStartGenerations", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(consumer)!)[s_ownedP0];
+        // The lost membership returned offset 0 from a fetch that still holds offset 1. Assignment
+        // sync dropped the partition before the consume loop discarded that fetch.
+        var fetch = PendingFetchData.Create("topic-a", 0, Array.Empty<RecordBatch>(), ownershipStart: ownershipStart);
+        fetch.TrackConsumed(0, messageBytes: 0);
+        EnqueuePendingFetch(consumer, fetch);
+        RevokeInCoordinator(GetCoordinator(consumer), [s_ownedP0]);
+        RevokeLikeAssignmentSync(consumer, s_ownedP0);
+
+        consumer.IncrementalAssign([new TopicPartitionOffset("topic-a", 0, 0)]);
+
+        await Assert.That(consumer.GetPosition(s_ownedP0)).IsEqualTo(0);
+        await Assert.That(GetFetchPositions(consumer)[s_ownedP0]).IsEqualTo(0);
+        var queued = (IEnumerable<PendingFetchData>)typeof(KafkaConsumer<string, string>)
+            .GetField("_pendingFetches", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(consumer)!;
+        await Assert.That(queued).IsEmpty();
     }
 
     private static ConcurrentDictionary<TopicPartition, long> GetFetchPositions(KafkaConsumer<string, string> consumer)

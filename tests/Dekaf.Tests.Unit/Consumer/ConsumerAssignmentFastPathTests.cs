@@ -2606,13 +2606,15 @@ public sealed partial class ConsumerAssignmentFastPathTests
             new TopicPartitionOffset(retainedPartition.Topic, retainedPartition.Partition, 0)
         ]);
         int globalMinimumEpoch = GetMinimumFetchBufferEpoch(consumer);
+        ConcurrentDictionary<TopicPartition, int> partitionMinimumEpochs = GetMinimumFetchBufferEpochsByPartition(consumer);
+        int? removedEpoch = GetPartitionMinimumEpoch(partitionMinimumEpochs, removedPartition);
+        int? retainedEpoch = GetPartitionMinimumEpoch(partitionMinimumEpochs, retainedPartition);
 
         consumer.IncrementalUnassign([removedPartition]);
 
-        ConcurrentDictionary<TopicPartition, int> partitionMinimumEpochs = GetMinimumFetchBufferEpochsByPartition(consumer);
         await Assert.That(GetMinimumFetchBufferEpoch(consumer)).IsEqualTo(globalMinimumEpoch);
-        await Assert.That(partitionMinimumEpochs.ContainsKey(removedPartition)).IsTrue();
-        await Assert.That(partitionMinimumEpochs.ContainsKey(retainedPartition)).IsFalse();
+        await Assert.That(GetPartitionMinimumEpoch(partitionMinimumEpochs, removedPartition)).IsNotEqualTo(removedEpoch);
+        await Assert.That(GetPartitionMinimumEpoch(partitionMinimumEpochs, retainedPartition)).IsEqualTo(retainedEpoch);
     }
 
     [Test]
@@ -2637,14 +2639,24 @@ public sealed partial class ConsumerAssignmentFastPathTests
         CompleteDivergingEpochResets(consumer);
         QueueCoordinatorRevokedPartitionsForFetchClear(consumer, [revokedPartition]);
         int globalMinimumEpoch = GetMinimumFetchBufferEpoch(consumer);
+        ConcurrentDictionary<TopicPartition, int> partitionMinimumEpochs = GetMinimumFetchBufferEpochsByPartition(consumer);
+        int? divergingEpoch = GetPartitionMinimumEpoch(partitionMinimumEpochs, divergingPartition);
+        int? revokedEpoch = GetPartitionMinimumEpoch(partitionMinimumEpochs, revokedPartition);
+        int? retainedEpoch = GetPartitionMinimumEpoch(partitionMinimumEpochs, retainedPartition);
 
         await Assert.That(ClearFetchBufferForPendingCoordinatorRevocations(consumer)).IsTrue();
 
-        ConcurrentDictionary<TopicPartition, int> partitionMinimumEpochs = GetMinimumFetchBufferEpochsByPartition(consumer);
         await Assert.That(GetMinimumFetchBufferEpoch(consumer)).IsEqualTo(globalMinimumEpoch);
-        await Assert.That(partitionMinimumEpochs.ContainsKey(divergingPartition)).IsTrue();
-        await Assert.That(partitionMinimumEpochs.ContainsKey(revokedPartition)).IsTrue();
-        await Assert.That(partitionMinimumEpochs.ContainsKey(retainedPartition)).IsFalse();
+        await Assert.That(GetPartitionMinimumEpoch(partitionMinimumEpochs, divergingPartition)).IsNotEqualTo(divergingEpoch);
+        await Assert.That(GetPartitionMinimumEpoch(partitionMinimumEpochs, revokedPartition)).IsNotEqualTo(revokedEpoch);
+        await Assert.That(GetPartitionMinimumEpoch(partitionMinimumEpochs, retainedPartition)).IsEqualTo(retainedEpoch);
+    }
+
+    private static int? GetPartitionMinimumEpoch(
+        ConcurrentDictionary<TopicPartition, int> partitionMinimumEpochs,
+        TopicPartition partition)
+    {
+        return partitionMinimumEpochs.TryGetValue(partition, out int epoch) ? epoch : null;
     }
 
     [Test]
