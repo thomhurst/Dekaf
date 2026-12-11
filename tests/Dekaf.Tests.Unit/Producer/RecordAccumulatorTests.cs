@@ -5531,14 +5531,13 @@ public class RecordAccumulatorTests
 
     private static void SetBufferedBytesForTest(RecordAccumulator accumulator, long value)
     {
-        FieldInfo? bufferedBytesField = typeof(RecordAccumulator).GetField("_bufferedBytes",
-            BindingFlags.NonPublic | BindingFlags.Instance);
-        bufferedBytesField!.SetValue(accumulator, value);
+        accumulator.SetBufferedBytesForTest(value);
     }
 
     private static int ForceSealOverestimateForTest(RecordAccumulator accumulator, PartitionBatch batch)
     {
         const int OverestimatedBytes = 123;
+        SetPrivateField(batch, "_bufferLeaseBytes", 0);
         SetPrivateField(batch, "_reservedSize", batch.EstimatedSize + OverestimatedBytes);
         SetBufferedBytesForTest(accumulator, batch.ReservedSize);
         return OverestimatedBytes;

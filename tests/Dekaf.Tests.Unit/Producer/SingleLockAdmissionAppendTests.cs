@@ -19,7 +19,8 @@ public sealed class SingleLockAdmissionAppendTests
         long capOverride,
         int batchSize,
         ulong bufferMemory = 64L * 1024 * 1024,
-        int lingerMs = 60_000)
+        int lingerMs = 60_000,
+        int maxBufferedRecords = 0)
     {
         return new()
         {
@@ -31,6 +32,7 @@ public sealed class SingleLockAdmissionAppendTests
             MaxBlockMs = 30_000,
             DeliveryLatencyTargetMs = 10,
             UnackedByteBudgetCapOverride = capOverride,
+            MaxBufferedRecords = maxBufferedRecords,
         };
     }
 
@@ -128,6 +130,269 @@ public sealed class SingleLockAdmissionAppendTests
             RetireAll(accumulator, batches);
             await Assert.That(budget.UnackedBytes).IsEqualTo(0);
             await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task FastPath_LeasesBufferMemoryPerBatch_AndSealRefundsTheUnusedLease()
+    {
+        const int BatchSize = 16_384;
+        RecordAccumulator accumulator = CreateAccumulator(CreateOptions(capOverride: 1_000_000, BatchSize));
+        byte[] value = new byte[100];
+
+        try
+        {
+            // The first record creates the batch on the reservation path (exact reservation);
+            // the second takes one BufferMemory lease chunk for the batch.
+            await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            long afterFirst = accumulator.BufferedBytes;
+            await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            long afterLease = accumulator.BufferedBytes;
+            await Assert.That(afterLease - afterFirst).IsGreaterThan(afterFirst);
+
+            // Later records consume the batch's lease: no accumulator-wide charge per record.
+            for (int i = 0; i < 20; i++)
+            {
+                await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            }
+
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(afterLease);
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
+            await Assert.That(batches.Count).IsEqualTo(1);
+            await Assert.That(CountRecords(batches)).IsEqualTo(22);
+
+            // The seal returns the unused lease with the per-record overestimate, leaving
+            // exactly the bytes the sender releases on delivery.
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(batches[0].DataSize);
+
+            RetireAll(accumulator, batches);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task FastPath_SmallBufferMemory_ReservesEachRecordExactly_AndBackpressuresWhenFull()
+    {
+        // BufferMemory / 16 is below one record, so no chunk fits: every record reserves exactly
+        // its own size and the whole BufferMemory stays usable before backpressure starts. The
+        // batch is larger than BufferMemory, so no rotation refunds an overestimate meanwhile.
+        const int BufferMemory = 1_600;
+        RecordAccumulator accumulator = CreateAccumulator(
+            CreateOptions(capOverride: 1_000_000, batchSize: 4_096, bufferMemory: BufferMemory));
+        byte[] value = new byte[100];
+
+        try
+        {
+            await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            long recordSize = accumulator.BufferedBytes;
+            int fits = (int)(BufferMemory / recordSize);
+
+            for (int i = 1; i < fits; i++)
+            {
+                ValueTask<bool> append = AppendSpansAsync(accumulator, value);
+                await Assert.That(append.IsCompleted).IsTrue();
+                await Assert.That(await append).IsTrue();
+                await Assert.That(accumulator.BufferedBytes).IsEqualTo(recordSize * (i + 1));
+            }
+
+            ValueTask<bool> blocked = AppendSpansAsync(accumulator, value);
+            await Assert.That(blocked.IsCompleted).IsFalse();
+
+            await SealAllAsync(accumulator);
+            RetireAll(accumulator, DrainAll(accumulator));
+            await Assert.That(await blocked.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task QueuedAppend_ReclaimsUnusedBatchLeases_WhenOnlyTheLeasesKeepItOut()
+    {
+        // An open batch's unassigned lease must not make a record that fits BufferMemory wait
+        // until that batch seals (linger is 60 s here, longer than the wait below).
+        const int BufferMemory = 16_384;
+        RecordAccumulator accumulator = CreateAccumulator(
+            CreateOptions(capOverride: 1_000_000, batchSize: BufferMemory, bufferMemory: BufferMemory));
+        byte[] small = new byte[100];
+
+        try
+        {
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            long smallRecordSize = accumulator.BufferedBytes;
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            long withLease = accumulator.BufferedBytes;
+            long unusedLease = withLease - (2 * smallRecordSize);
+            await Assert.That(unusedLease).IsGreaterThan(64);
+
+            // Fits beside the two records, but not beside their batch's unused lease.
+            long overhead = smallRecordSize - small.Length;
+            byte[] large = new byte[BufferMemory - withLease + (unusedLease / 2) - overhead];
+            ValueTask<bool> append = AppendSpansAsync(accumulator, large, partition: 1);
+
+            await Assert.That(await append.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+            await Assert.That(accumulator.BufferedBytes).IsLessThanOrEqualTo(BufferMemory);
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
+            await Assert.That(CountRecords(batches)).IsEqualTo(3);
+            RetireAll(accumulator, batches);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task QueuedAppend_ReclaimsLease_ChargedButNotYetTakenByItsBatch()
+    {
+        // Another partition's append queues for BufferMemory while a lease chunk is charged but
+        // its batch has not taken it yet. The queued append must still reclaim that lease once
+        // the batch takes it, not wait for the batch to seal (linger is 60 s).
+        const int BufferMemory = 16_384;
+        RecordAccumulator accumulator = CreateAccumulator(
+            CreateOptions(capOverride: 1_000_000, batchSize: BufferMemory, bufferMemory: BufferMemory));
+        byte[] small = new byte[100];
+        Task<bool>? queuedAppend = null;
+
+        try
+        {
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            long smallRecordSize = accumulator.BufferedBytes;
+            long overhead = smallRecordSize - small.Length;
+
+            accumulator.AfterBufferLeaseChunkReservedForTest = () =>
+            {
+                accumulator.AfterBufferLeaseChunkReservedForTest = null;
+
+                // Fits beside the two records, but not beside their batch's unused lease.
+                long withLease = accumulator.BufferedBytes;
+                long unusedLease = withLease - (2 * smallRecordSize);
+                byte[] large = new byte[BufferMemory - withLease + (unusedLease / 2) - overhead];
+                long drainEntries = accumulator.PendingAppendDrainEntryCountForTest;
+                queuedAppend = Task.Run(() => AppendSpansAsync(accumulator, large, partition: 1).AsTask());
+
+                SpinWait.SpinUntil(() => accumulator.PendingAppendCountForTest == 1, TimeSpan.FromSeconds(10));
+
+                // Give the queued append time to finish its reclaim attempt while this thread
+                // still holds the partition lock. A reclaim that scans waits for the lock and
+                // never gets this far, so this wait elapses.
+                SpinWait.SpinUntil(
+                    () => accumulator.PendingAppendDrainEntryCountForTest != drainEntries,
+                    TimeSpan.FromSeconds(1));
+            };
+
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            await Assert.That(queuedAppend is not null).IsTrue();
+            await Assert.That(await queuedAppend!.WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+            await Assert.That(accumulator.BufferedBytes).IsLessThanOrEqualTo(BufferMemory);
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
+            await Assert.That(CountRecords(batches)).IsEqualTo(3);
+            RetireAll(accumulator, batches);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            accumulator.AfterBufferLeaseChunkReservedForTest = null;
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task QueuedAppend_IsNotHeldBackByLease_GrantedWhileTheDrainOwnsItsSnapshot()
+    {
+        // The drain moves the queued appends out of the queue while it evaluates them. A lease
+        // chunk granted to another partition in that window would make the queued append fail
+        // its reservation and go back to the queue, where nothing reclaims the lease before the
+        // batch seals (linger is 60 s). No chunk may be granted while the drain owns appends.
+        const int BufferMemory = 16_384;
+        RecordAccumulator accumulator = CreateAccumulator(
+            CreateOptions(capOverride: 1_000_000, batchSize: BufferMemory, bufferMemory: BufferMemory));
+        byte[] small = new byte[100];
+        bool snapshotHookRan = false;
+
+        try
+        {
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            long smallRecordSize = accumulator.BufferedBytes;
+            long overhead = smallRecordSize - small.Length;
+
+            // The second record takes a lease chunk, which keeps the large record out below.
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            await Assert.That(accumulator.BufferedBytes).IsGreaterThan(2 * smallRecordSize);
+
+            accumulator.AfterPendingAppendDrainSnapshotForTest = () =>
+            {
+                accumulator.AfterPendingAppendDrainSnapshotForTest = null;
+                snapshotHookRan = true;
+
+                // Partition 2 opens a batch, then its second record would take a lease chunk.
+                bool appended = Task.Run(async () =>
+                        await AppendSpansAsync(accumulator, small, partition: 2)
+                        && await AppendSpansAsync(accumulator, small, partition: 2))
+                    .Wait(TimeSpan.FromSeconds(10));
+                if (!appended)
+                {
+                    throw new TimeoutException("Partition 2 appends did not complete.");
+                }
+            };
+
+            // Fits beside the four small records, but not beside a lease chunk on partition 2.
+            byte[] large = new byte[BufferMemory - (4 * smallRecordSize) - 200 - overhead];
+            Task<bool> queuedAppend = AppendSpansAsync(accumulator, large, partition: 1).AsTask();
+
+            await Assert.That(snapshotHookRan).IsTrue();
+            await Assert.That(await queuedAppend.WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+            await Assert.That(accumulator.BufferedBytes).IsLessThanOrEqualTo(BufferMemory);
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
+            await Assert.That(CountRecords(batches)).IsEqualTo(5);
+            RetireAll(accumulator, batches);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            accumulator.AfterPendingAppendDrainSnapshotForTest = null;
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task FastPath_WithMaxBufferedRecords_ReservesBufferMemoryPerRecord()
+    {
+        // MaxBufferedRecords needs a record slot per record, so the batch takes no lease.
+        RecordAccumulator accumulator = CreateAccumulator(
+            CreateOptions(capOverride: 1_000_000, batchSize: 16_384, maxBufferedRecords: 1_000));
+        byte[] value = new byte[100];
+
+        try
+        {
+            await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+            long recordSize = accumulator.BufferedBytes;
+            for (int i = 1; i < 5; i++)
+            {
+                await Assert.That(await AppendSpansAsync(accumulator, value)).IsTrue();
+                await Assert.That(accumulator.BufferedBytes).IsEqualTo(recordSize * (i + 1));
+            }
+
+            await Assert.That(accumulator.BufferedRecords).IsEqualTo(5);
         }
         finally
         {

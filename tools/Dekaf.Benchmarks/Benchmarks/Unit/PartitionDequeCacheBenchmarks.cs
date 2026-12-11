@@ -15,6 +15,11 @@ public class PartitionDequeCacheBenchmarks
     private const int SequentialResolutionsPerInvoke = 100;
     private const int ConcurrentResolutionsPerWorker = 100_000;
     private const int PreviousShardReuseDistance = 64;
+    private const int MultiTopicPartitions = 16;
+
+    // Every topic numbers its partitions from 0, so partition-only slot indexing evicted these
+    // topics' entries from each other on every message.
+    private static readonly string[] s_multiTopicNames = ["orders", "payments", "shipments", "invoices"];
 
     private RecordAccumulator _accumulator = null!;
     private AutoResetEvent _partition0Start = null!;
@@ -38,6 +43,14 @@ public class PartitionDequeCacheBenchmarks
             BatchSize = 1_048_576,
             LingerMs = 0
         });
+
+        // Create the multi-topic deques first, on another thread. A thread-cache hit never
+        // rewrites the direct cache, so topics resolved after the bench-topic partitions could
+        // take their direct-cache slots; resolved on this thread, they would also take its
+        // thread-cache ways. Either would change what the other cases measure.
+        var multiTopicWarmup = new Thread(static state => ((PartitionDequeCacheBenchmarks)state!).ResolveFourTopicsRoundRobin());
+        multiTopicWarmup.Start(this);
+        multiTopicWarmup.Join();
 
         _accumulator.ResolvePartitionDequeForTest("bench-topic", partition: 0);
         _accumulator.ResolvePartitionDequeForTest("bench-topic", partition: 16);
@@ -90,8 +103,9 @@ public class PartitionDequeCacheBenchmarks
         return _accumulator.ResolvePartitionDequeForTest("bench-topic", partition: 1);
     }
 
-    // Four colliding partitions overflow both thread-cache ways and exercise dictionary
-    // lookup and direct-cache publication without allocating new partition queues.
+    // Four partitions that shared one slot under partition-modulo-16 indexing, which overflowed
+    // both thread-cache ways and fell through to the dictionary, without allocating new
+    // partition queues.
     [Benchmark(OperationsPerInvoke = 4)]
     public int ResolveBeyondThreadCacheCapacity()
     {
@@ -102,8 +116,8 @@ public class PartitionDequeCacheBenchmarks
     }
 
     /// <summary>
-    /// Alternates warmed partitions 0 and 16, which map to the same direct-cache slot.
-    /// Every resolution is a cache miss and allocation must remain 0 B/message.
+    /// Alternates warmed partitions 0 and 16, which shared a direct-cache slot while the slot was
+    /// the partition modulo 16, making every resolution a miss. Allocation must remain 0 B/message.
     /// </summary>
     [Benchmark(OperationsPerInvoke = SequentialResolutionsPerInvoke)]
     public int ResolveColdCacheCollision()
@@ -132,6 +146,26 @@ public class PartitionDequeCacheBenchmarks
         }
 
         return _partition0Checksum + _partition16Checksum;
+    }
+
+    /// <summary>
+    /// Round-robins partitions 0 to 15 of four topics: a producer writing to several topics.
+    /// Allocation must remain 0 B/message.
+    /// </summary>
+    [Benchmark(OperationsPerInvoke = MultiTopicPartitions * 4)]
+    public int ResolveFourTopicsRoundRobin()
+    {
+        int checksum = 0;
+        string[] topics = s_multiTopicNames;
+        for (int partition = 0; partition < MultiTopicPartitions; partition++)
+        {
+            for (int topic = 0; topic < topics.Length; topic++)
+            {
+                checksum += _accumulator.ResolvePartitionDequeForTest(topics[topic], partition);
+            }
+        }
+
+        return checksum;
     }
 
     private Thread StartWorker(int partition, AutoResetEvent start, AutoResetEvent done)
