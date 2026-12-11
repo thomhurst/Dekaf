@@ -4849,19 +4849,20 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (_options.RecordFilter is null)
         {
             return _hasRecordHeaderDeserializers
-                ? ConsumeAsyncCore<NoRecordFilterMode, RecordHeaderMode, TProofMode>(cancellationToken)
-                : ConsumeAsyncCore<NoRecordFilterMode, NoRecordHeaderMode, TProofMode>(cancellationToken);
+                ? new ConsumeAsyncEnumerator<NoRecordFilterMode, RecordHeaderMode, TProofMode>(this, cancellationToken)
+                : new ConsumeAsyncEnumerator<NoRecordFilterMode, NoRecordHeaderMode, TProofMode>(this, cancellationToken);
         }
 
         return _hasRecordHeaderDeserializers
-            ? ConsumeAsyncCore<RecordFilterMode, RecordHeaderMode, TProofMode>(cancellationToken)
-            : ConsumeAsyncCore<RecordFilterMode, NoRecordHeaderMode, TProofMode>(cancellationToken);
+            ? new ConsumeAsyncEnumerator<RecordFilterMode, RecordHeaderMode, TProofMode>(this, cancellationToken)
+            : new ConsumeAsyncEnumerator<RecordFilterMode, NoRecordHeaderMode, TProofMode>(this, cancellationToken);
     }
 
     private async IAsyncEnumerable<ConsumeResult<TKey, TValue>> ConsumeAsyncCore<
         TRecordFilterMode,
         TRecordHeaderMode,
         TProofMode>(
+        ConsumeAsyncEnumerator<TRecordFilterMode, TRecordHeaderMode, TProofMode> stream,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
         where TRecordFilterMode : struct
         where TRecordHeaderMode : struct
@@ -4976,8 +4977,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // Per-record state lives in this struct, passed by reference to the synchronous
             // per-record helpers. Their locals stay on the stack instead of being hoisted onto
             // this iterator's heap state machine; only the async-deserializer path below keeps
-            // per-record locals across an await.
-            var recordState = new ConsumeAsyncRecordState
+            // per-record locals across an await. The enumerator owns it so its synchronous fast
+            // path reads records with the same state.
+            stream.RecordState = new ConsumeAsyncRecordState
             {
                 ActiveSnapshot = activeSnapshot,
                 RecordFilter = typeof(TRecordFilterMode) == typeof(RecordFilterMode)
@@ -4987,11 +4989,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             };
             try
             {
-                recordState.HasTraceListeners = Diagnostics.DekafDiagnostics.Source.HasListeners();
-                recordState.HasInterceptors = _interceptors is not null;
-                recordState.RawTrackingEnabled = _rawRecordTrackingEnabled;
-                recordState.HasAsyncDeserializers = _hasAsyncDeserializers;
-                bool hasAsyncDeserializers = recordState.HasAsyncDeserializers;
+                stream.RecordState.HasTraceListeners = Diagnostics.DekafDiagnostics.Source.HasListeners();
+                stream.RecordState.HasInterceptors = _interceptors is not null;
+                stream.RecordState.RawTrackingEnabled = _rawRecordTrackingEnabled;
+                stream.RecordState.HasAsyncDeserializers = _hasAsyncDeserializers;
+                bool hasAsyncDeserializers = stream.RecordState.HasAsyncDeserializers;
                 bool usesAsyncDeserialization = hasAsyncDeserializers || _hasDeserializerPreparers;
                 int recordsUntilPollRefresh = PollRefreshRecordInterval;
 
@@ -4999,7 +5001,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     // Start from the last recovered epoch. A control-plane publication during
                     // a prefetch wait then forces validation before the first record is delivered.
-                    recordState.RecordIterationVersion = _recordIterationEpochSeed;
+                    stream.RecordState.RecordIterationVersion = _recordIterationEpochSeed;
                     PreparePendingFetchesForDelivery();
                     if (_pendingFetches.Count == 0)
                     {
@@ -5017,10 +5019,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         pending.MarkYieldedProcessed();
                     }
 
-                    recordState.HasUnprovenBufferedRecords = typeof(TProofMode) == typeof(BufferedBatchProofMode)
+                    stream.RecordState.HasUnprovenBufferedRecords = typeof(TProofMode) == typeof(BufferedBatchProofMode)
                         && BeginBufferedBatchFetch(pending);
                     int pendingFetchesVersion = Volatile.Read(ref _pendingFetchesVersion);
-                    recordState.PausedDuringDelivery = false;
+                    stream.RecordState.PausedDuringDelivery = false;
                     long? batchProcessingStarted = _adaptiveFetchSizer is not null
                         ? Stopwatch.GetTimestamp() : null;
 
@@ -5052,11 +5054,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     {
                         ConsumeAsyncRecordStep step;
                         ConsumeResult<TKey, TValue> nextResult;
-                        if (!usesAsyncDeserialization)
+                        if (stream.HasHandoff)
+                        {
+                            // The enumerator's fast path read a filtered or final record.
+                            stream.HasHandoff = false;
+                            step = stream.HandoffStep;
+                            nextResult = default!;
+                        }
+                        else if (!usesAsyncDeserialization)
                         {
                             step = ConsumeNextRecordSynchronously<TRecordFilterMode, TRecordHeaderMode, TProofMode>(
                                 pending,
-                                ref recordState,
+                                ref stream.RecordState,
                                 out nextResult);
                         }
                         else
@@ -5067,8 +5076,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             step = ConsumeAsyncRecordStep.Stop;
                             if (ContinueConsumeAsyncRecord(
                                     pending,
-                                    ref recordState,
-                                    GetRecordIterationStatus(pending.TopicPartition, ref recordState.RecordIterationVersion),
+                                    ref stream.RecordState,
+                                    GetRecordIterationStatus(pending.TopicPartition, ref stream.RecordState.RecordIterationVersion),
                                     bufferCurrent: false))
                             {
                                 ConsumeAsyncRecordFields fields = default;
@@ -5076,7 +5085,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 {
                                     step = BeginConsumeAsyncRecord<TRecordFilterMode, TRecordHeaderMode, TProofMode>(
                                         pending,
-                                        ref recordState,
+                                        ref stream.RecordState,
                                         ref fields);
                                     if (step == ConsumeAsyncRecordStep.Deliver)
                                     {
@@ -5175,7 +5184,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                                         step = CompleteConsumeAsyncRecord<TProofMode>(
                                             pending,
-                                            ref recordState,
+                                            ref stream.RecordState,
                                             ref fields,
                                             ref nextResult);
                                     }
@@ -5186,7 +5195,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                 }
                                 catch (Exception ex) when (fields.ReadingProtocolData && ProtocolDataErrorClassifier.IsProtocolDataError(ex))
                                 {
-                                    HandleConsumeAsyncProtocolDataError(pending, ref recordState, ex);
+                                    HandleConsumeAsyncProtocolDataError(pending, ref stream.RecordState, ex);
                                     step = ConsumeAsyncRecordStep.Stop;
                                 }
                                 catch (SnapshotStateChangedException)
@@ -5220,7 +5229,24 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             continue;
                         }
 
+                        if (!usesAsyncDeserialization)
+                        {
+                            stream.Arm(pending, pendingFetchesVersion, recordsUntilPollRefresh);
+                        }
+
                         yield return nextResult;
+
+                        // The enumerator may have delivered further records of `pending` without
+                        // resuming here; take back its countdown and any step it stopped at. The
+                        // asynchronous path never arms it, so it keeps its own countdown.
+                        if (!usesAsyncDeserialization)
+                        {
+                            recordsUntilPollRefresh = stream.Disarm();
+                            if (stream.HasHandoff)
+                            {
+                                continue;
+                            }
+                        }
 
                         // User code at the yield point may have called Seek/Assign, which
                         // clears _pendingFetches and disposes `pending` while it is still
@@ -5241,7 +5267,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         }
                         else
                         {
-                            recordState.HasUnprovenBufferedRecords = pending.ProvenOffset != pending.LastYieldedOffset;
+                            stream.RecordState.HasUnprovenBufferedRecords = pending.ProvenOffset != pending.LastYieldedOffset;
                         }
 
                         if (--recordsUntilPollRefresh == 0)
@@ -5252,8 +5278,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     }
 
                     // Dispose last activity from this pending fetch
-                    recordState.PreviousActivity?.Dispose();
-                    recordState.PreviousActivity = null;
+                    stream.RecordState.PreviousActivity?.Dispose();
+                    stream.RecordState.PreviousActivity = null;
 
                     // `pending` was disposed by a buffer clear (Seek/Assign at a yield
                     // point); skip position/metric flushes that would read it and
@@ -5290,7 +5316,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         ReportAdaptiveProcessingComplete(processingDuration);
                     }
 
-                    if (recordState.PausedDuringDelivery)
+                    if (stream.RecordState.PausedDuringDelivery)
                     {
                         // Preserve the current iterator and any buffered current record.
                         MovePendingFetchToPaused(pending);
@@ -5304,7 +5330,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             finally
             {
                 // Ensure activity is disposed if caller breaks out of enumeration early
-                recordState.PreviousActivity?.Dispose();
+                stream.RecordState.PreviousActivity?.Dispose();
 
                 // Flush positions and metrics for any partially-iterated pending fetch.
                 // Only relevant when the caller breaks early or an exception propagates;

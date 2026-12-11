@@ -13,7 +13,9 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// queues one fetch and drains it, so per-fetch setup is amortized over
 /// <see cref="RecordsPerFetch"/> records. The stream stays open across invocations, as in a
 /// long-running consume loop. Auto commit mode publishes the active consumed position per record;
-/// the serde parameter covers the raw-bytes, string and integer built-in deserializers.
+/// the serde parameter covers the raw-bytes, string and integer built-in deserializers. The
+/// raw-bytes case ignores keys, as <c>ConsumeAsync&lt;Ignore, ReadOnlyMemory&lt;byte&gt;&gt;</c> in
+/// the consumer-raw stress lane does.
 /// </summary>
 [MemoryDiagnoser]
 public class ConsumerPerRecordDeliveryBenchmarks
@@ -32,7 +34,7 @@ public class ConsumerPerRecordDeliveryBenchmarks
 
     private Record[] _records = null!;
     private CancellationTokenSource _streamCancellation = null!;
-    private ConsumerFixture<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>? _rawBytes;
+    private ConsumerFixture<Ignore, ReadOnlyMemory<byte>>? _rawBytes;
     private ConsumerFixture<string, string>? _strings;
     private ConsumerFixture<long, long>? _integers;
 
@@ -76,8 +78,8 @@ public class ConsumerPerRecordDeliveryBenchmarks
         switch (Serde)
         {
             case SerdeKind.RawBytes:
-                _rawBytes = new ConsumerFixture<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>(
-                    Serializers.RawBytes, Serializers.RawBytes, AdaptiveFetchSizing, _streamCancellation.Token);
+                _rawBytes = new ConsumerFixture<Ignore, ReadOnlyMemory<byte>>(
+                    Serializers.Ignore, Serializers.RawBytes, AdaptiveFetchSizing, _streamCancellation.Token);
                 break;
             case SerdeKind.String:
                 _strings = new ConsumerFixture<string, string>(

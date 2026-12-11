@@ -204,6 +204,9 @@ public sealed class ConsumeActivityTests
     {
         // ActivityStarted runs after StartActivity has made the span current, so a throwing
         // callback leaves it there without returning it.
+        // The listener is process-wide, so consumers in tests running in parallel would also hit
+        // it. Throw only for spans started from this test's async flow.
+        var isThisTest = new AsyncLocal<bool> { Value = true };
         Activity? startedActivity = null;
         using var listener = new ActivityListener
         {
@@ -211,6 +214,11 @@ public sealed class ConsumeActivityTests
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
             ActivityStarted = activity =>
             {
+                if (!isThisTest.Value)
+                {
+                    return;
+                }
+
                 startedActivity = activity;
                 throw new InvalidOperationException("listener failure");
             }
