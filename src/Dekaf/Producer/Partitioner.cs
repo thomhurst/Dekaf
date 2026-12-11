@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Hashing;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Dekaf.Producer;
 
@@ -1228,11 +1229,13 @@ internal static class Murmur2
     private const uint PositiveMask = 0x7fff_ffff;
     private static readonly uint s_positiveEmptyKeyHash = Hash([]) & PositiveMask;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int PartitionEmptyKey(int partitionCount)
     {
         return (int)(s_positiveEmptyKeyHash % (uint)partitionCount);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int Partition(ReadOnlySpan<byte> key, int partitionCount)
     {
         return (int)((Hash(key) & PositiveMask) % (uint)partitionCount);
@@ -1242,11 +1245,21 @@ internal static class Murmur2
     {
         int length = data.Length;
         uint h = Seed ^ (uint)length;
-        int offset = 0;
 
-        while (length >= 4)
+        // Reads through the span's reference: offsets stay below length & ~3 (words) and length
+        // (tail), so the bounds checks that span indexing would repeat per word are not needed.
+        ref byte start = ref MemoryMarshal.GetReference(data);
+        nint offset = 0;
+        nint wordsEnd = length & ~3;
+
+        while (offset < wordsEnd)
         {
-            uint k = (uint)BinaryPrimitives.ReadInt32LittleEndian(data[offset..]);
+            // Java reads each word little-endian regardless of the host's byte order.
+            uint k = Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref start, offset));
+            if (!BitConverter.IsLittleEndian)
+            {
+                k = BinaryPrimitives.ReverseEndianness(k);
+            }
 
             k *= M;
             k ^= k >> R;
@@ -1256,19 +1269,18 @@ internal static class Murmur2
             h ^= k;
 
             offset += 4;
-            length -= 4;
         }
 
-        switch (length)
+        switch (length & 3)
         {
             case 3:
-                h ^= (uint)data[offset + 2] << 16;
+                h ^= (uint)Unsafe.Add(ref start, offset + 2) << 16;
                 goto case 2;
             case 2:
-                h ^= (uint)data[offset + 1] << 8;
+                h ^= (uint)Unsafe.Add(ref start, offset + 1) << 8;
                 goto case 1;
             case 1:
-                h ^= data[offset];
+                h ^= Unsafe.Add(ref start, offset);
                 h *= M;
                 break;
         }

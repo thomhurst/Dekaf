@@ -14,6 +14,22 @@ public class Murmur2Tests
         new("kafka", 0xd067cf64u, 100, 80)
     ];
 
+    // Java murmur2 of the first N bytes of "0123456789" for N = 0..9: every word count and tail
+    // length up to two words.
+    private static readonly uint[] s_prefixHashes =
+    [
+        0x106e08d9u,
+        0x39e0b3c4u,
+        0x16d659eeu,
+        0x79ff152cu,
+        0x4a383d9au,
+        0xd6c12b86u,
+        0x45df7aeau,
+        0x57531b3du,
+        0xa0f3cde0u,
+        0xfde0b6bcu
+    ];
+
     #region Consistency Tests
 
     [Test]
@@ -122,6 +138,55 @@ public class Murmur2Tests
             byte[] key = Encoding.UTF8.GetBytes(vector.Key);
 
             await Assert.That(Murmur2.Hash(key)).IsEqualTo(vector.Hash);
+        }
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    [Arguments(4)]
+    [Arguments(5)]
+    [Arguments(6)]
+    [Arguments(7)]
+    [Arguments(8)]
+    [Arguments(9)]
+    public async Task Hash_PrefixLengths_MatchJavaImplementation(int length)
+    {
+        byte[] key = "0123456789"u8[..length].ToArray();
+
+        await Assert.That(Murmur2.Hash(key)).IsEqualTo(s_prefixHashes[length]);
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    public async Task Hash_UnalignedSlices_MatchJavaImplementation(int misalignment)
+    {
+        // Surrounding bytes must not leak into the words or the tail.
+        byte[] buffer = new byte[misalignment + 10 + 4];
+        buffer.AsSpan().Fill(0xff);
+
+        for (int length = 0; length < s_prefixHashes.Length; length++)
+        {
+            "0123456789"u8[..length].CopyTo(buffer.AsSpan(misalignment));
+
+            uint hash = Murmur2.Hash(buffer.AsSpan(misalignment, length));
+
+            await Assert.That(hash).IsEqualTo(s_prefixHashes[length]);
+            buffer.AsSpan().Fill(0xff);
+        }
+    }
+
+    [Test]
+    public async Task PartitionEmptyKey_MatchesPartitionOfEmptyKey()
+    {
+        for (int partitionCount = 1; partitionCount <= 64; partitionCount++)
+        {
+            await Assert.That(Murmur2.PartitionEmptyKey(partitionCount))
+                .IsEqualTo(Murmur2.Partition(ReadOnlySpan<byte>.Empty, partitionCount));
         }
     }
 
