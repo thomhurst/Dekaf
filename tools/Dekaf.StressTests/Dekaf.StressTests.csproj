@@ -45,6 +45,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="Infrastructure/broker-retention.env" Link="broker-retention.env" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../Shared/TelemetryReceiver/*" Exclude="../Shared/TelemetryReceiver/*.proto"
           Link="TelemetryReceiver/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Protobuf Include="../Shared/TelemetryReceiver/telemetry_metrics.proto" GrpcServices="None" />

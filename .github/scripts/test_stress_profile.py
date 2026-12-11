@@ -201,7 +201,8 @@ class StressProfileWorkflowTests(unittest.TestCase):
 
     def test_keeps_target_and_profiler_affinity_separate(self):
         self.assertIn('STRESS_CPUSET="$CLIENT_CPUS"', self.workflow)
-        self.assertIn('PROFILER_CPUSET="5"', self.workflow)
+        # Attach tools run on the first broker CPU, never on (or beside) the client's cores.
+        self.assertIn('PROFILER_CPUSET="${BROKER_CPUS%%[-,]*}"', self.workflow)
 
 
 if __name__ == "__main__":

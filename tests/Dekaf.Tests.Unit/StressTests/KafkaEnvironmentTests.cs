@@ -69,4 +69,32 @@ public sealed class KafkaEnvironmentTests
         await Assert.That(KafkaEnvironment.MultiBrokerInternalBootstrap(hostNetwork: false)).IsEqualTo("kafka-1:9092");
         await Assert.That(KafkaEnvironment.MultiBrokerClientPort(2)).IsEqualTo(29093);
     }
+
+    [Test]
+    public async Task ParseEnvironmentFile_ReadsDockerEnvFileLines()
+    {
+        IReadOnlyList<KeyValuePair<string, string>> entries = KafkaEnvironment.ParseEnvironmentFile(
+            ["# comment", "", "  KAFKA_A=1  ", "KAFKA_B=x=y"]);
+
+        await Assert.That(entries).IsEquivalentTo(
+            [new KeyValuePair<string, string>("KAFKA_A", "1"), new KeyValuePair<string, string>("KAFKA_B", "x=y")]);
+    }
+
+    [Test]
+    public async Task ParseEnvironmentFile_RejectsLinesWithoutKey()
+    {
+        await Assert.That(() => KafkaEnvironment.ParseEnvironmentFile(["=1"])).Throws<FormatException>();
+    }
+
+    [Test]
+    public async Task RetentionFile_IsCopiedWithTheHarnessAndKeepsTheTmpfsBounds()
+    {
+        IReadOnlyList<KeyValuePair<string, string>> entries = KafkaEnvironment.ParseEnvironmentFile(
+            File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, KafkaEnvironment.RetentionConfigFileName)));
+        var settings = entries.ToDictionary(entry => entry.Key, entry => entry.Value);
+
+        // Without an early first sweep the broker fills its tmpfs before retention ever runs.
+        await Assert.That(settings["KAFKA_LOG_INITIAL_TASK_DELAY_MS"]).IsEqualTo("1000");
+        await Assert.That(settings["KAFKA_LOG_CLEANUP_POLICY"]).IsEqualTo("delete");
+    }
 }

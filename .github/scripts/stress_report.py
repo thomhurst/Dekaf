@@ -533,16 +533,20 @@ def allocated_per_message(result):
     return allocated / total_messages
 
 
-def find_confluent_baseline(results):
+def find_confluent_baseline(results, lane_job=None):
     """Find Confluent throughput as a baseline for ratio calculations.
 
-    Returns None when no Confluent rows exist (Dekaf-only scenarios and
-    single-client dispatches) so the ratio column renders '-' instead of a
-    self-referential ratio that reads as a Confluent comparison.
+    Only rows from the same job (``laneJob``, so the same VM) count: a separate
+    job's Dekaf rows compare with that job's own Confluent control, never with
+    the paired job's. Returns None when no such Confluent rows exist (Dekaf-only
+    scenarios, single-client dispatches, older variant runs without a control)
+    so the ratio column renders '-' instead of a cross-VM or self-referential
+    ratio that reads as a Confluent comparison.
     """
     confluent_results = [
         result for result in results
-        if result.get('client', '').lower() == 'confluent'
+        if str(result.get('client', '')).casefold().startswith('confluent')
+        and result.get('laneJob') == lane_job
     ]
     if not confluent_results:
         return None
@@ -601,7 +605,6 @@ def format_throughput_table(results, title, include_ratio=False):
     # because a cross-CPU throughput or CPU difference is hardware, not client behaviour.
     hosts = {host_cpu_label(r) for r in results}
     mixed_hosts = len(hosts) > 1
-    baseline_hosts = {host_cpu_label(r) for r in results if str(r.get('client', '')).lower() == 'confluent'}
     header = "| Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |"
     divider = "|--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|"
     if include_ratio:
@@ -613,7 +616,7 @@ def format_throughput_table(results, title, include_ratio=False):
     lines.append(header)
     lines.append(divider)
 
-    baseline = find_confluent_baseline(results) if include_ratio else 0
+    baselines = {r.get('laneJob'): find_confluent_baseline(results, r.get('laneJob')) for r in results} if include_ratio else {}
     sorted_results = sorted(results, key=throughput_sort_key)
     client_counts = {
         key: len(group['results'])
@@ -641,9 +644,8 @@ def format_throughput_table(results, title, include_ratio=False):
 
         row = f"| {client} | {cpu_us_per_msg} | {cpu_us_per_request} | {msg_sec:,.0f} | {median_msg_sec} | {drift} | {slope} | {mb_sec:.2f} | {accepted} | {errors} | {cores_used} |"
         if include_ratio:
-            # A ratio against a Confluent baseline measured on another CPU compares hardware, not clients.
-            comparable = not mixed_hosts or baseline_hosts == {host_cpu_label(r)}
-            ratio = comparison_rate(r) / baseline if comparable and _positive_finite_number(baseline) else None
+            baseline = baselines[r.get('laneJob')]
+            ratio = comparison_rate(r) / baseline if _positive_finite_number(baseline) else None
             ratio_text = f"{ratio:.2f}x" if ratio is not None else '-'
             row += f" {ratio_text} |"
         if mixed_hosts:
@@ -654,8 +656,8 @@ def format_throughput_table(results, title, include_ratio=False):
 
     if mixed_hosts:
         lines.append("*⚠️ These rows ran on different host CPUs. Throughput and CPU differences between rows "
-                     "on different hosts reflect hardware as well as the client, so Comparison Ratio is shown only "
-                     "for rows on the Confluent baseline's CPU.*")
+                     "on different hosts reflect hardware as well as the client; Comparison Ratio compares each row "
+                     "only with the Confluent control from its own job and VM.*")
         lines.append("")
 
     if any(median_interval_rate(r) is not None for r in results):
@@ -1509,15 +1511,17 @@ def generate_scenario_tables(results, include_ratio=False):
 
 _METHODOLOGY_BULLETS = [
     "- **Real Kafka**: Tests run against actual Apache Kafka instances",
-    "- **CPU Isolation**: Brokers are pinned to dedicated cores and the client under test to its own cores, so the client — not the broker — is the measured bottleneck",
+    "- **CPU Isolation**: Brokers are pinned to dedicated cores and the client under test to one hardware thread on each of its own cores, with the SMT siblings idle, so the client — not the broker — is the measured bottleneck and its CPU time never includes contention with a sibling thread; Docker's daemons run on the broker cores",
+    "- **Host Networking**: every broker runs on the host network, so no bridge or Docker port proxy sits between client and broker",
     "- **RAM-backed Broker Logs**: Kafka log dirs are mounted on tmpfs so disk I/O never caps broker ingestion",
     "- **Delivered Throughput**: producer tables report broker-confirmed throughput, measured as the end-offset delta across all partitions — not the client-side append rate, which can run far ahead of what the broker ever accepts",
     "- **Median Interval Throughput**: table order and comparison ratios use median sampled client-side msg/s when available, which is less sensitive to short late-run stalls than the whole-run mean",
     "- **Same-VM Pairing**: comparable Dekaf and Confluent scenarios run sequentially inside one job/VM; the fire-and-forget, idempotent and acks=all producer lanes and the 1-broker consumer lane run twice in opposite client orders and publish a geometric-mean aggregate, while other paired lanes alternate order by workflow run number",
+    "- **Instrumentation Parity**: paired Dekaf/Confluent samples run Dekaf without its delivery diagnostics, whose per-batch tracing Confluent has no counterpart for; Dekaf-only runs keep them",
     "- **Backpressure Parity**: both producers are bounded to the same 512 MB local buffer (Dekaf BufferMemory, librdkafka queue.buffering.max) and block on a full buffer, so neither client can absorb an unbounded backlog into RAM",
     "- **Consumer Loop Replay**: Consumer tests re-read a pre-seeded topic (seek to beginning when drained) instead of racing a live feeder, so the consumer itself is measured; table headings report the 16KB seed batch size because it amplifies per-batch costs relative to well-batched workloads",
     "- **Delivery Latency Sampling**: 1 in 1000 produced messages is awaited end-to-end to record true broker round-trip latency",
-    "- **Adaptive-Connections Row**: the four paired fire-and-forget/idempotent producer lanes also run one Dekaf pass with the library default (adaptive connection scaling enabled, one connection to start), labelled `Dekaf (adaptive)`; like the 3-connection control it is excluded from the headline comparison, which stays pinned to one connection to match Confluent. Both Dekaf-only passes run in a separate job on their own VM; when that VM has a different CPU from the paired lane, the table names each row's host CPU and omits their Comparison Ratio",
+    "- **Adaptive-Connections Row**: the four paired fire-and-forget/idempotent producer lanes also run one Dekaf pass with the library default (adaptive connection scaling enabled, one connection to start), labelled `Dekaf (adaptive)`; like the 3-connection control it is excluded from the headline comparison, which stays pinned to one connection to match Confluent. Both Dekaf-only passes run in a separate job on their own VM together with a `Confluent (variants control)` pass, and their Comparison Ratio uses that same-VM control; when the two VMs have different CPUs the table also names each row's host CPU",
     "- **Round-Trip Correctness**: Bounded sequenced payloads are consumed back and checked for corruption, wrong partitions, gaps, duplicates, and reordering",
     "- **Round-Trip CPU Scope**: CPU time covers both bulk production and consumer validation; it is not a producer-only metric",
     "- **Round-Trip Alloc Scope**: the GC/alloc window likewise spans production plus consume-side validation; values are deliberately consumed as byte[] on both clients for parity, so each consumed payload is materialized as a fresh array (~152 B at 128 B messages) — the expected allocation floor for this lane, not a leak",

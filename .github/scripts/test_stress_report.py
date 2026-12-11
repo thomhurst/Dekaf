@@ -525,6 +525,35 @@ class StressReportTests(unittest.TestCase):
         self.assertIn("| 3.12x |", rows["| Dekaf"])
         self.assertIn("| - | AMD Ryzen", rows["| Dekaf (3conn)"])
 
+    def test_variant_rows_compare_with_their_own_jobs_confluent_control(self):
+        paired_confluent = stress_result("Confluent", effective_rate=500000, median_rate=500000)
+        paired_dekaf = stress_result("Dekaf", effective_rate=1500000, median_rate=1500000)
+        control = stress_result("Confluent (variants control)", effective_rate=1000000, median_rate=1000000)
+        variant = stress_result("Dekaf (3conn)", effective_rate=1200000, median_rate=1200000)
+        for value in (control, variant):
+            value["laneJob"] = "variants"
+
+        lines = format_throughput_table([paired_confluent, paired_dekaf, control, variant], "Producer Throughput",
+                                        include_ratio=True)
+        rows = {line.split(" | ")[0]: line for line in lines if line.startswith("| ")}
+
+        self.assertIn("| 3.00x |", rows["| Dekaf"])
+        self.assertIn("| 1.20x |", rows["| Dekaf (3conn)"])
+        self.assertIn("| 1.00x |", rows["| Confluent (variants control)"])
+
+    def test_at_a_glance_ignores_the_variants_control(self):
+        paired_confluent = stress_result("Confluent", effective_rate=500000, median_rate=500000)
+        paired_dekaf = stress_result("Dekaf", effective_rate=1500000, median_rate=1500000)
+        control = stress_result("Confluent (variants control)", effective_rate=50000, median_rate=50000)
+        control["laneJob"] = "variants"
+        for value in (paired_confluent, paired_dekaf, control):
+            value["scenario"] = "producer"
+
+        report = "\n".join(format_at_a_glance([paired_confluent, paired_dekaf, control]))
+
+        self.assertIn("3", report)
+        self.assertNotIn("30", report)
+
     def test_throughput_table_omits_host_column_when_all_rows_share_a_cpu(self):
         values = [stress_result("Dekaf", effective_rate=2000), stress_result("Confluent", effective_rate=1000)]
         for value in values:

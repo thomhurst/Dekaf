@@ -402,7 +402,8 @@ jobs:
                     | .lane_job = "variants"
                     | .artifact_suffix = "-variants"
                     | .name = "\(.name): Dekaf 3conn + Adaptive"
-                    | .timeout_minutes = $segment_budget * variant_segments)
+                    # +1: the same-VM Confluent control the variant rows are compared with.
+                    | .timeout_minutes = $segment_budget * (variant_segments + 1))
                 else . end
             ]}' lanes.json)
           matrix=$(python3 .github/scripts/stress_timeout.py --matrix "$matrix" \
@@ -489,7 +490,7 @@ jobs:
       # comparisons measure client work; producer jobs retain the runtime default.
       DOTNET_GCDynamicAdaptationMode: ${{ (startsWith(matrix.scenario, 'consumer') || startsWith(matrix.scenario, 'hosted-share')) && '0' || '1' }}
       # Broker log dirs live on tmpfs so disk I/O never caps ingestion. Sized above the
-      # worst-case retention overshoot (see KafkaEnvironment.RetentionConfig for the
+      # worst-case retention overshoot (see KafkaEnvironment's retention comment for the
       # math); a fill halts the broker, so the disk monitor below samples usage during
       # the run to make one visible in the job output.
       BROKER_TMPFS: 6g
@@ -529,18 +530,30 @@ jobs:
 
       - name: Assign broker and client cores
         run: |
-          # The client gets two whole physical cores, the brokers every other core.
-          # Splitting by the reported core of each CPU keeps SMT siblings on one
-          # side whatever order the kernel numbers them in. Multi-broker runs read
-          # STRESS_BROKER_CPUSET to give Testcontainers brokers the same cores.
-          cpus="$(lscpu -p=CPU,CORE,SOCKET | python3 .github/scripts/stress_cpus.py --client-cores 2)"
+          # The client gets one hardware thread on each of four physical cores and
+          # their SMT siblings stay idle: two client threads sharing a core slow each
+          # other down, and the client's CPU time would count that contention as work.
+          # Four threads keep the client's ProcessorCount; the brokers get both threads
+          # of every other core. Splitting by the reported core of each CPU keeps
+          # siblings on one side whatever order the kernel numbers them in.
+          # Multi-broker runs read STRESS_BROKER_CPUSET to give Testcontainers brokers
+          # the same cores.
+          cpus="$(lscpu -p=CPU,CORE,SOCKET | python3 .github/scripts/stress_cpus.py --client-cores 4 --client-threads-per-core 1)"
           eval "$cpus"
           {
             echo "BROKER_CPUS=$BROKER_CPUS"
             echo "CLIENT_CPUS=$CLIENT_CPUS"
             echo "STRESS_BROKER_CPUSET=$BROKER_CPUS"
           } >> "$GITHUB_ENV"
-          echo "**CPU split:** brokers \`$BROKER_CPUS\`, client \`$CLIENT_CPUS\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "**CPU split:** brokers \`$BROKER_CPUS\`, client \`$CLIENT_CPUS\`, idle client-core siblings \`${IDLE_CPUS:-none}\`" >> "$GITHUB_STEP_SUMMARY"
+
+          # Docker's daemons are not the code under test. Pin them, and everything
+          # they start later (container shims, docker-proxy, docker exec), to the
+          # broker cores so none of it runs on, or shares a core with, the client.
+          # Containers still get their own cpuset; this only moves the daemons.
+          for pid in $(pgrep -x 'dockerd|containerd'); do
+            sudo taskset -a -p -c "$BROKER_CPUS" "$pid" >/dev/null
+          done
 
       - name: Pin products and use identical comparison fixtures
         if: matrix.baseline_sha != ''
@@ -649,9 +662,9 @@ jobs:
           # and its published-port proxy add per-byte cost outside either client.
           # mode=1777: the Kafka image runs as a non-root user, which cannot write to
           # a default root-owned tmpfs mount.
-          # KAFKA_LOG_INITIAL_TASK_DELAY_MS=1000 is load-bearing — without it the broker
-          # dies of tmpfs fill before its first retention sweep; see the rationale on
-          # KafkaEnvironment.RetentionConfig.
+          # Retention comes from the same env file the Testcontainers brokers load, so
+          # full runs and A-B-A phases measure identically configured brokers; see the
+          # rationale on KafkaEnvironment's retention comment.
           docker run -d --name kafka \
             --cpuset-cpus="${BROKER_CPUS}" \
             --tmpfs /var/lib/kafka/data:rw,size=${BROKER_TMPFS},mode=1777 \
@@ -669,13 +682,7 @@ jobs:
             -e KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1 \
             -e KAFKA_LOG_DIRS=/var/lib/kafka/data \
             -e CLUSTER_ID=MkU3OEVBNTcwNTJENDM2Qg \
-            -e KAFKA_LOG_RETENTION_MS=10000 \
-            -e KAFKA_LOG_RETENTION_BYTES=134217728 \
-            -e KAFKA_LOG_SEGMENT_BYTES=33554432 \
-            -e KAFKA_LOG_SEGMENT_DELETE_DELAY_MS=100 \
-            -e KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS=1000 \
-            -e KAFKA_LOG_INITIAL_TASK_DELAY_MS=1000 \
-            -e KAFKA_LOG_CLEANUP_POLICY=delete \
+            --env-file tools/Dekaf.StressTests/Infrastructure/broker-retention.env \
             apache/kafka:4.3.1
 
           echo "Waiting for Kafka to be ready..."
@@ -840,8 +847,10 @@ jobs:
             export STRESS_PAIRED_SAMPLE_COUNT=${paired_samples}
             echo "Paired sample ${sample}/${paired_samples}; client order: ${STRESS_CLIENT_ORDER}"
 
-            # Delivery diagnostics are always on in CI so a message-loss failure ships the
-            # in-flight batch dump needed to debug it, instead of "Not captured".
+            # Paired samples run without Dekaf's delivery diagnostics: their per-batch
+            # tracing is Dekaf-only work that Confluent never does, so it would bias the
+            # comparison. Dekaf-only runs (variants, A-B-A, profiling) keep them, so a
+            # message-loss failure there still ships the in-flight batch dump.
             STRESS_ARGS=(
               --duration ${{ github.event.inputs.duration_minutes || '5' }}
               --message-size ${{ matrix.message_size || github.event.inputs.message_size || '1000' }}
@@ -849,13 +858,13 @@ jobs:
               --client ${{ matrix.client }}
               --brokers ${{ matrix.brokers }}
               --connections-per-broker 1
-              --producer-delivery-diagnostics
               --roundtrip-steady-seconds ${{ github.event.inputs.roundtrip_steady_seconds || matrix.roundtrip_steady_seconds || '60' }}
               --output ./results
             )
             STRESS_ARGS+=("${EXTRA_ARGS[@]}")
 
             if [ "$PROFILE_MODE" != "off" ]; then
+              STRESS_ARGS+=(--producer-delivery-diagnostics)
               # The stress process retains the normal client-core isolation. Attach
               # tools use one broker core; profiling runs diagnose within-run change
               # and are intentionally excluded from acceptance/trend publication.
@@ -867,12 +876,29 @@ jobs:
               PROFILE_STACKS="${{ github.event.inputs.profile_stacks }}" \
               PROFILE_GCDUMP="$([ "$PROFILE_MODE" = "gc" ] && echo true || echo false)" \
               STRESS_CPUSET="$CLIENT_CPUS" \
-              PROFILER_CPUSET="5" \
+              PROFILER_CPUSET="${BROKER_CPUS%%[-,]*}" \
               bash ../../tools/profile-stress-test.sh "${STRESS_ARGS[@]}"
             else
               taskset -c ${CLIENT_CPUS} dotnet run --configuration Release --no-build -- "${STRESS_ARGS[@]}"
             fi
           done
+
+          if [ "${{ matrix.variants_only }}" = "true" ]; then
+            # This job's VM can have a different CPU from the paired job's, so the
+            # variant rows are compared with a Confluent control measured here. Results
+            # carry laneJob, which labels it "Confluent (variants control)".
+            echo "Running Confluent same-VM control for the variants"
+            taskset -c ${CLIENT_CPUS} dotnet run --configuration Release --no-build -- \
+              --duration ${{ github.event.inputs.duration_minutes || '5' }} \
+              --message-size ${{ matrix.message_size || github.event.inputs.message_size || '1000' }} \
+              --scenario ${{ matrix.scenario }} \
+              --client confluent \
+              --brokers ${{ matrix.brokers }} \
+              --connections-per-broker 1 \
+              "${EXTRA_ARGS[@]}" \
+              --roundtrip-steady-seconds ${{ github.event.inputs.roundtrip_steady_seconds || matrix.roundtrip_steady_seconds || '60' }} \
+              --output ./results
+          fi
 
           if [ "${{ matrix.run_3conn }}" = "true" ]; then
             echo "Running Dekaf 3-connection variant on the same VM"
