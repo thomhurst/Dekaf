@@ -197,6 +197,32 @@ public sealed class OutboxTraceContextTests
     }
 
     [Test]
+    public async Task Publish_WithListener_SynchronousShutdownCancellation_DoesNotRecordErrorOnRelaySpan()
+    {
+        OutboxMessage row = Row(new Headers().Add("traceparent", StoredTraceparent));
+        var stopped = new ConcurrentQueue<Activity>();
+        using ActivityListener listener = ListenForStoppedRelaySpans(row, stopped);
+
+        using var cts = new CancellationTokenSource();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask<RecordMetadata> (call) =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(call.Arg<CancellationToken>());
+            });
+        await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
+
+        OutboxPublishResult result = await publisher.PublishAsync([row], HeaderName, cts.Token);
+
+        await Assert.That(result.AckedCount).IsEqualTo(0);
+        await Assert.That(result.FirstError).IsNull();
+        Activity relay = stopped.Single();
+        await Assert.That(relay.Status).IsEqualTo(ActivityStatusCode.Unset);
+        await Assert.That(relay.GetTagItem("error.type")).IsNull();
+    }
+
+    [Test]
     public async Task Publish_WithListener_InvalidStoredTraceparent_PublishesHeadersUnchanged()
     {
         using var listener = new ActivityListener
