@@ -4355,18 +4355,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 foreach (TopicPartitionOffset tpo in partitions)
                 {
                     var tp = new TopicPartition(tpo.Topic, tpo.Partition);
-                    bool added = _assignment.Add(tp);
+                    _assignment.Add(tp);
 
-                    if (tpo.Offset < 0)
-                    {
-                        continue;
-                    }
-
-                    if (added)
-                    {
-                        SetExplicitPosition(tp, tpo, dirty: false);
-                    }
-                    else
+                    // A newly added partition is drained too: one dropped by assignment sync after
+                    // a revocation or loss can still have queued records of the old ownership,
+                    // which would be delivered, and flushed over this position, before the
+                    // consume loop discards them.
+                    if (tpo.Offset >= 0)
                     {
                         (repositions ??= [])[tp] = tpo;
                     }
