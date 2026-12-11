@@ -9872,6 +9872,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // The governed window is also bounded by what the wire carries: MaxInFlight requests
         // per connection plus one sealing and one filling (#5065). Requests are sized by
         // MaxRequestSize when it exceeds the batch quantum, since a request coalesces batches.
+        // The window charges uncompressed record bytes, while that ceiling counts encoded
+        // request bytes. A compressed batch holds BatchSize / ratio logical bytes, a ratio
+        // learned per topic after the budget exists, so compressed producers keep the
+        // batch-quantum cap instead of a wire ceiling that would starve their pipeline.
         return new BrokerUnackedByteBudget(
             _options.DeliveryLatencyTargetMs / 1000.0,
             floorBytes: 1,
@@ -9884,7 +9888,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 ? requestWaveBytes
                 : null,
             connectionCount: _options.ConnectionsPerBroker,
-            maxInFlightRequestsPerConnection: _options.MaxInFlightRequestsPerConnection,
+            maxInFlightRequestsPerConnection: _options.CompressionType == CompressionType.None
+                ? _options.MaxInFlightRequestsPerConnection
+                : 0,
             wireRequestBytes: _options.MaxRequestSize);
     }
 

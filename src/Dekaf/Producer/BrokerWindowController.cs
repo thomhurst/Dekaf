@@ -207,7 +207,7 @@ internal sealed class BrokerWindowController
     private double _admissionWaitEwmaTicks;
     private double _slowStartLastDelayEwmaTicks;
     private long _epochAdmissionWaitTicks;
-    private long _epochPeakDelayTicks;
+    private long _epochCurrentGenerationPeakDelayTicks;
     private double _maximumGoodputBytesPerSecond;
     private long _minimumRttTicks;
     private long _lastAdmissionBlockEvents;
@@ -388,7 +388,6 @@ internal sealed class BrokerWindowController
             _controlledDelayEwmaTicks,
             controlledDelayTicks);
 
-        _epochPeakDelayTicks = Math.Max(_epochPeakDelayTicks, controlledDelayTicks);
         _epochBytes = SaturatingAdd(_epochBytes, logicalBytes);
         _epochLoaded |= !appLimited;
         if (admissionGeneration == _generation)
@@ -397,6 +396,11 @@ internal sealed class BrokerWindowController
                 _epochCurrentGenerationBytes,
                 logicalBytes);
             _epochCurrentGenerationDelayByteTicks += logicalBytes * (double)controlledDelayTicks;
+            // The tail follows the same generation filter as the mean: a delayed request
+            // admitted under an earlier window must not judge the window now on trial.
+            _epochCurrentGenerationPeakDelayTicks = Math.Max(
+                _epochCurrentGenerationPeakDelayTicks,
+                controlledDelayTicks);
         }
     }
 
@@ -450,7 +454,11 @@ internal sealed class BrokerWindowController
         double controlledDelayTicks = (generationQualified
             ? _epochCurrentGenerationDelayByteTicks / _epochCurrentGenerationBytes
             : _controlledDelayEwmaTicks) + epochAdmissionDelayTicks;
-        double tailDelayTicks = _epochPeakDelayTicks + epochAdmissionDelayTicks;
+        // Without a qualified current generation the epoch has no tail that belongs to the
+        // window on trial, so the tail falls back to the same delay as the mean.
+        double tailDelayTicks = generationQualified
+            ? _epochCurrentGenerationPeakDelayTicks + epochAdmissionDelayTicks
+            : controlledDelayTicks;
         bool admissionPressure = admissionBlockEvents != _lastAdmissionBlockEvents;
         // Occupancy is a demand signal, not a floor. A floor would make the lower-window
         // treatment impossible to test; the 99% goodput guard below reverts a harmful probe
@@ -1014,7 +1022,7 @@ internal sealed class BrokerWindowController
         _epochCurrentGenerationBytes = 0;
         _epochCurrentGenerationDelayByteTicks = 0;
         _epochAdmissionWaitTicks = 0;
-        _epochPeakDelayTicks = 0;
+        _epochCurrentGenerationPeakDelayTicks = 0;
         _epochLoaded = false;
     }
 

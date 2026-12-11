@@ -246,6 +246,39 @@ public class RecordAccumulatorTests
     }
 
     [Test]
+    [Arguments(CompressionType.None, 7L * 1_048_576)]
+    [Arguments(CompressionType.Gzip, 0L)]
+    public async Task BrokerUnackedBudget_AppliesWireCeilingOnlyWithoutCompression(
+        CompressionType compressionType,
+        long expectedCapBytes)
+    {
+        // The window charges uncompressed record bytes. A wire ceiling in encoded request
+        // bytes would hold less than two full compressed batches, so compressed producers
+        // keep the batch-quantum cap (0 here means that cap).
+        var options = new ProducerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            ClientId = "test-producer",
+            BatchSize = 1_048_576,
+            MaxRequestSize = 1_048_576,
+            MaxInFlightRequestsPerConnection = 5,
+            ConnectionsPerBroker = 1,
+            CompressionType = compressionType,
+            LingerMs = 0
+        };
+        await using var accumulator = new RecordAccumulator(
+            options,
+            resolveLeaderId: static (_, _) => 1);
+
+        BrokerUnackedByteBudget budget = accumulator.GetBrokerUnackedBudget(1)!;
+
+        long batchQuantumCap = BrokerUnackedByteBudget.ComputeCap(options.BatchSize, 1);
+        await Assert.That(budget.WindowCapBytes)
+            .IsEqualTo(expectedCapBytes == 0 ? batchQuantumCap : expectedCapBytes);
+        await Assert.That(budget.WindowCapBytes).IsLessThanOrEqualTo(batchQuantumCap);
+    }
+
+    [Test]
     public async Task Purge_Queue_ReleasesDetachedCurrentBatchAdmissionLease()
     {
         ProducerOptions options = CreateTestOptions();

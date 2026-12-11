@@ -875,6 +875,60 @@ public sealed class BrokerUnackedByteBudgetTests
     }
 
     [Test]
+    public async Task UpProbe_IgnoresDelayTailOfEarlierGenerationAcknowledgements()
+    {
+        BrokerWindowController controller = CreateController();
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+
+        FailNextDownProbe(controller, ref now, ref admissionBlocks);
+        long baselineWindow = controller.WindowBytes;
+        StartNextProbe(
+            controller,
+            BrokerWindowPhase.ProbeUp,
+            ref now,
+            ref admissionBlocks);
+
+        // The candidate window lifts goodput 10% at a 1 ms delay. The 30 ms acknowledgement
+        // each epoch belongs to a request admitted under an earlier window: it must not veto
+        // the window on trial, just as it is excluded from the generation-qualified mean.
+        BrokerWindowDecision decision = default;
+        for (int i = 0; i < 100 && controller.Phase != BrokerWindowPhase.Steady; i++)
+        {
+            bool candidateActive = controller.WindowBytes != baselineWindow;
+            now += Seconds(0.510);
+            admissionBlocks++;
+            controller.RecordAcknowledgement(
+                candidateActive ? 1_100 : 1_000,
+                rttTicks: Seconds(0.001),
+                sealToSendTicks: 0,
+                appLimited: false,
+                controller.Generation,
+                now);
+            if (candidateActive)
+            {
+                controller.RecordAcknowledgement(
+                    10,
+                    rttTicks: Seconds(0.001),
+                    sealToSendTicks: Seconds(0.030),
+                    appLimited: false,
+                    controller.Generation - 1,
+                    now);
+            }
+
+            decision = controller.CompleteInterval(
+                admissionBlocks,
+                controller.WindowBytes,
+                now,
+                admissionWaitTicks: 0);
+        }
+
+        await Assert.That(decision.ProbeOutcome).IsEqualTo(BrokerBudgetProbeOutcome.Succeeded);
+        await Assert.That(controller.WindowBytes).IsGreaterThan(baselineWindow);
+    }
+
+    [Test]
     public async Task OnTargetBackoff_ClampsAsSoonAsDelayCrossesTarget()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
