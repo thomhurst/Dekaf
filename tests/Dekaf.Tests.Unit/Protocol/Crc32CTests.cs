@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.Intrinsics.X86;
 using Dekaf.Protocol.Records;
 using ArmCrc32 = System.Runtime.Intrinsics.Arm.Crc32;
@@ -50,6 +51,78 @@ public class Crc32CTests
                     suffix.Length);
 
                 await Assert.That(actual).IsEqualTo(expected);
+            }
+        }
+    }
+
+    [Test]
+    public async Task CombineSoftwareShift_MixedLengths_MatchesConcatenatedCompute()
+    {
+        foreach (int prefixLength in CombineLengths())
+        {
+            foreach (int suffixLength in CombineLengths())
+            {
+                byte[] prefix = CreateDeterministicBytes(prefixLength);
+                byte[] suffix = CreateDeterministicBytes(suffixLength);
+                byte[] combined = [.. prefix, .. suffix];
+
+                uint actual = Crc32C.ShiftCrc32CSoftware(Crc32C.Compute(prefix), suffix.Length)
+                    ^ Crc32C.Compute(suffix);
+
+                await Assert.That(actual).IsEqualTo(Crc32C.Compute(combined));
+            }
+        }
+    }
+
+    [Test]
+    public async Task Combine_EveryByteCountBit_MatchesSoftwareShift()
+    {
+        var random = new Random(4923);
+        int[] byteCounts = [.. Enumerable.Range(0, 31).Select(bit => 1 << bit), 5, 40, 12_345, 1_000_000, int.MaxValue];
+
+        foreach (int byteCount in byteCounts)
+        {
+            for (int sample = 0; sample < 8; sample++)
+            {
+                uint prefixCrc = (uint)random.NextInt64(0, 1L << 32);
+
+                await Assert.That(Crc32C.Combine(prefixCrc, 0u, byteCount))
+                    .IsEqualTo(Crc32C.ShiftCrc32CSoftware(prefixCrc, byteCount));
+            }
+        }
+    }
+
+    [Test]
+    public async Task Update_EverySplitPoint_MatchesCompute()
+    {
+        foreach (int length in new[] { 0, 1, 7, 40, 1535, 1537, 12_289, 262_145 })
+        {
+            byte[] data = CreateDeterministicBytes(length);
+            uint expected = Crc32C.Compute(data);
+            int step = Math.Max(1, length / 64);
+
+            for (int split = 0; split <= length; split += step)
+            {
+                uint actual = Crc32C.Update(Crc32C.Compute(data.AsSpan(0, split)), data.AsSpan(split));
+
+                await Assert.That(actual).IsEqualTo(expected);
+            }
+        }
+    }
+
+    [Test]
+    public async Task Compute_MultiSegmentSequence_MatchesContiguousCompute()
+    {
+        foreach (int length in new[] { 2, 41, 1537, 12_289, 262_145, 1_048_576 })
+        {
+            byte[] data = CreateDeterministicBytes(length);
+            uint expected = Crc32C.Compute(data);
+
+            foreach (int split in new[] { 1, Math.Max(1, length / 3), Math.Max(1, length / 2), length - 1 })
+            {
+                ReadOnlySequence<byte> sequence = SequenceTestHelpers.CreateMultiSegmentSequence(data, split);
+
+                await Assert.That(Crc32C.Compute(sequence)).IsEqualTo(expected);
             }
         }
     }
