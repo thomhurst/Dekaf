@@ -128,7 +128,7 @@ public sealed class BrotliCompressionCodec : ICompressionCodec
         }
 
         // Like BrotliStream: bytes after the end of the stream are ignored.
-        public readonly bool TryStartNextStream(ReadOnlySpan<byte> remaining)
+        public readonly bool TryStartNextStream(byte firstByte, int secondByte)
         {
             return false;
         }

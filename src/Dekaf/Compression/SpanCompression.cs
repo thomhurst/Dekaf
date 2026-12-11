@@ -32,10 +32,11 @@ internal interface ISpanDecoder
 
     /// <summary>
     /// Called when a stream ends before its input does. Returns <see langword="true"/> after preparing to
-    /// decode another stream that starts at <paramref name="remaining"/>, or <see langword="false"/> to
-    /// ignore the rest of the input.
+    /// decode another stream that starts with <paramref name="firstByte"/>, or <see langword="false"/> to
+    /// ignore the rest of the input. <paramref name="secondByte"/> is the byte after it, read across
+    /// segment boundaries, or -1 when the input ends after <paramref name="firstByte"/>.
     /// </summary>
-    bool TryStartNextStream(ReadOnlySpan<byte> remaining);
+    bool TryStartNextStream(byte firstByte, int secondByte);
 }
 
 /// <summary>
@@ -129,7 +130,7 @@ internal static class SpanCompression
 
                 case OperationStatus.Done:
                     if (!TryMoveToNonEmptySegment(ref segments, ref input) ||
-                        !decoder.TryStartNextStream(input))
+                        !decoder.TryStartNextStream(input[0], PeekSecondByte(segments, input)))
                     {
                         destination.Advance(written);
                         return;
@@ -178,6 +179,27 @@ internal static class SpanCompression
             written = 0;
             output = destination.GetSpan(BufferSize);
         }
+    }
+
+    // Reads the byte after input[0] without consuming it; the enumerator is a copy, so the caller's
+    // position does not move. Runs once per finished stream, not per segment.
+    private static int PeekSecondByte(ReadOnlySequence<byte>.Enumerator segments, ReadOnlySpan<byte> input)
+    {
+        if (input.Length > 1)
+        {
+            return input[1];
+        }
+
+        while (segments.MoveNext())
+        {
+            ReadOnlySpan<byte> next = segments.Current.Span;
+            if (!next.IsEmpty)
+            {
+                return next[0];
+            }
+        }
+
+        return -1;
     }
 
     private static bool TryMoveToNonEmptySegment(

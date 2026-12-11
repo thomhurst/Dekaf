@@ -141,6 +141,23 @@ public class StreamCompatibleCodecTests
     }
 
     [Test]
+    [Arguments(1, 0)]
+    [Arguments(1, 1)]
+    [Arguments(2, 0)]
+    public async Task Gzip_Decompress_TrailerStartingWithFirstMagicByte_IsIgnoredAcrossSegments(
+        int segmentLength,
+        int emptyEvery)
+    {
+        // 0x1F alone does not start a gzip member: the next byte decides, even in another segment.
+        byte[] compressed = StreamCompress(Format.Gzip, CompressionLevel.Fastest, "trailing"u8.ToArray());
+        byte[] withTrailer = [.. compressed, 0x1F, 0x00];
+
+        byte[] decompressed = Decompress(new GzipCompressionCodec(), Split(withTrailer, segmentLength, emptyEvery));
+
+        await Assert.That(Encoding.UTF8.GetString(decompressed)).IsEqualTo("trailing");
+    }
+
+    [Test]
     [Arguments(1)]
     [Arguments(5)]
     public async Task Gzip_Decompress_ConcatenatedMembers_DecodesEveryMember(int segmentLength)

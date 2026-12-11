@@ -152,9 +152,9 @@ public sealed class GzipCompressionCodec : ICompressionCodecWithLevel
         }
 
         // Like GZipStream: decode concatenated gzip members, and ignore trailing bytes that do not start one.
-        public bool TryStartNextStream(ReadOnlySpan<byte> remaining)
+        public bool TryStartNextStream(byte firstByte, int secondByte)
         {
-            if (remaining[0] != GzipMagic1 || (remaining.Length > 1 && remaining[1] != GzipMagic2))
+            if (firstByte != GzipMagic1 || (secondByte >= 0 && secondByte != GzipMagic2))
             {
                 return false;
             }
