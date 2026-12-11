@@ -1127,4 +1127,144 @@ public class PooledPendingRequestTests
 
         pool.Return(reused);
     }
+
+    [Test]
+    public async Task CanParseResponseInPlace_OnlyAfterInlineInPlaceRegistration()
+    {
+        var pool = new PendingRequestPool();
+        PooledPendingRequest request = pool.Rent();
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, runContinuationsAsynchronously: false);
+        short version = request.Version;
+
+        await Assert.That(request.CanParseResponseInPlace(version)).IsFalse();
+
+        request.OnCompletedInline(
+            static _ =>
+            {
+            },
+            new object(),
+            parsesResponseInPlace: true
+        );
+
+        await Assert.That(request.CanParseResponseInPlace(version)).IsTrue();
+        await Assert.That(request.CanParseResponseInPlace((short)(version + 1))).IsFalse();
+
+        request.TrySetCanceled();
+        pool.Return(request);
+
+        PooledPendingRequest reused = pool.Rent();
+        await Assert.That(reused).IsSameReferenceAs(request);
+        await Assert.That(reused.CanParseResponseInPlace(version)).IsFalse();
+        await Assert.That(reused.CanParseResponseInPlace(reused.Version)).IsFalse();
+        pool.Return(reused);
+    }
+
+    [Test]
+    [Arguments(true, true)]
+    [Arguments(false, false)]
+    public async Task CanParseResponseInPlace_FalseForRetainingOrAsynchronousContinuations(
+        bool runContinuationsAsynchronously,
+        bool parsesResponseInPlace)
+    {
+        var request = new PooledPendingRequest();
+        request.Initialize(
+            responseHeaderVersion: 0,
+            CancellationToken.None,
+            runContinuationsAsynchronously: runContinuationsAsynchronously);
+
+        request.OnCompletedInline(
+            static _ =>
+            {
+            },
+            new object(),
+            parsesResponseInPlace
+        );
+
+        await Assert.That(request.CanParseResponseInPlace(request.Version)).IsFalse();
+        request.TrySetCanceled();
+    }
+
+    [Test]
+    public async Task OnCompletedInline_CompletionRunsContinuationInsideTryComplete()
+    {
+        var request = new PooledPendingRequest();
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, runContinuationsAsynchronously: false);
+        short version = request.Version;
+        byte[] receiveBuffer = [0, 0, 0, 1, 10, 11];
+        byte[]? observed = null;
+        bool observedPooled = true;
+
+        request.OnCompletedInline(
+            state =>
+            {
+                PooledResponseBuffer response = ((IValueTaskSource<PooledResponseBuffer>)state!).GetResult(version);
+                observed = response.Data.ToArray();
+                observedPooled = response.IsPooled;
+                response.Dispose();
+            },
+            request,
+            parsesResponseInPlace: true);
+
+        var view = new PooledResponseBuffer(receiveBuffer, receiveBuffer.Length, isPooled: false);
+        await Assert.That(request.TryComplete(version, view)).IsTrue();
+
+        // Overwrite the "receive buffer" as the next socket read would.
+        Array.Clear(receiveBuffer);
+
+        await Assert.That(observed).IsNotNull();
+        await Assert.That(observed!).IsEquivalentTo(new byte[] { 10, 11 });
+        await Assert.That(observedPooled).IsFalse();
+    }
+
+    [Test]
+    public async Task OnCompletedInline_RacingCompletion_NeverExposesAReusedReceiveBuffer()
+    {
+        // The sender registers its continuation while the receive loop completes the request.
+        // The receive loop passes a view only when it observes the registration; otherwise it
+        // copies. Either way the continuation must see the original bytes, even after the
+        // receive loop overwrites its buffer the moment TryComplete returns.
+        const int Iterations = 2_000;
+        var pool = new PendingRequestPool();
+        byte[] expected = [1, 2, 3, 4];
+
+        for (int i = 0; i < Iterations; i++)
+        {
+            PooledPendingRequest request = pool.Rent();
+            request.Initialize(responseHeaderVersion: 0, CancellationToken.None, runContinuationsAsynchronously: false);
+            short version = request.Version;
+            byte[] receiveBuffer = [0, 0, 0, 7, 1, 2, 3, 4];
+            byte[]? observed = null;
+            using var continuationRan = new ManualResetEventSlim();
+            using var start = new Barrier(2);
+
+            var register = Task.Run(() =>
+            {
+                start.SignalAndWait();
+                request.OnCompletedInline(
+                    state =>
+                    {
+                        PooledResponseBuffer response = ((IValueTaskSource<PooledResponseBuffer>)state!).GetResult(version);
+                        observed = response.Data.ToArray();
+                        response.Dispose();
+                        continuationRan.Set();
+                    },
+                    request,
+                    parsesResponseInPlace: true);
+            });
+
+            start.SignalAndWait();
+            bool inPlace = request.CanParseResponseInPlace(version);
+            PooledResponseBuffer response = inPlace
+                ? new PooledResponseBuffer(receiveBuffer, receiveBuffer.Length, isPooled: false)
+                : new PooledResponseBuffer(receiveBuffer.ToArray(), receiveBuffer.Length, isPooled: false);
+            await Assert.That(request.TryComplete(version, response)).IsTrue();
+            Array.Clear(receiveBuffer);
+
+            await register;
+            await Assert.That(continuationRan.Wait(TimeSpan.FromSeconds(5))).IsTrue();
+            await Assert.That(observed).IsNotNull();
+            await Assert.That(observed!).IsEquivalentTo(expected);
+            pool.Return(request);
+        }
+    }
 }

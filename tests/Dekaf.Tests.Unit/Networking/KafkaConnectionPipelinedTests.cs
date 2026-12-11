@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Threading.Tasks.Sources;
 using Dekaf.Errors;
 using Dekaf.Internal;
 using Dekaf.Networking;
@@ -653,6 +654,131 @@ public sealed class KafkaConnectionPipelinedTests
         frameReader.Abort();
         await receiveTask.WaitAsync(TimeSpan.FromSeconds(1));
         await Assert.That(TryRemovePendingRequest(connection, correlationId)).IsTrue();
+    }
+
+    [Test]
+    public async Task ReceiveLoop_InPlaceContinuation_ParsesBufferedFrameWithoutCopy()
+    {
+        var connection = new KafkaConnection("localhost", 9092);
+        const int CorrelationId = 321;
+        const int PayloadSize = 24;
+        using var stream = new ScriptedReadStream(
+            [ResponseFrameTestHelpers.BuildFrame(CorrelationId, PayloadSize)],
+            blockAfterChunks: true);
+        using ResponseFrameReader frameReader = CreateFrameReader(stream);
+        using var receiveCts = new CancellationTokenSource();
+        SetPrivateField(connection, "_frameReader", frameReader);
+
+        await ReservePendingRequestSlotAsync(connection);
+        PooledPendingRequest request = CreateInlineRequest();
+        var observed = new TaskCompletionSource<(bool IsPooled, byte[] Payload)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RegisterObservingContinuation(request, parsesResponseInPlace: true, observed);
+        AddPendingRequest(connection, CorrelationId, request);
+
+        Task receiveTask = StartReceiveLoop(connection, receiveCts.Token);
+
+        (bool isPooled, byte[] payload) = await observed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Assert.That(isPooled).IsFalse();
+        await Assert.That(payload).IsEquivalentTo(ResponseFrameTestHelpers.BuildFrame(CorrelationId, PayloadSize)[8..]);
+
+        await StopReceiveLoopAsync(receiveCts, frameReader, receiveTask);
+        await Assert.That(TryRemovePendingRequest(connection, CorrelationId)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ReceiveLoop_ResponseThatOutlivesDispatch_IsCopiedBeforeTheBufferIsReused(bool registerRetainingContinuation)
+    {
+        // The first response completes a request whose continuation is either not registered yet
+        // (the response arrived before the sender awaited it) or keeps the buffer (Fetch). The
+        // second response is received into the same receive-buffer bytes, so the first must
+        // have been copied.
+        var connection = new KafkaConnection("localhost", 9092);
+        const int PayloadSize = 24;
+        byte[] first = ResponseFrameTestHelpers.BuildFrame(correlationId: 1, PayloadSize);
+        byte[] second = ResponseFrameTestHelpers.BuildFrame(correlationId: 2, PayloadSize);
+        second.AsSpan(8).Fill(0xEE);
+        using var stream = new ScriptedReadStream([first, second], blockAfterChunks: true);
+        using ResponseFrameReader frameReader = CreateFrameReader(stream);
+        using var receiveCts = new CancellationTokenSource();
+        SetPrivateField(connection, "_frameReader", frameReader);
+
+        await ReservePendingRequestSlotAsync(connection);
+        PooledPendingRequest early = CreateInlineRequest();
+        var earlyObserved = new TaskCompletionSource<(bool IsPooled, byte[] Payload)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (registerRetainingContinuation)
+        {
+            RegisterObservingContinuation(early, parsesResponseInPlace: false, earlyObserved, consumeImmediately: false);
+        }
+
+        AddPendingRequest(connection, correlationId: 1, early);
+
+        await ReservePendingRequestSlotAsync(connection);
+        PooledPendingRequest next = CreateInlineRequest();
+        var nextObserved = new TaskCompletionSource<(bool IsPooled, byte[] Payload)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RegisterObservingContinuation(next, parsesResponseInPlace: true, nextObserved);
+        AddPendingRequest(connection, correlationId: 2, next);
+
+        Task receiveTask = StartReceiveLoop(connection, receiveCts.Token);
+        (bool nextPooled, _) = await nextObserved.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Assert.That(nextPooled).IsFalse();
+
+        PooledResponseBuffer earlyResponse = await early.AsValueTask();
+        await Assert.That(earlyResponse.IsPooled).IsTrue();
+        await Assert.That(earlyResponse.Data.ToArray()).IsEquivalentTo(first[8..]);
+        earlyResponse.Dispose();
+
+        await StopReceiveLoopAsync(receiveCts, frameReader, receiveTask);
+    }
+
+    private static PooledPendingRequest CreateInlineRequest()
+    {
+        var request = new PooledPendingRequest();
+        request.Initialize(
+            responseHeaderVersion: 0,
+            CancellationToken.None,
+            registerCancellation: false,
+            runContinuationsAsynchronously: false);
+        return request;
+    }
+
+    /// <summary>
+    /// Registers a continuation the way the pipelined response does. When
+    /// <paramref name="consumeImmediately"/> is false the continuation leaves the result for a
+    /// later await, as a response that keeps its buffer would.
+    /// </summary>
+    private static void RegisterObservingContinuation(
+        PooledPendingRequest request,
+        bool parsesResponseInPlace,
+        TaskCompletionSource<(bool IsPooled, byte[] Payload)> observed,
+        bool consumeImmediately = true)
+    {
+        short version = request.Version;
+        request.OnCompletedInline(
+            _ =>
+            {
+                if (!consumeImmediately)
+                {
+                    return;
+                }
+
+                PooledResponseBuffer response = ((IValueTaskSource<PooledResponseBuffer>)request).GetResult(version);
+                observed.SetResult((response.IsPooled, response.Data.ToArray()));
+                response.Dispose();
+            },
+            request,
+            parsesResponseInPlace);
+    }
+
+    private static async Task StopReceiveLoopAsync(
+        CancellationTokenSource receiveCts,
+        ResponseFrameReader frameReader,
+        Task receiveTask)
+    {
+        await receiveCts.CancelAsync();
+        frameReader.Abort();
+        await receiveTask.WaitAsync(TimeSpan.FromSeconds(1));
     }
 
     [Test]

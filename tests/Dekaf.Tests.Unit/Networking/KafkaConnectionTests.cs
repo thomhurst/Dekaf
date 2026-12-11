@@ -2005,7 +2005,7 @@ public sealed partial class KafkaConnectionTests
             throw new InvalidOperationException("DispatchResponse was not found.");
         }
 
-        method.Invoke(connection, [correlationId, new PooledResponseBuffer([], 0, isPooled: false), null]);
+        method.Invoke(connection, [correlationId, new PooledResponseBuffer([], 0, isPooled: false), null, false]);
     }
 
     private static async ValueTask InvokeAwaitBorrowedFrameWriteAsync(

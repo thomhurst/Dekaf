@@ -47,6 +47,53 @@ public sealed class ResponseFrameReaderTests
     }
 
     [Test]
+    public async Task ReadFrameAsync_FrameCompleteInReceiveBuffer_ReturnsViewWithoutRenting()
+    {
+        byte[] chunk = Concat(
+            BuildFrame(correlationId: 1, payloadSize: 20),
+            BuildFrame(correlationId: 2, payloadSize: 30));
+        using ResponseFrameReader reader = CreateReader(out _, chunk);
+
+        ResponseFrame first = await reader.ReadFrameAsync();
+
+        await Assert.That(first.IsBufferedView).IsTrue();
+        await Assert.That(first.Buffer.IsPooled).IsFalse();
+        await Assert.That(first.CorrelationId).IsEqualTo(1);
+        await AssertPayloadAsync(first, payloadSize: 20);
+
+        ResponseFrame second = await reader.ReadFrameAsync();
+
+        await Assert.That(second.IsBufferedView).IsTrue();
+        await Assert.That(second.CorrelationId).IsEqualTo(2);
+        await AssertPayloadAsync(second, payloadSize: 30);
+    }
+
+    [Test]
+    public async Task ReadFrameAsync_FrameSpanningReads_ReturnsPooledCopy()
+    {
+        byte[] frame = BuildFrame(correlationId: 9, payloadSize: 100);
+        using ResponseFrameReader reader = CreateReader(out _, frame[..50], frame[50..]);
+
+        ResponseFrame result = await reader.ReadFrameAsync();
+
+        await Assert.That(result.IsBufferedView).IsFalse();
+        await Assert.That(result.Buffer.IsPooled).IsTrue();
+        await AssertPayloadAsync(result, payloadSize: 100);
+    }
+
+    [Test]
+    public async Task ReadBoundedFrameAsync_FrameCompleteInReceiveBuffer_ReturnsPooledCopy()
+    {
+        byte[] frame = BuildFrame(correlationId: 4, payloadSize: 20);
+        using ResponseFrameReader reader = CreateReader(out _, frame);
+
+        BoundedResponseFrame result = await reader.ReadBoundedFrameAsync(static _ => ResponseFrameAdmission.Unrestricted);
+
+        await Assert.That(result.Buffer.IsPooled).IsTrue();
+        await AssertPayloadAsync(result, payloadSize: 20);
+    }
+
+    [Test]
     public async Task ReadFrameAsync_FetchAdmissionsBoundExactAggregateFrameMemory()
     {
         using var pool = new FetchBufferMemoryPool(100);

@@ -59,6 +59,10 @@ internal sealed class ResponseFrameReader : IDisposable
 
     private IMemoryOwner<byte>? _bufferOwner;
     private readonly Memory<byte> _buffer;
+    // The array behind _buffer, when it has one, so ReadFrameAsync can return buffered frames
+    // as views. Null when the memory pool hands out non-array memory.
+    private readonly byte[]? _bufferArray;
+    private readonly int _bufferArrayOffset;
     private int _start;
     private int _end;
 
@@ -107,6 +111,11 @@ internal sealed class ResponseFrameReader : IDisposable
         _onAdmissionWait = onAdmissionWait;
         _bufferOwner = memoryPool.Rent(receiveBufferSize);
         _buffer = _bufferOwner.Memory;
+        if (MemoryMarshal.TryGetArray<byte>(_buffer, out ArraySegment<byte> bufferSegment))
+        {
+            _bufferArray = bufferSegment.Array;
+            _bufferArrayOffset = bufferSegment.Offset;
+        }
 
 #if NET
         // Not for TLS: SslStream reads whole TLS records, whose boundaries do not match the
@@ -144,6 +153,10 @@ internal sealed class ResponseFrameReader : IDisposable
     /// array is returned and the caller fails all pending requests). Throws
     /// <see cref="Errors.KafkaException"/> for invalid frame sizes and propagates I/O
     /// failures (including reads faulted by <see cref="Abort"/>).
+    /// <para/>
+    /// A frame that is already complete in the receive buffer is returned as a view over that
+    /// buffer (<see cref="ResponseFrame.IsBufferedView"/>), without renting or copying. The view
+    /// is valid only until the next call; a caller that keeps the frame longer copies it first.
     /// </summary>
 #if NET
     [RuntimeAsyncMethodGeneration(false)]
@@ -171,6 +184,13 @@ internal sealed class ResponseFrameReader : IDisposable
             int frameSize = BinaryPrimitives.ReadInt32BigEndian(_buffer.Span[_start..]);
             ConnectionHelper.ValidateResponseFrameSize(frameSize, _responseBufferPool.MaxArrayLength);
             _start += 4;
+
+            if (frameSize <= BufferedByteCount
+                && frameSize < ResponseBufferPool.NativeMemoryThresholdBytes
+                && _bufferArray is not null)
+            {
+                return ReadBufferedFrameView(frameSize);
+            }
 
             if (frameSize >= ResponseBufferPool.NativeMemoryThresholdBytes)
             {
@@ -222,6 +242,27 @@ internal sealed class ResponseFrameReader : IDisposable
         _nativeFrame = null;
         _frameArray = null;
         return ResponseFrame.ForResponse(correlationId, response);
+    }
+
+    /// <summary>
+    /// Consumes a frame that is complete in the receive buffer and returns a view over it. The
+    /// bytes stay in place until the next read: only a later receive or compaction, both of
+    /// which run inside the next <see cref="ReadFrameAsync"/>, writes to the buffer.
+    /// </summary>
+    private ResponseFrame ReadBufferedFrameView(int frameSize)
+    {
+        int payloadStart = _start;
+        _start += frameSize;
+        if (_start == _end)
+        {
+            _start = 0;
+            _end = 0;
+        }
+
+        int correlationId = BinaryPrimitives.ReadInt32BigEndian(_buffer.Span[payloadStart..]);
+        return ResponseFrame.ForResponse(
+            correlationId,
+            new PooledResponseBuffer(_bufferArray!, frameSize, isPooled: false, _bufferArrayOffset + payloadStart));
     }
 
     /// <summary>
@@ -596,7 +637,9 @@ internal sealed class ResponseFrameReader : IDisposable
 
 /// <summary>
 /// Result of <see cref="ResponseFrameReader.ReadFrameAsync"/>: either a complete response
-/// frame (correlation id + pooled payload) or an end-of-stream marker.
+/// frame (correlation id + payload) or an end-of-stream marker. The payload is pooled storage
+/// the caller owns, or a view over the reader's receive buffer (<see cref="IsBufferedView"/>)
+/// that is valid only until the next read.
 /// </summary>
 internal readonly record struct ResponseFrame(
     bool IsEndOfStream,
@@ -604,6 +647,12 @@ internal readonly record struct ResponseFrame(
     PooledResponseBuffer Buffer)
 {
     public static ResponseFrame EndOfStream => new(IsEndOfStream: true, 0, default);
+
+    /// <summary>
+    /// True when <see cref="Buffer"/> is a view over the reader's receive buffer rather than
+    /// pooled storage. Disposing a view is a no-op.
+    /// </summary>
+    public bool IsBufferedView => !IsEndOfStream && !Buffer.IsPooled;
 
     public static ResponseFrame ForResponse(int correlationId, PooledResponseBuffer buffer)
     {
