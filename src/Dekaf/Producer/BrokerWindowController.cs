@@ -321,8 +321,8 @@ internal sealed class BrokerWindowController
     /// can carry: <c>connections * (MaxInFlightRequestsPerConnection + 2)</c> requests. Without
     /// that bound a one-connection idempotent broker opened a 16-quantum window and probed it
     /// to 18 quanta in front of a five-request pipeline, so the excess waited in the ready
-    /// queue (#5065). Ungoverned controllers (cap override, Acks.None) keep the cap they were
-    /// given.</summary>
+    /// queue (#5065). The governed cap is rounded down to whole request quanta. Ungoverned
+    /// controllers (cap override, Acks.None) keep the cap they were given.</summary>
     private void ApplyCap(long capBytes)
     {
         long cap = capBytes;
@@ -337,6 +337,15 @@ internal sealed class BrokerWindowController
                 ? long.MaxValue
                 : _wireRequestBytes * wireRequests;
             cap = Math.Min(cap, wireCeiling);
+
+            // Windows only take whole request quanta, so a cap between quanta (requests a little
+            // larger than a batch, or a buffer cap) is unreachable. Comparisons against it
+            // then never hold: slow start never reaches its optimistic window and the steady
+            // governor never runs, and a capped window counts as starved forever.
+            if (cap > _requestQuantumBytes)
+            {
+                cap -= cap % _requestQuantumBytes;
+            }
         }
 
         _capBytes = Math.Max(_floorBytes, cap);

@@ -799,6 +799,35 @@ public sealed class BrokerUnackedByteBudgetTests
     }
 
     [Test]
+    public async Task WireCeiling_BetweenQuantaStillLeavesSlowStartAndGovernsDelay()
+    {
+        // Requests of 1.1 quanta with five in flight put the wire ceiling at 770 bytes, between
+        // quanta. Windows take whole quanta, so the cap is 700: an unreachable 770 kept slow
+        // start waiting for its optimistic window forever, so the governor never descended on
+        // a missed target and never recovered a starved window.
+        BrokerWindowController controller = CreateController(
+            latencyGovernorEnabled: true,
+            maxInFlightRequestsPerConnection: 5,
+            wireRequestBytes: 110);
+        long now = s_t0;
+        long admissionBlocks = 0L;
+        _ = controller.CompleteInterval(admissionBlocks, 0, now, 0);
+
+        await Assert.That(controller.CapBytes).IsEqualTo(700);
+
+        DescendToLatencyFloor(controller, ref now, ref admissionBlocks);
+        int epochs = 0;
+        while (epochs < 40 && controller.WindowBytes < 700)
+        {
+            epochs++;
+            _ = DriveControllerEpoch(controller, ref now, ref admissionBlocks);
+        }
+
+        await Assert.That(controller.WindowBytes).IsEqualTo(700);
+        await Assert.That(epochs).IsLessThanOrEqualTo(30);
+    }
+
+    [Test]
     public async Task StarvedWindow_StaysBelowFloorWithoutBlockedDemand()
     {
         BrokerWindowController controller = CreateController(latencyGovernorEnabled: true);
