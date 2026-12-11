@@ -653,6 +653,73 @@ public sealed class DynamoDbOutboxStoreTests
         await Assert.That(client.ReceivedCalls()).IsEmpty();
     }
 
+    [Test]
+    public async Task DeadHeartbeat_IsPrunedByTheLowestRankedRelay_NotByEveryRelay()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        ReturnCoordination(client, [.. Leases("relay-a", 0, 3), .. Leases("relay-b", 4, 7),
+            Relay("relay-a"), Relay("relay-b"), DeadRelay("relay-dead")]);
+        var follower = new DynamoDbOutboxStore(client, s_options, new FixedClock());
+        OutboxLeaseRequest followerRequest = new()
+        {
+            RelayId = "relay-b",
+            BucketCount = s_request.BucketCount,
+            LeaseDuration = s_request.LeaseDuration
+        };
+
+        // Each delete costs a write on the coordination partition, even of a record a peer
+        // already deleted: a fleet that all pruned at the same cadence would stampede it.
+        for (int round = 0; round < 10; round++)
+        {
+            await follower.AcquireBucketLeasesAsync(followerRequest);
+        }
+
+        await client.DidNotReceive().DeleteItemAsync(Arg.Any<DeleteItemRequest>(), Arg.Any<CancellationToken>());
+
+        var lowest = new DynamoDbOutboxStore(client, s_options, new FixedClock());
+        for (int round = 0; round < 10; round++)
+        {
+            await lowest.AcquireBucketLeasesAsync(s_request);
+        }
+
+        await client.Received(1).DeleteItemAsync(
+            Arg.Is<DeleteItemRequest>(request => request.Key["SK"].S == DynamoDbOutboxSchema.RelaySortKey("relay-dead")),
+            Arg.Any<CancellationToken>());
+        await client.Received(1).DeleteItemAsync(Arg.Any<DeleteItemRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task DeadHeartbeat_IsStillPrunedByAFollower_AtTheSlowerCadence()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        ReturnCoordination(client, [.. Leases("relay-a", 0, 3), .. Leases("relay-b", 4, 7),
+            Relay("relay-a"), Relay("relay-b"), DeadRelay("relay-dead")]);
+        var follower = new DynamoDbOutboxStore(client, s_options, new FixedClock());
+        OutboxLeaseRequest followerRequest = new()
+        {
+            RelayId = "relay-b",
+            BucketCount = s_request.BucketCount,
+            LeaseDuration = s_request.LeaseDuration
+        };
+
+        // relay-a never prunes here, as a lowest-ranked relay whose deletes keep failing would not.
+        for (int round = 0; round < 99; round++)
+        {
+            await follower.AcquireBucketLeasesAsync(followerRequest);
+        }
+
+        await client.DidNotReceive().DeleteItemAsync(Arg.Any<DeleteItemRequest>(), Arg.Any<CancellationToken>());
+        await follower.AcquireBucketLeasesAsync(followerRequest);
+        await client.Received(1).DeleteItemAsync(Arg.Any<DeleteItemRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    private static Dictionary<string, AttributeValue> DeadRelay(string relayId)
+    {
+        Dictionary<string, AttributeValue> relay = Relay(relayId);
+        relay["LastSeenUtc"] = DynamoDbOutboxSchema.Number(s_now.AddMinutes(-10).UtcTicks);
+        return relay;
+    }
+
     private static void ReturnCoordination(IAmazonDynamoDB client, List<Dictionary<string, AttributeValue>> items)
     {
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>())

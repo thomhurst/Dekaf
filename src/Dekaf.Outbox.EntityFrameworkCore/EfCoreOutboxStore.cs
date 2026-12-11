@@ -24,10 +24,17 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
     where TContext : DbContext
 {
     /// <summary>
-    /// Dead heartbeats are pruned once per this many renewal rounds; rows older than this
-    /// many lease durations are removed.
+    /// Dead heartbeats are pruned once per this many acquisition rounds of the lowest-ranked
+    /// active relay; rows older than this many lease durations are removed.
     /// </summary>
     private const int HeartbeatPruneFactor = 10;
+
+    /// <summary>
+    /// The other relays prune once per this many acquisition rounds, so the rows still go
+    /// when the lowest-ranked relay rarely runs a full round or its deletes keep failing,
+    /// without every relay of a fleet deleting the same rows at the same cadence.
+    /// </summary>
+    private const int FollowerPruneFactor = HeartbeatPruneFactor * 10;
 
     /// <summary>
     /// How many times a release frees the relay's leases before it gives up on undoing a
@@ -39,11 +46,12 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
     // EF compiled queries are model-specific. Weak model keys support custom mappings
     // without retaining application models or sharing a delegate across different models.
     private static readonly ConditionalWeakTable<IModel, Func<TContext, int[], IAsyncEnumerable<int>>> s_pendingBucketQueries = new();
+    private static readonly ConditionalWeakTable<IModel, Func<TContext, int, int, IAsyncEnumerable<OutboxMessage>>> s_nextBatchQueries = new();
 
     private readonly IDbContextFactory<TContext> _contextFactory;
     private readonly TimeProvider _timeProvider;
     private volatile bool _leasesSeeded;
-    private int _renewalRound;
+    private int _acquisitionRound;
     // Latest timestamp (UTC ticks) any heartbeat of this store was sent with; see StoppedTimestamp.
     private long _lastHeartbeatSent;
     // The round that found the relay a distant standby; null otherwise. Only the relay's
@@ -136,7 +144,9 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // cancelled.
         DateTimeOffset activeCutoff = now - request.LeaseDuration;
         List<string> activeRelayIds = await context.Set<OutboxRelayInstance>()
-            .Where(r => r.LastSeenUtc >= activeCutoff && r.StoppedAtUtc == null)
+            // Strictly newer than the cutoff, as a lease is expired at its expiry tick: the
+            // last round of a dead relay stops counting when its leases free up.
+            .Where(r => r.LastSeenUtc > activeCutoff && r.StoppedAtUtc == null)
             .Select(r => r.RelayId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -174,10 +184,17 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // (OutboxFairShare) so every store computes shares identically - the anti-starvation
         // guarantee depends on that.
         int fairShare = OutboxFairShare.Compute(request.BucketCount, activeRelayIds, request.RelayId, held);
+        // Compute sorted the active relays and added this one if it was missing.
+        bool prune = IsPruningRound(activeRelayIds[0] == request.RelayId);
 
         // A standby has nothing to renew, hand back or claim, so nothing to read back either.
         if (fairShare == 0 && mine.Count == 0)
         {
+            if (prune)
+            {
+                await PruneHeartbeatsAsync(context, request, now, cancellationToken).ConfigureAwait(false);
+            }
+
             // Not after a refused heartbeat: peers may not count this relay at all, so what
             // it read about its place in the queue is not what they plan with.
             if (heartbeatRecorded
@@ -192,17 +209,21 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // Keep (renew) currently-owned buckets first so rebalancing never churns buckets
         // this relay is already publishing; release the rest down to the fair share.
         int keepCount = Math.Min(mine.Count, fairShare);
+        int[] kept = keepCount > 0 ? mine.GetRange(0, keepCount).ToArray() : [];
+        // Whether every lease this round wrote is known to carry the new expiry; then the
+        // owned set is exactly what was written and needs no read back.
+        bool exact = true;
         if (keepCount > 0)
         {
-            int[] kept = mine.GetRange(0, keepCount).ToArray();
             // The expiry only moves forward. A statement this relay gave up on (a provider
             // that breaks the connection when cancellation times out) can still run later,
             // and a host whose clock was set back computes an earlier expiry than it stored;
             // either would shorten a lease that peers may already have planned around.
-            await leases
+            int renewed = await leases
                 .Where(l => l.Owner == request.RelayId && kept.Contains(l.Bucket) && l.ExpiresAtUtc <= expiry)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(l => l.ExpiresAtUtc, expiry), cancellationToken).ConfigureAwait(false);
+            exact = renewed == kept.Length;
         }
 
         if (mine.Count > fairShare)
@@ -230,16 +251,32 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
         // stopped mark, and a claim of the round the stop cancelled would then pass. Rounds of
         // one relay run one at a time, so a later heartbeat means this round was abandoned.
         int deficit = fairShare - keepCount;
+        int[] candidates = [];
         if (deficit > 0 && free.Count > 0 && heartbeatRecorded)
         {
-            int[] candidates = free.GetRange(0, Math.Min(deficit, free.Count)).ToArray();
-            await leases
+            candidates = free.GetRange(0, Math.Min(deficit, free.Count)).ToArray();
+            int claimed = await leases
                 .Where(l => candidates.Contains(l.Bucket) && (l.Owner == null || l.ExpiresAtUtc <= now)
                     && context.Set<OutboxRelayInstance>().Any(r => r.RelayId == request.RelayId
                         && r.StoppedAtUtc == null && r.LastSeenUtc <= now))
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(l => l.Owner, request.RelayId)
                     .SetProperty(l => l.ExpiresAtUtc, expiry), cancellationToken).ConfigureAwait(false);
+            exact &= claimed == candidates.Length;
+        }
+
+        // Housekeeping after the lease writes, so it never delays a renewal.
+        if (prune)
+        {
+            await PruneHeartbeatsAsync(context, request, now, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Every renewal and claim landed: the owned set is what was written. A lost claim
+        // race, a lease that kept a later expiry, or a provider that does not report affected
+        // rows (SQL Server with SET NOCOUNT ON returns -1) falls back to reading it back.
+        if (exact)
+        {
+            return Merge(kept, candidates);
         }
 
         // Read back the true owned set: it reflects lost claim races and stolen leases.
@@ -254,6 +291,40 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
             .Select(l => l.Bucket)
             .OrderBy(b => b)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether this acquisition round prunes dead heartbeats. Every relay of a fleet reads the
+    /// same rows, so only the lowest-ranked active relay prunes at the normal cadence; the
+    /// others only at a slower one, in case it does not.
+    /// </summary>
+    private bool IsPruningRound(bool lowestRanked)
+    {
+        return ++_acquisitionRound % (lowestRanked ? HeartbeatPruneFactor : FollowerPruneFactor) == 0;
+    }
+
+    /// <summary>Merges two ascending, disjoint bucket lists.</summary>
+    private static List<int> Merge(int[] first, int[] second)
+    {
+        var merged = new List<int>(first.Length + second.Length);
+        int i = 0;
+        int j = 0;
+        while (i < first.Length && j < second.Length)
+        {
+            merged.Add(first[i] < second[j] ? first[i++] : second[j++]);
+        }
+
+        for (; i < first.Length; i++)
+        {
+            merged.Add(first[i]);
+        }
+
+        for (; j < second.Length; j++)
+        {
+            merged.Add(second[j]);
+        }
+
+        return merged;
     }
 
     /// <summary>
@@ -483,11 +554,19 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
 
         TContext context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using ConfiguredAsyncDisposable contextDisposal = context.ConfigureAwait(false);
-        return await context.Set<OutboxMessage>().AsNoTracking()
-            .Where(m => m.Bucket == bucket)
-            .OrderBy(m => m.Id)
-            .Take(maxCount)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        // Compiled once per model: this runs for every batch the relay publishes.
+        Func<TContext, int, int, IAsyncEnumerable<OutboxMessage>> query = s_nextBatchQueries.GetValue(context.Model, static _ => EF.CompileAsyncQuery(
+            (TContext db, int requestedBucket, int count) => db.Set<OutboxMessage>().AsNoTracking()
+                .Where(m => m.Bucket == requestedBucket)
+                .OrderBy(m => m.Id)
+                .Take(count)));
+        var batch = new List<OutboxMessage>();
+        await foreach (OutboxMessage message in query(context, bucket, maxCount).WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            batch.Add(message);
+        }
+
+        return batch;
     }
 
     public async ValueTask MarkPublishedAsync(
@@ -561,19 +640,23 @@ public sealed class EfCoreOutboxStore<TContext> : IOutboxStore, IOutboxLeaseRene
             }
         }
 
-        // Pruning is housekeeping, not correctness; run it occasionally instead of per round.
-        // A stopped row is only there to refuse the statements of the round its stop
-        // cancelled, which are long gone once it could no longer count as active anyway.
-        if (++_renewalRound % HeartbeatPruneFactor == 0)
-        {
-            DateTimeOffset pruneCutoff = now - (request.LeaseDuration * HeartbeatPruneFactor);
-            DateTimeOffset stoppedCutoff = now - request.LeaseDuration;
-            await context.Set<OutboxRelayInstance>()
-                .Where(r => r.LastSeenUtc < pruneCutoff || (r.StoppedAtUtc != null && r.LastSeenUtc < stoppedCutoff))
-                .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        }
-
         return recorded;
+    }
+
+    /// <summary>
+    /// Pruning is housekeeping, not correctness: acquisitions run it occasionally (see
+    /// <see cref="IsPruningRound"/>), and renewals never. A stopped row is only there to refuse
+    /// the statements of the round its stop cancelled, which are long gone once it could no
+    /// longer count as active anyway.
+    /// </summary>
+    private static async Task PruneHeartbeatsAsync(
+        TContext context, OutboxLeaseRequest request, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        DateTimeOffset pruneCutoff = now - (request.LeaseDuration * HeartbeatPruneFactor);
+        DateTimeOffset stoppedCutoff = now - request.LeaseDuration;
+        await context.Set<OutboxRelayInstance>()
+            .Where(r => r.LastSeenUtc < pruneCutoff || (r.StoppedAtUtc != null && r.LastSeenUtc < stoppedCutoff))
+            .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
     }
 
     // Acquisition and renewal can run on different threads.

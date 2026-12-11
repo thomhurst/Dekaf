@@ -96,7 +96,7 @@ Index: **`(Bucket, Id)`** — the relay's only read path (oldest rows per bucket
 
 The ticks columns read as raw `long`s in ad-hoc queries; convert with `new DateTimeOffset(ticks, TimeSpan.Zero)` when inspecting during an incident.
 
-A relay that stops gracefully keeps its row and stamps `StoppedAtUtc` instead of deleting the row. Peers stop counting it at once. The row stays behind so that a statement from the round the stop cancelled cannot bring the relay back: a late heartbeat carries an earlier time than the stamp and is refused, and a late claim is refused for a stopped relay. A relay restarted under the same `RelayId` clears the stamp with its first heartbeat. Relays delete a stopped row one `LeaseDuration` after the stop, and a crashed relay's row after ten.
+A relay that stops gracefully keeps its row and stamps `StoppedAtUtc` instead of deleting the row. Peers stop counting it at once. The row stays behind so that a statement from the round the stop cancelled cannot bring the relay back: a late heartbeat carries an earlier time than the stamp and is refused, and a late claim is refused for a stopped relay. A relay restarted under the same `RelayId` clears the stamp with its first heartbeat. A stopped row is deleted one `LeaseDuration` after the stop, and a crashed relay's row after ten. Only the active relay whose `RelayId` sorts first deletes them on its regular cadence, so a large fleet does not run the same `DELETE` from every instance; the others do it ten times less often, in case that relay does not. Lease renewals between acquisitions never delete rows.
 
 ### Upgrading from a version without `StoppedAtUtc`
 

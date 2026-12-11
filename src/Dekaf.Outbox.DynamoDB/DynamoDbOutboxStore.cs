@@ -26,10 +26,18 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
     IOutboxMetricsStore
 {
     /// <summary>
-    /// Dead heartbeats are pruned once per this many acquisition rounds; records older than
-    /// this many lease durations are removed.
+    /// Dead heartbeats are pruned once per this many acquisition rounds of the lowest-ranked
+    /// active relay; records older than this many lease durations are removed.
     /// </summary>
     private const int HeartbeatPruneFactor = 10;
+
+    /// <summary>
+    /// The other relays prune once per this many acquisition rounds, so the records still go
+    /// when the lowest-ranked relay rarely runs a full round or its deletes keep failing,
+    /// without every relay of a fleet deleting the same records at the same cadence: each
+    /// delete costs a write on the coordination partition, even of a record already gone.
+    /// </summary>
+    private const int FollowerPruneFactor = HeartbeatPruneFactor * 10;
 
     private const int BatchWriteLimit = 25;
     private const int MaxBatchWriteAttempts = 8;
@@ -176,7 +184,12 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         }
 
         // Pruning is housekeeping, not correctness; run it occasionally instead of per round.
-        if (++_acquisitionRound % HeartbeatPruneFactor == 0)
+        // Every relay reads the same stale records, so only the lowest-ranked active relay
+        // prunes at the normal cadence (the planner sorted the active relays and added this
+        // one), and the others at a slower one, in case it does not.
+        bool lowestRanked = coordination.ActiveRelayIds[0] == request.RelayId;
+        if (++_acquisitionRound % (lowestRanked ? HeartbeatPruneFactor : FollowerPruneFactor) == 0
+            && coordination.StaleRelayIds.Count > 0)
         {
             await PruneHeartbeatsAsync(coordination.StaleRelayIds, now, request, cancellationToken).ConfigureAwait(false);
         }

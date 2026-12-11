@@ -409,8 +409,9 @@ public sealed partial class DynamoDbOutboxStore
                 {
                     TableName = _schema.TableName,
                     Key = _schema.RelayKey(staleRelayIds[index]),
-                    // Every relay prunes the same records. The missing-item branch lets the
-                    // second delete of a record succeed instead of being refused.
+                    // A follower can prune a record the lowest-ranked relay deleted after the
+                    // read. The missing-item branch lets that delete succeed instead of being
+                    // refused.
                     ConditionExpression = "attribute_not_exists(#pk) OR #lastSeen < :dead"
                         + " OR (attribute_exists(#stopped) AND #lastSeen < :stopped)",
                     ExpressionAttributeNames = new Dictionary<string, string>
