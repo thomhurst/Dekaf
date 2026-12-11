@@ -461,6 +461,32 @@ public class SnappyCompressionCodecTests
         }
     }
 
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Decompress_BlockWithBrokenCommands_ThrowsInvalidDataForBothLayouts(bool truncatedLiteral, bool multiSegment)
+    {
+        // Both blocks declare a valid 10-byte uncompressed length, so the failure comes from decoding the commands.
+        byte[] block = truncatedLiteral
+            ? [0x0A, (10 - 1) << 2, (byte)'a', (byte)'b', (byte)'c'] // 10-byte literal with only 3 bytes present.
+            : [0x0A, 0x01, 0x05]; // 4-byte copy at offset 5 before anything was written.
+        var codec = new SnappyCompressionCodec();
+        var header = new ArrayBufferWriter<byte>();
+        codec.Compress(ReadOnlySequence<byte>.Empty, header);
+        byte[] xerial = new byte[header.WrittenCount + 4 + block.Length];
+        header.WrittenSpan.CopyTo(xerial);
+        BinaryPrimitives.WriteInt32BigEndian(xerial.AsSpan(header.WrittenCount), block.Length);
+        block.CopyTo(xerial.AsSpan(header.WrittenCount + 4));
+
+        await Assert.That(() => codec.Decompress(Sequence(xerial, multiSegment), new ArrayBufferWriter<byte>()))
+            .ThrowsExactly<InvalidDataException>();
+        ReadOnlySequence<byte> raw = multiSegment ? CreateMultiSegmentSequence(block) : new ReadOnlySequence<byte>(block);
+        await Assert.That(() => codec.Decompress(raw, new ArrayBufferWriter<byte>()))
+            .ThrowsExactly<InvalidDataException>();
+    }
+
     private static byte[] Decompress(SnappyCompressionCodec codec, ReadOnlyMemory<byte> compressed)
     {
         var decompressed = new ArrayBufferWriter<byte>();
