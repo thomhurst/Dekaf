@@ -100,7 +100,9 @@ internal sealed class BrokerUnackedByteBudget
         bool enableDiagnostics = false,
         long initialRequestBytes = 0,
         long? coldStartBudgetBytes = null,
-        int connectionCount = 1)
+        int connectionCount = 1,
+        int maxInFlightRequestsPerConnection = 0,
+        long wireRequestBytes = 0)
     {
         long floor = Math.Max(1, floorBytes);
         _floorBytes = floor;
@@ -119,7 +121,9 @@ internal sealed class BrokerUnackedByteBudget
             cap,
             initialRequestBytes,
             latencyGovernorEnabled: coldStartBudgetBytes is not null && targetSeconds > 0,
-            connectionCount);
+            connectionCount,
+            maxInFlightRequestsPerConnection,
+            wireRequestBytes);
         if (coldStartBudgetBytes is { } coldStartBudget)
         {
             _ = ArmColdStartWave(coldStartBudget);
@@ -159,6 +163,7 @@ internal sealed class BrokerUnackedByteBudget
     }
 
     internal long GovernedTargetDelayTicks => _controller.TargetDelayTicks;
+    internal long WindowCapBytes => _controller.CapBytes;
 
     internal static long ComputeCap(int batchSize, int connectionCount)
     {

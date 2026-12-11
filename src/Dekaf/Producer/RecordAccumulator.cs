@@ -9868,6 +9868,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         // Only the cap, the pre-ack cold-start wave and the on-target down-probe floor span
         // the routing width; that floor is a few quanta per connection, and over-target
         // descent may still go beneath it.
+        //
+        // The governed window is also bounded by what the wire carries: MaxInFlight requests
+        // per connection plus one sealing and one filling (#5065). Requests are sized by
+        // MaxRequestSize when it exceeds the batch quantum, since a request coalesces batches.
         return new BrokerUnackedByteBudget(
             _options.DeliveryLatencyTargetMs / 1000.0,
             floorBytes: 1,
@@ -9879,7 +9883,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 && _options.Acks != Acks.None
                 ? requestWaveBytes
                 : null,
-            connectionCount: _options.ConnectionsPerBroker);
+            connectionCount: _options.ConnectionsPerBroker,
+            maxInFlightRequestsPerConnection: _options.MaxInFlightRequestsPerConnection,
+            wireRequestBytes: _options.MaxRequestSize);
     }
 
     /// <summary>

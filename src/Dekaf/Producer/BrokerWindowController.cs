@@ -128,9 +128,9 @@ internal sealed class BrokerWindowController
     // experiment that shows no delay gain has no business shrinking further.
     private const double DeepDescentDelayGainFactor = 0.90;
     private const double DelayGrowthTolerance = 1.25;
-    // On a multi-connection broker, a speculative down-probe is withheld while governed delay
-    // sits below this fraction of the target and callers are blocked on admission: the window
-    // is clipping demand without buying any latency the target asks for.
+    // A speculative down-probe is withheld while governed delay sits below this fraction of
+    // the target and callers are blocked on admission: the window is clipping demand without
+    // buying any latency the target asks for.
     private const double DownProbeSpareDelayFraction = 0.5;
     // An up-probe whose treatment delay grew past DelayGrowthTolerance by at least this
     // fraction of the target has materially climbed toward the target. Such growth must pay
@@ -155,6 +155,28 @@ internal sealed class BrokerWindowController
     // delay observed at probe entry cannot pass the final delay veto; aborting immediately
     // stops charging the remaining treatment epochs of standing queue to live traffic.
     private const double UpProbeAbortDelayFactor = 2.0;
+    // Requests beyond MaxInFlightRequestsPerConnection that the window keeps per connection:
+    // one sealing behind the in-flight pipeline and one filling. Anything more only waits in
+    // the ready queue behind the in-flight limit, where it adds delivery latency without
+    // adding wire goodput (#5065: a one-connection idempotent producer held 11-13 MiB of
+    // sealed batches behind a five-request wire and doubled p99).
+    private const int WireSlackRequestsPerConnection = 2;
+    // A down-probe on a broker whose callers block on admission while delay already meets the
+    // target has no latency to buy, so it must not trade goodput either. 0.99 let such probes
+    // pass on noise while blocked up-probes needed 1.00 and a delay-climb proof, which walked
+    // one-connection windows down across a steady run (#5065: -1.07 to -1.89 %/min slopes).
+    private const double BlockedOnTargetDownProbeGoodputThreshold = 1.00;
+    // A broker that descended below the on-target pipeline floor returns to that floor after
+    // this many consecutive steady epochs (~2s) with delay on target and callers blocked. The
+    // over-target delay that justified the descent is gone, and the sparse up-probes needed
+    // minutes to climb back while the broker stayed starved (#5065: 3-5 MiB windows with
+    // hundreds of thousands of admission blocks beside 16 MiB peers).
+    private const int StarvedWindowRecoveryEpochs = 4;
+    // An up-probe must not push the per-epoch delay peak past this multiple of the target
+    // (or past DelayGrowthTolerance times the baseline's peak when ambient tails are higher).
+    // The byte-weighted mean hid 20-35 ms tails beneath a 5-9 ms mean against a 10 ms
+    // target (#5065).
+    private const double UpProbeTailDelayTargetFactor = 2.0;
 
     private static readonly long s_controlIntervalTicks = Math.Max(1, Stopwatch.Frequency / 2);
     private static readonly long s_minimumRttRefreshTicks = 60 * Stopwatch.Frequency;
@@ -163,6 +185,8 @@ internal sealed class BrokerWindowController
     private readonly long _requestQuantumBytes;
     private readonly long _targetDelayTicks;
     private readonly bool _latencyGovernorEnabled;
+    private readonly int _maxInFlightRequestsPerConnection;
+    private readonly long _wireRequestBytes;
     private readonly long[] _minimumRttBySizeTicks = new long[SizeBucketCount];
     private readonly long[] _minimumRttTimestamps = new long[SizeBucketCount];
 
@@ -183,6 +207,7 @@ internal sealed class BrokerWindowController
     private double _admissionWaitEwmaTicks;
     private double _slowStartLastDelayEwmaTicks;
     private long _epochAdmissionWaitTicks;
+    private long _epochPeakDelayTicks;
     private double _maximumGoodputBytesPerSecond;
     private long _minimumRttTicks;
     private long _lastAdmissionBlockEvents;
@@ -192,6 +217,7 @@ internal sealed class BrokerWindowController
     private int _consecutiveProbeFailures;
     private bool _onTargetProbeBackoffActive;
     private int _overTargetSteadyEpochs;
+    private int _starvedWindowEpochs;
     private long _rejectedAcceleratedDescentBaseline;
     private bool _probeUsedAcceleratedDescent;
     private long _probeBaselineWindow;
@@ -207,6 +233,9 @@ internal sealed class BrokerWindowController
     private int _unqualifiedProbeEpochs;
     private double _probeGoodputTotal;
     private double _probeDelayTotalTicks;
+    private double _probeTailDelayTotalTicks;
+    private double _probeTreatmentBeforeTailDelayTicks;
+    private double _probeBaselineTailDelayTicks;
     private bool _probeSawAdmissionPressure;
 
     internal BrokerWindowController(
@@ -215,14 +244,18 @@ internal sealed class BrokerWindowController
         long capBytes,
         long initialRequestBytes,
         bool latencyGovernorEnabled = false,
-        int connectionCount = 1)
+        int connectionCount = 1,
+        int maxInFlightRequestsPerConnection = 0,
+        long wireRequestBytes = 0)
     {
         _connectionCount = ClampConnectionCount(connectionCount);
         _floorBytes = Math.Max(1, floorBytes);
-        _capBytes = Math.Max(_floorBytes, capBytes);
         _targetDelayTicks = Math.Max(1, (long)(targetSeconds * Stopwatch.Frequency));
         _requestQuantumBytes = Math.Max(_floorBytes, initialRequestBytes);
         _latencyGovernorEnabled = latencyGovernorEnabled;
+        _maxInFlightRequestsPerConnection = Math.Max(0, maxInFlightRequestsPerConnection);
+        _wireRequestBytes = Math.Max(_requestQuantumBytes, wireRequestBytes);
+        ApplyCap(capBytes);
         _slowStartActive = latencyGovernorEnabled;
         // Governor-enabled controllers slow-start from the descent floor; everything else
         // (explicit cap override, Acks.None) keeps the optimistic start unchanged.
@@ -259,10 +292,12 @@ internal sealed class BrokerWindowController
     private bool DelayOverTarget =>
         _latencyGovernorEnabled && GovernedDelayEwma > _targetDelayTicks;
 
+    internal long CapBytes => _capBytes;
+
     internal BrokerWindowDecision SetCap(long capBytes, int connectionCount = 1)
     {
-        _capBytes = Math.Max(_floorBytes, capBytes);
         _connectionCount = ClampConnectionCount(connectionCount);
+        ApplyCap(capBytes);
         if (_windowBytes > _capBytes)
         {
             _windowBytes = _capBytes;
@@ -280,6 +315,31 @@ internal sealed class BrokerWindowController
         }
 
         return CurrentDecision();
+    }
+
+    /// <summary>Applies the configured cap, bounded for governed controllers by what the wire
+    /// can carry: <c>connections * (MaxInFlightRequestsPerConnection + 2)</c> requests. Without
+    /// that bound a one-connection idempotent broker opened a 16-quantum window and probed it
+    /// to 18 quanta in front of a five-request pipeline, so the excess waited in the ready
+    /// queue (#5065). Ungoverned controllers (cap override, Acks.None) keep the cap they were
+    /// given.</summary>
+    private void ApplyCap(long capBytes)
+    {
+        long cap = capBytes;
+        if (_latencyGovernorEnabled && _maxInFlightRequestsPerConnection > 0)
+        {
+            long requestsPerConnection =
+                (long)_maxInFlightRequestsPerConnection + WireSlackRequestsPerConnection;
+            long wireRequests = requestsPerConnection > long.MaxValue / _connectionCount
+                ? long.MaxValue
+                : requestsPerConnection * _connectionCount;
+            long wireCeiling = _wireRequestBytes > long.MaxValue / wireRequests
+                ? long.MaxValue
+                : _wireRequestBytes * wireRequests;
+            cap = Math.Min(cap, wireCeiling);
+        }
+
+        _capBytes = Math.Max(_floorBytes, cap);
     }
 
     /// <summary>
@@ -328,6 +388,7 @@ internal sealed class BrokerWindowController
             _controlledDelayEwmaTicks,
             controlledDelayTicks);
 
+        _epochPeakDelayTicks = Math.Max(_epochPeakDelayTicks, controlledDelayTicks);
         _epochBytes = SaturatingAdd(_epochBytes, logicalBytes);
         _epochLoaded |= !appLimited;
         if (admissionGeneration == _generation)
@@ -389,6 +450,7 @@ internal sealed class BrokerWindowController
         double controlledDelayTicks = (generationQualified
             ? _epochCurrentGenerationDelayByteTicks / _epochCurrentGenerationBytes
             : _controlledDelayEwmaTicks) + epochAdmissionDelayTicks;
+        double tailDelayTicks = _epochPeakDelayTicks + epochAdmissionDelayTicks;
         bool admissionPressure = admissionBlockEvents != _lastAdmissionBlockEvents;
         // Occupancy is a demand signal, not a floor. A floor would make the lower-window
         // treatment impossible to test; the 99% goodput guard below reverts a harmful probe
@@ -426,7 +488,7 @@ internal sealed class BrokerWindowController
         {
             BrokerWindowPhase.Steady => UpdateSteady(demand, admissionPressure),
             BrokerWindowPhase.ProbeUp or BrokerWindowPhase.ProbeDown =>
-                EvaluateCapacityProbe(goodput, controlledDelayTicks),
+                EvaluateCapacityProbe(goodput, controlledDelayTicks, tailDelayTicks),
             _ => CurrentDecision()
         };
     }
@@ -469,6 +531,11 @@ internal sealed class BrokerWindowController
 
         bool descentBias = DelayOverTarget;
         ClampOnTargetBackoffWhenOverTarget(descentBias);
+        if (TryRecoverStarvedWindow(descentBias, admissionPressure))
+        {
+            return CurrentDecision();
+        }
+
         if (--_epochsUntilProbe > 0)
         {
             return CurrentDecision();
@@ -524,16 +591,50 @@ internal sealed class BrokerWindowController
         _epochsUntilProbe = Math.Min(_epochsUntilProbe, AcceleratedDescentIntervalEpochs);
     }
 
-    /// <summary>A multi-connection broker whose callers block on admission while governed
-    /// delay is well under target has no latency to buy by shrinking: a down-probe there only
-    /// passes on goodput noise and walks the shared window under per-connection pipelines.
-    /// Probe upward instead, where the blocked-demand threshold and the delay-climb guard
-    /// decide whether the extra window earns its keep.</summary>
+    /// <summary>Returns a broker that descended beneath the on-target pipeline floor to that
+    /// floor once delay is back on target and callers stay blocked. The descent was justified
+    /// only by a missed target; once the target is met, a sub-floor window just clips demand
+    /// while peers keep theirs (#5065). A renewed miss descends again through goodput-guarded
+    /// experiments that must buy delay.</summary>
+    private bool TryRecoverStarvedWindow(bool delayOverTarget, bool admissionPressure)
+    {
+        long floor = OnTargetPipelineFloorBytes;
+        if (!_latencyGovernorEnabled
+            || _slowStartActive
+            || delayOverTarget
+            || !admissionPressure
+            || _windowBytes >= floor)
+        {
+            _starvedWindowEpochs = 0;
+            return false;
+        }
+
+        if (++_starvedWindowEpochs < StarvedWindowRecoveryEpochs)
+        {
+            return false;
+        }
+
+        _starvedWindowEpochs = 0;
+        SetWindow(floor);
+        _consecutiveProbeFailures = 0;
+        _onTargetProbeBackoffActive = false;
+        _rejectedAcceleratedDescentBaseline = 0;
+        _probeDownNext = false;
+        _epochsUntilProbe = ProbeIntervalEpochs;
+        return true;
+    }
+
+    /// <summary>A broker whose callers block on admission while governed delay is well under
+    /// target has no latency to buy by shrinking: a down-probe there only passes on goodput
+    /// noise and walks the window under the wire pipeline. This holds for one connection as
+    /// much as for several: one-connection brokers with 590K-921K admission blocks walked
+    /// 16 -> 9 MiB over a steady run (#5065). Probe upward instead, where the blocked-demand
+    /// threshold, the delay-climb guard and the wire ceiling decide whether the extra window
+    /// earns its keep.</summary>
     private bool WithholdSpeculativeDownProbe(bool descentBias, bool admissionPressure)
     {
         return !descentBias
             && _latencyGovernorEnabled
-            && _connectionCount > 1
             && admissionPressure
             && GovernedDelayEwma < _targetDelayTicks * DownProbeSpareDelayFraction;
     }
@@ -591,6 +692,7 @@ internal sealed class BrokerWindowController
         }
 
         _phase = phase;
+        _starvedWindowEpochs = 0;
         _probeStage = CapacityProbeStage.TreatmentBefore;
         _unqualifiedProbeEpochs = 0;
         ResetProbeExperiment();
@@ -605,7 +707,8 @@ internal sealed class BrokerWindowController
 
     private BrokerWindowDecision EvaluateCapacityProbe(
         double goodput,
-        double controlledDelayTicks)
+        double controlledDelayTicks,
+        double tailDelayTicks)
     {
         if (_probeSettleEpochsRemaining > 0)
         {
@@ -630,9 +733,11 @@ internal sealed class BrokerWindowController
         if (!TryCompleteProbeEvaluation(
                 goodput,
                 controlledDelayTicks,
+                tailDelayTicks,
                 requiredEpochs,
                 out double averageGoodput,
-                out double averageControlledDelayTicks))
+                out double averageControlledDelayTicks,
+                out double averageTailDelayTicks))
         {
             return CurrentDecision();
         }
@@ -641,6 +746,7 @@ internal sealed class BrokerWindowController
         {
             _probeTreatmentBeforeGoodput = averageGoodput;
             _probeTreatmentBeforeDelayTicks = averageControlledDelayTicks;
+            _probeTreatmentBeforeTailDelayTicks = averageTailDelayTicks;
             _probeStage = CapacityProbeStage.Baseline;
             _probeSettleEpochsRemaining = ProbeSettleEpochs;
             SetWindow(_probeBaselineWindow);
@@ -651,6 +757,7 @@ internal sealed class BrokerWindowController
         {
             _probeBaselineGoodput = averageGoodput;
             _probeBaselineDelayTicks = averageControlledDelayTicks;
+            _probeBaselineTailDelayTicks = averageTailDelayTicks;
             _probeStage = CapacityProbeStage.TreatmentAfter;
             _probeSettleEpochsRemaining = ProbeSettleEpochs;
             SetWindow(_probeCandidateWindow);
@@ -660,6 +767,8 @@ internal sealed class BrokerWindowController
         double treatmentGoodput = (_probeTreatmentBeforeGoodput + averageGoodput) / 2;
         double treatmentDelayTicks =
             (_probeTreatmentBeforeDelayTicks + averageControlledDelayTicks) / 2;
+        double treatmentTailDelayTicks =
+            (_probeTreatmentBeforeTailDelayTicks + averageTailDelayTicks) / 2;
         bool probingUp = _phase == BrokerWindowPhase.ProbeUp;
         double delayLimit = Math.Max(
             _targetDelayTicks,
@@ -670,8 +779,16 @@ internal sealed class BrokerWindowController
             && treatmentDelayTicks > _probeBaselineDelayTicks * DelayGrowthTolerance
             && treatmentDelayTicks - _probeBaselineDelayTicks
                 >= _targetDelayTicks * UpProbeDelayClimbTargetFraction;
+        // Growth must not inflate the delay tail past the target the mean hides it under;
+        // ambient tails present in the baseline only veto growth that worsens them further.
+        bool tailClimbed = probingUp
+            && treatmentTailDelayTicks > Math.Max(
+                _targetDelayTicks * UpProbeTailDelayTargetFactor,
+                _probeBaselineTailDelayTicks * DelayGrowthTolerance);
         double goodputThreshold = !probingUp
-            ? DownProbeGoodputThreshold
+            ? _probeSawAdmissionPressure && _probeBaselineDelayTicks <= _targetDelayTicks
+                ? BlockedOnTargetDownProbeGoodputThreshold
+                : DownProbeGoodputThreshold
             : delayClimbed
                 ? Math.Max(
                     UpProbeGoodputThreshold,
@@ -686,7 +803,7 @@ internal sealed class BrokerWindowController
         // that only converts in-window queueing into blocked callers shows no delay gain and
         // fails deep descent, while growth that manufactures queueing trips the delay veto.
         bool succeeded = treatmentGoodput >= _probeBaselineGoodput * goodputThreshold
-            && (!probingUp || treatmentDelayTicks <= delayLimit)
+            && (!probingUp || (treatmentDelayTicks <= delayLimit && !tailClimbed))
             && (!deepDescent
                 || (_probeBaselineDelayTicks > _targetDelayTicks
                     && treatmentDelayTicks
@@ -759,14 +876,17 @@ internal sealed class BrokerWindowController
         _probeEvaluationCount = 0;
         _probeGoodputTotal = 0;
         _probeDelayTotalTicks = 0;
+        _probeTailDelayTotalTicks = 0;
     }
 
     private void ResetProbeExperiment()
     {
         _probeTreatmentBeforeGoodput = 0;
         _probeTreatmentBeforeDelayTicks = 0;
+        _probeTreatmentBeforeTailDelayTicks = 0;
         _probeBaselineGoodput = 0;
         _probeBaselineDelayTicks = 0;
+        _probeBaselineTailDelayTicks = 0;
         _probeSettleEpochsRemaining = 0;
         _probeSawAdmissionPressure = false;
         ResetProbeEvaluation();
@@ -775,22 +895,27 @@ internal sealed class BrokerWindowController
     private bool TryCompleteProbeEvaluation(
         double goodput,
         double controlledDelayTicks,
+        double tailDelayTicks,
         int requiredEpochs,
         out double averageGoodput,
-        out double averageControlledDelayTicks)
+        out double averageControlledDelayTicks,
+        out double averageTailDelayTicks)
     {
         _probeEvaluationCount++;
         _probeGoodputTotal += goodput;
         _probeDelayTotalTicks += controlledDelayTicks;
+        _probeTailDelayTotalTicks += tailDelayTicks;
         if (_probeEvaluationCount < requiredEpochs)
         {
             averageGoodput = 0;
             averageControlledDelayTicks = 0;
+            averageTailDelayTicks = 0;
             return false;
         }
 
         averageGoodput = _probeGoodputTotal / _probeEvaluationCount;
         averageControlledDelayTicks = _probeDelayTotalTicks / _probeEvaluationCount;
+        averageTailDelayTicks = _probeTailDelayTotalTicks / _probeEvaluationCount;
         ResetProbeEvaluation();
         return true;
     }
@@ -889,6 +1014,7 @@ internal sealed class BrokerWindowController
         _epochCurrentGenerationBytes = 0;
         _epochCurrentGenerationDelayByteTicks = 0;
         _epochAdmissionWaitTicks = 0;
+        _epochPeakDelayTicks = 0;
         _epochLoaded = false;
     }
 
