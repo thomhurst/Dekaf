@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Reflection;
 using Dekaf.Admin;
 using Dekaf.Compression;
 using Dekaf.Compression.Zstd;
@@ -218,22 +216,17 @@ public sealed class MissingCompressionCodecTests(KafkaTestContainer kafka) : Kaf
 
     private static RegistryRestore DefaultRegistryWithoutZstd()
     {
-        var codecs = (ConcurrentDictionary<CompressionType, ICompressionCodec>)typeof(CompressionCodecRegistry)
-            .GetField("_codecs", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(CompressionCodecRegistry.Default)!;
-        codecs.TryRemove(CompressionType.Zstd, out ICompressionCodec? removed);
-        return new RegistryRestore(codecs, removed);
+        CompressionCodecRegistry.Default.TryUnregister(CompressionType.Zstd, out ICompressionCodec? removed);
+        return new RegistryRestore(removed);
     }
 
-    private readonly struct RegistryRestore(
-        ConcurrentDictionary<CompressionType, ICompressionCodec> codecs,
-        ICompressionCodec? removed) : IDisposable
+    private readonly struct RegistryRestore(ICompressionCodec? removed) : IDisposable
     {
         public void Dispose()
         {
             if (removed is not null)
             {
-                codecs[removed.Type] = removed;
+                CompressionCodecRegistry.Default.Register(removed);
             }
         }
     }

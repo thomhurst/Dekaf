@@ -136,9 +136,112 @@ public class GzipCompressionCodecTests
         await Assert.That(decompressedBuffer.WrittenSpan.ToArray()).IsEquivalentTo(expectedData);
     }
 
+    [Test]
+    public async Task GzipCompressionCodec_Decompress_MultiSegmentCompressedInput_RoundTrips()
+    {
+        var codec = new GzipCompressionCodec();
+        byte[] original = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("multi-segment gzip input ", 400)));
+        var compressedBuffer = new ArrayBufferWriter<byte>();
+        codec.Compress(new ReadOnlySequence<byte>(original), compressedBuffer);
+        byte[] compressed = compressedBuffer.WrittenSpan.ToArray();
+
+        int split = compressed.Length / 3;
+        var first = new TestMemorySegment(compressed.AsMemory(0, split));
+        TestMemorySegment second = first.Append(compressed.AsMemory(split, split));
+        TestMemorySegment third = second.Append(compressed.AsMemory(2 * split));
+        var sequence = new ReadOnlySequence<byte>(first, 0, third, third.Memory.Length);
+
+        var decompressed = new ArrayBufferWriter<byte>();
+        codec.Decompress(sequence, decompressed);
+
+        await Assert.That(decompressed.WrittenSpan.ToArray()).IsEquivalentTo(original);
+    }
+
+    #endregion
+
+    #region Buffer Growth Tests
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(100)]
+    [Arguments(8191)]
+    [Arguments(100_000)]
+    public async Task GzipCompressionCodec_Decompress_IntoExactlySizedWriter_DoesNotGrow(int length)
+    {
+        var codec = new GzipCompressionCodec();
+        byte[] original = new byte[length];
+        new Random(length).NextBytes(original.AsSpan(0, length / 2));
+        var compressedBuffer = new ArrayBufferWriter<byte>();
+        codec.Compress(new ReadOnlySequence<byte>(original), compressedBuffer);
+
+        var decompressed = new ArrayBufferWriter<byte>(length);
+        codec.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressed);
+
+        await Assert.That(decompressed.WrittenSpan.ToArray()).IsEquivalentTo(original);
+        await Assert.That(decompressed.Capacity).IsEqualTo(length);
+    }
+
+    [Test]
+    public async Task GzipCompressionCodec_Decompress_IntoSmallWriter_GrowsAndRoundTrips()
+    {
+        var codec = new GzipCompressionCodec();
+        byte[] original = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("grow the destination ", 5000)));
+        var compressedBuffer = new ArrayBufferWriter<byte>();
+        codec.Compress(new ReadOnlySequence<byte>(original), compressedBuffer);
+
+        var decompressed = new ArrayBufferWriter<byte>(16);
+        codec.Decompress(new ReadOnlySequence<byte>(compressedBuffer.WrittenMemory), decompressed);
+
+        await Assert.That(decompressed.WrittenSpan.ToArray()).IsEquivalentTo(original);
+    }
+
+    #endregion
+
+    #region Wrapper Reuse Tests
+
+    [Test]
+    public async Task GzipCompressionCodec_AfterFailedCompressAndDecompress_NextBatchesRoundTrip()
+    {
+        var codec = new GzipCompressionCodec();
+        byte[] original = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("reused wrapper ", 300)));
+
+        // A failure part-way through must not leave the per-thread wrappers pointing at the old buffers.
+        Action failCompress = () => codec.Compress(new ReadOnlySequence<byte>(original), new ThrowingBufferWriter());
+        Action failDecompress = () => codec.Decompress(new ReadOnlySequence<byte>([0x1f, 0x8b, 0x08, 0xff]), new ArrayBufferWriter<byte>());
+        await Assert.That(failCompress).Throws<InvalidOperationException>();
+        await Assert.That(failDecompress).Throws<Exception>();
+
+        for (int i = 0; i < 3; i++)
+        {
+            var compressed = new ArrayBufferWriter<byte>();
+            codec.Compress(new ReadOnlySequence<byte>(original), compressed);
+            var decompressed = new ArrayBufferWriter<byte>();
+            codec.Decompress(new ReadOnlySequence<byte>(compressed.WrittenMemory), decompressed);
+            await Assert.That(decompressed.WrittenSpan.ToArray()).IsEquivalentTo(original);
+        }
+    }
+
     #endregion
 
     #region Helper Classes
+
+    private sealed class ThrowingBufferWriter : IBufferWriter<byte>
+    {
+        public void Advance(int count)
+        {
+            throw new InvalidOperationException("Destination refused the write.");
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            return new byte[Math.Max(sizeHint, 1)];
+        }
+
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            return new byte[Math.Max(sizeHint, 1)];
+        }
+    }
 
     private sealed class TestMemorySegment : ReadOnlySequenceSegment<byte>
     {

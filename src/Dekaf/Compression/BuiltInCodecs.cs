@@ -87,25 +87,40 @@ public sealed class GzipCompressionCodec : ICompressionCodecWithLevel
 
     public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
-        using var outputStream = new BufferWriterStream(destination);
-        using var gzipStream = new GZipStream(outputStream, _compressionLevel, leaveOpen: true);
-
-        foreach (ReadOnlyMemory<byte> segment in source)
+        var outputStream = BufferWriterStream.Rent(destination);
+        try
         {
+            // Disposing the GZipStream writes the trailer, so it must finish before the wrapper is returned.
+            using var gzipStream = new GZipStream(outputStream, _compressionLevel, leaveOpen: true);
+
+            foreach (ReadOnlyMemory<byte> segment in source)
+            {
 #if NETSTANDARD2_0
-            WriteSegment(gzipStream, segment);
+                WriteSegment(gzipStream, segment);
 #else
-            gzipStream.Write(segment.Span);
+                gzipStream.Write(segment.Span);
 #endif
+            }
+        }
+        finally
+        {
+            BufferWriterStream.Return(outputStream);
         }
     }
 
     public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
-        using var inputStream = new ReadOnlySequenceStream(source);
-        using var gzipStream = new GZipStream(inputStream, CompressionMode.Decompress);
+        var inputStream = ReadOnlySequenceStream.Rent(source);
+        try
+        {
+            using var gzipStream = new GZipStream(inputStream, CompressionMode.Decompress, leaveOpen: true);
 
-        CompressionStreamCopy.CopyToBufferWriter(gzipStream, destination);
+            CompressionStreamCopy.CopyToBufferWriter(gzipStream, destination);
+        }
+        finally
+        {
+            ReadOnlySequenceStream.Return(inputStream);
+        }
     }
 
 #if NETSTANDARD2_0
@@ -136,6 +151,11 @@ internal static class CompressionStreamCopy
 {
     private const int BufferSize = 8192;
 
+#if !NETSTANDARD2_0
+    // Below this much free room, read into a stack probe instead of the writer.
+    private const int MinimumReadSize = 256;
+#endif
+
     internal static void CopyToBufferWriter(
         Stream source,
         IBufferWriter<byte> destination,
@@ -162,16 +182,38 @@ internal static class CompressionStreamCopy
             ArrayPool<byte>.Shared.Return(buffer);
         }
 #else
+        // Fill the room the writer already has before asking it to grow. With little room left, read
+        // into a small stack probe first: the stream's end then never forces a grow-and-copy of the
+        // whole output just to learn that nothing more is coming, and a short tail that fits the room
+        // left still lands without one.
+        Span<byte> probe = stackalloc byte[MinimumReadSize];
+        int room = destination.GetSpan().Length;
         while (true)
         {
-            Span<byte> span = destination.GetSpan(BufferSize);
-            int bytesRead = Read(source, span, invalidDataMessage);
-            if (bytesRead == 0)
+            if (room >= MinimumReadSize)
+            {
+                Span<byte> span = destination.GetSpan();
+                int bytesRead = Read(source, span, invalidDataMessage);
+                if (bytesRead == 0)
+                {
+                    break;
+                }
+
+                destination.Advance(bytesRead);
+                room = span.Length - bytesRead;
+                continue;
+            }
+
+            int probed = Read(source, probe, invalidDataMessage);
+            if (probed == 0)
             {
                 break;
             }
 
-            destination.Advance(bytesRead);
+            Span<byte> target = probed <= room ? destination.GetSpan() : destination.GetSpan(BufferSize);
+            probe.Slice(0, probed).CopyTo(target);
+            destination.Advance(probed);
+            room = target.Length - probed;
         }
 #endif
     }
@@ -208,11 +250,36 @@ internal static class CompressionStreamCopy
 /// </summary>
 internal sealed class BufferWriterStream : Stream
 {
-    private readonly IBufferWriter<byte> _writer;
+    // Single-slot cache: a nested rent allocates another wrapper instead of sharing live state.
+    [ThreadStatic]
+    private static BufferWriterStream? s_threadCachedStream;
+
+    private IBufferWriter<byte>? _writer;
 
     public BufferWriterStream(IBufferWriter<byte> writer)
     {
         _writer = writer;
+    }
+
+    /// <summary>Takes this thread's cached wrapper, or allocates one, writing to <paramref name="writer"/>.</summary>
+    internal static BufferWriterStream Rent(IBufferWriter<byte> writer)
+    {
+        BufferWriterStream? stream = s_threadCachedStream;
+        if (stream is null)
+        {
+            return new BufferWriterStream(writer);
+        }
+
+        s_threadCachedStream = null;
+        stream._writer = writer;
+        return stream;
+    }
+
+    /// <summary>Drops the writer reference and caches <paramref name="stream"/> for this thread's next batch.</summary>
+    internal static void Return(BufferWriterStream stream)
+    {
+        stream._writer = null;
+        s_threadCachedStream = stream;
     }
 
     public override bool CanRead => false;
@@ -252,17 +319,19 @@ internal sealed class BufferWriterStream : Stream
 
     public override void Write(byte[] buffer, int offset, int count)
     {
-        Span<byte> span = _writer.GetSpan(count);
+        IBufferWriter<byte> writer = _writer!;
+        Span<byte> span = writer.GetSpan(count);
         buffer.AsSpan(offset, count).CopyTo(span);
-        _writer.Advance(count);
+        writer.Advance(count);
     }
 
 #if !NETSTANDARD2_0
     public override void Write(ReadOnlySpan<byte> buffer)
     {
-        Span<byte> span = _writer.GetSpan(buffer.Length);
+        IBufferWriter<byte> writer = _writer!;
+        Span<byte> span = writer.GetSpan(buffer.Length);
         buffer.CopyTo(span);
-        _writer.Advance(buffer.Length);
+        writer.Advance(buffer.Length);
     }
 #endif
 }
@@ -272,13 +341,51 @@ internal sealed class BufferWriterStream : Stream
 /// </summary>
 internal sealed class ReadOnlySequenceStream : Stream
 {
-    private readonly ReadOnlySequence<byte> _sequence;
+    // Single-slot cache: a nested rent allocates another wrapper instead of sharing live state.
+    [ThreadStatic]
+    private static ReadOnlySequenceStream? s_threadCachedStream;
+
+    private ReadOnlySequence<byte> _sequence;
     private SequencePosition _position;
+
+    // Fetched batches are almost always one segment: read it by offset, without slicing the sequence.
+    private ReadOnlyMemory<byte> _singleSegment;
+    private int _singleSegmentOffset;
+    private bool _isSingleSegment;
 
     public ReadOnlySequenceStream(ReadOnlySequence<byte> sequence)
     {
+        Reset(sequence);
+    }
+
+    /// <summary>Takes this thread's cached wrapper, or allocates one, reading <paramref name="sequence"/>.</summary>
+    internal static ReadOnlySequenceStream Rent(ReadOnlySequence<byte> sequence)
+    {
+        ReadOnlySequenceStream? stream = s_threadCachedStream;
+        if (stream is null)
+        {
+            return new ReadOnlySequenceStream(sequence);
+        }
+
+        s_threadCachedStream = null;
+        stream.Reset(sequence);
+        return stream;
+    }
+
+    /// <summary>Drops the sequence reference and caches <paramref name="stream"/> for this thread's next batch.</summary>
+    internal static void Return(ReadOnlySequenceStream stream)
+    {
+        stream.Reset(default);
+        s_threadCachedStream = stream;
+    }
+
+    private void Reset(ReadOnlySequence<byte> sequence)
+    {
         _sequence = sequence;
         _position = sequence.Start;
+        _isSingleSegment = sequence.IsSingleSegment;
+        _singleSegment = _isSingleSegment ? sequence.First : default;
+        _singleSegmentOffset = 0;
     }
 
     public override bool CanRead => true;
@@ -289,7 +396,9 @@ internal sealed class ReadOnlySequenceStream : Stream
     {
         get
         {
-            return _sequence.Slice(_sequence.Start, _position).Length;
+            return _isSingleSegment
+                ? _singleSegmentOffset
+                : _sequence.Slice(_sequence.Start, _position).Length;
         }
         set
         {
@@ -303,14 +412,35 @@ internal sealed class ReadOnlySequenceStream : Stream
 
     public override int Read(byte[] buffer, int offset, int count)
     {
+        return ReadCore(buffer.AsSpan(offset, count));
+    }
+
+#if !NETSTANDARD2_0
+    public override int Read(Span<byte> buffer)
+    {
+        return ReadCore(buffer);
+    }
+#endif
+
+    private int ReadCore(Span<byte> buffer)
+    {
+        if (_isSingleSegment)
+        {
+            ReadOnlySpan<byte> remainingSpan = _singleSegment.Span.Slice(_singleSegmentOffset);
+            int count = Math.Min(buffer.Length, remainingSpan.Length);
+            remainingSpan.Slice(0, count).CopyTo(buffer);
+            _singleSegmentOffset += count;
+            return count;
+        }
+
         ReadOnlySequence<byte> remaining = _sequence.Slice(_position);
         if (remaining.IsEmpty)
         {
             return 0;
         }
 
-        int toRead = (int)Math.Min(count, remaining.Length);
-        remaining.Slice(0, toRead).CopyTo(buffer.AsSpan(offset));
+        int toRead = (int)Math.Min(buffer.Length, remaining.Length);
+        remaining.Slice(0, toRead).CopyTo(buffer);
         _position = _sequence.GetPosition(toRead, _position);
         return toRead;
     }

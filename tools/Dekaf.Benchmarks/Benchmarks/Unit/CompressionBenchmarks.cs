@@ -15,7 +15,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
 /// Compression codec benchmarks.
-/// Tests Snappy codecs and producer precompression buffer ownership across codecs.
+/// Tests Snappy codecs, producer precompression buffer ownership across codecs, and fetched batch reads.
 /// </summary>
 [MemoryDiagnoser]
 [ThroughputJob]
@@ -37,9 +37,12 @@ public class CompressionBenchmarks
     private Action _lz45MB = null!;
     private Action _snappy1MB = null!;
     private Action _snappy5MB = null!;
+    private Action _gzip1MB = null!;
     private CompressionCodecRegistry _registry = null!;
     private byte[] _zstdBatchWire = null!;
     private PooledResponseMemory _zstdBatchFrame = null!;
+    private byte[] _gzipBatchWire = null!;
+    private PooledResponseMemory _gzipBatchFrame = null!;
     private Dekaf.Consumer.FetchBufferMemoryPool _fetchBudget = null!;
 
     [GlobalSetup]
@@ -62,9 +65,12 @@ public class CompressionBenchmarks
         _lz45MB = BindPreCompression(_batch5MB, registry, CompressionType.Lz4, data5MB);
         _snappy1MB = BindPreCompression(_batch1MB, registry, CompressionType.Snappy, data1MB);
         _snappy5MB = BindPreCompression(_batch5MB, registry, CompressionType.Snappy, data5MB);
+        _gzip1MB = BindPreCompression(_batch1MB, registry, CompressionType.Gzip, data1MB);
         _registry = registry;
-        _zstdBatchWire = CreateZstdBatchWire(registry);
+        _zstdBatchWire = CreateBatchWire(registry, CompressionType.Zstd);
         _zstdBatchFrame = PooledResponseMemory.Create(_zstdBatchWire, _zstdBatchWire.Length, isPooled: false, offset: 0);
+        _gzipBatchWire = CreateBatchWire(registry, CompressionType.Gzip);
+        _gzipBatchFrame = PooledResponseMemory.Create(_gzipBatchWire, _gzipBatchWire.Length, isPooled: false, offset: 0);
         _fetchBudget = new Dekaf.Consumer.FetchBufferMemoryPool(100L * 1024 * 1024);
 
         _outputBuffer = new ArrayBufferWriter<byte>(2 * 1024 * 1024);
@@ -152,21 +158,39 @@ public class CompressionBenchmarks
         return PreCompressAndReturn(_batch5MB, _snappy5MB);
     }
 
+    // Gzip is the built-in codec: this covers the registry lookup and the per-batch stream wrappers.
+    [Benchmark]
+    public int Gzip_PreCompress_1MB()
+    {
+        return PreCompressAndReturn(_batch1MB, _gzip1MB);
+    }
+
     // A fetched zstd batch of 256 KiB records data, read the way fetch parsing reads it: inside the
     // response parsing scope, decompressed into a pooled buffer charged to the fetch budget, returned
     // and released on dispose. Per batch.
     [Benchmark]
     public long Zstd_FetchedBatchRead()
     {
+        return ReadFetchedBatch(_zstdBatchFrame, _zstdBatchWire);
+    }
+
+    [Benchmark]
+    public long Gzip_FetchedBatchRead()
+    {
+        return ReadFetchedBatch(_gzipBatchFrame, _gzipBatchWire);
+    }
+
+    private long ReadFetchedBatch(PooledResponseMemory frame, byte[] wire)
+    {
         using ResponseParsingContext.ParsingScope scope = ResponseParsingContext.SetPooledMemory(
-            _zstdBatchFrame,
+            frame,
             decompressedBudget: _fetchBudget);
-        var reader = new KafkaProtocolReader(_zstdBatchWire);
+        var reader = new KafkaProtocolReader(wire);
         using var batch = RecordBatch.Read(ref reader, _registry);
         return batch.BaseOffset;
     }
 
-    private static byte[] CreateZstdBatchWire(CompressionCodecRegistry registry)
+    private static byte[] CreateBatchWire(CompressionCodecRegistry registry, CompressionType compression)
     {
         var records = new Record[256];
         byte[] value = GenerateMixedData(1024);
@@ -184,7 +208,7 @@ public class CompressionBenchmarks
             Records = records
         };
         var writer = new ArrayBufferWriter<byte>();
-        batch.Write(writer, CompressionType.Zstd, registry);
+        batch.Write(writer, compression, registry);
         return writer.WrittenSpan.ToArray();
     }
 
@@ -202,6 +226,7 @@ public class CompressionBenchmarks
         _batch1MB.Dispose();
         _batch5MB.Dispose();
         _zstdBatchFrame.Dispose();
+        _gzipBatchFrame.Dispose();
         _fetchBudget.Dispose();
     }
 
