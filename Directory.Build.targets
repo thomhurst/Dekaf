@@ -17,4 +17,21 @@
   <PropertyGroup Condition="'$([MSBuild]::GetTargetFrameworkIdentifier($(TargetFramework)))' == '.NETCoreApp' and $([MSBuild]::VersionGreaterThanOrEquals($([MSBuild]::GetTargetFrameworkVersion($(TargetFramework))), '11.0'))">
     <Features>$(Features);runtime-async=on</Features>
   </PropertyGroup>
+
+  <!--
+    BenchmarkDotNet builds a generated project in tools/Dekaf.Benchmarks/.bdn/<id>, which it empties
+    before every run, and passes ArtifactsPath into that folder as a global property. Every project it
+    references, transitive ones included, would then compile from scratch on each run: about 150 s on a
+    hosted runner, three to six times per performance-gate job. Dropping ArtifactsPath at the references
+    of the benchmark project and of the generated one lets them resolve to their normal bin/obj outputs,
+    which a prior `dotnet build -c Release` leaves up to date.
+  -->
+  <PropertyGroup>
+    <_DekafBenchmarksDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', 'tools', 'Dekaf.Benchmarks'))</_DekafBenchmarksDirectory>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)').StartsWith('$(_DekafBenchmarksDirectory)'))">
+    <ProjectReference>
+      <UndefineProperties>%(UndefineProperties);ArtifactsPath</UndefineProperties>
+    </ProjectReference>
+  </ItemDefinitionGroup>
 </Project>

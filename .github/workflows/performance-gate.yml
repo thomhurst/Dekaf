@@ -53,9 +53,13 @@ env:
   # Identical in every phase: about 15 s per case per phase, so a 16-case class measures all three
   # phases in about 12 minutes and the two controls stay minutes apart. Do not shorten the counts:
   # re-scoring past gate runs with 7 iterations, or 3 warmups and 7 iterations, missed regressions the
-  # repeat had confirmed on noisy async cases. --keepFiles keeps BenchmarkDotNet's generated project,
-  # so A2 and the repeat phases build incrementally instead of spending about 135 s each recompiling.
-  BDN_SETTINGS: '--warmupCount 10 --iterationCount 15 --iterationTime 500 --launchCount 1 --outliers DontRemove --exporters fulljson --buildTimeout 900 --keepFiles'
+  # repeat had confirmed on noisy async cases.
+  BDN_SETTINGS: '--warmupCount 10 --iterationCount 15 --iterationTime 500 --launchCount 1 --outliers DontRemove --exporters fulljson --buildTimeout 900'
+  # Analyzers are about two thirds of the compile time and do not change the emitted assemblies (source
+  # generators still run). As an environment variable it also reaches BenchmarkDotNet's per-phase build of
+  # its generated project, which then finds the product assemblies up to date instead of recompiling them.
+  # Directory.Build.targets keeps that build on the normal bin/obj outputs.
+  RunAnalyzers: 'false'
   ITERATIONS: '15'
 jobs:
   plan:
@@ -145,11 +149,13 @@ jobs:
     if: needs.plan.result == 'success' && needs.plan.outputs.applicable == 'true'
     runs-on: ubuntu-latest
     # About 30 s per case per phase including BenchmarkDotNet overhead; a 16-case class with a
-    # repeated regression needs roughly 50 minutes.
+    # repeated regression needs roughly 40 minutes.
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      max-parallel: 8
+      # A PR that touches several hot-path directories selects up to about 12 classes. Running them
+      # all at once keeps the run to one wave instead of two.
+      max-parallel: 12
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       GATE: ${{ github.workspace }}/gate

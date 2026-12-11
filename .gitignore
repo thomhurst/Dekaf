@@ -99,6 +99,8 @@ __pycache__/
 
 # BenchmarkDotNet logs
 BenchmarkDotNet.Artifacts/
+# BenchmarkDotNet's generated projects, beside the benchmark project
+.bdn/
 benchmark-results/**/*.log
 tools/Dekaf.Benchmarks/BenchmarkResults/**/*.log
 

@@ -16,6 +16,9 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   ContinuousIntegrationBuild: true
   Deterministic: true
+  # Analyzers do not change the emitted assemblies and are most of the compile time, here and in
+  # BenchmarkDotNet's build of its generated project for each run.
+  RunAnalyzers: false
 
 # Manual workflow_dispatch runs share one group per ref and are never cancelled.
 concurrency:
