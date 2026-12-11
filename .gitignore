@@ -99,6 +99,10 @@ __pycache__/
 
 # BenchmarkDotNet logs
 BenchmarkDotNet.Artifacts/
+# BenchmarkDotNet's generated projects, beside the benchmark project
+.bdn/
+# The performance gate's throwaway solution for BenchmarkDotNet's project lookup
+GateBenchmarkExecution.sln
 benchmark-results/**/*.log
 tools/Dekaf.Benchmarks/BenchmarkResults/**/*.log
 
