@@ -932,6 +932,24 @@ public sealed partial class KafkaConnection :
         return _telemetryMetricCollector ?? supplied ?? (request as IClientTelemetrySource)?.TelemetryMetricCollector;
     }
 
+    /// <summary>
+    /// Returns a start timestamp only when a subscribed metric reads this request's latency;
+    /// zero otherwise, so unrequested telemetry costs no clock read.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long GetTelemetryStartTimestamp<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>(
+        ClientTelemetryMetricCollector? collector)
+        where TRequest : IKafkaRequest<TResponse>
+        where TResponse : IKafkaResponse
+    {
+        return collector is not null &&
+            collector.ShouldRecordRequestLatency(KafkaMessageMetadata<TRequest, TResponse>.ApiKey)
+            ? Stopwatch.GetTimestamp()
+            : 0;
+    }
+
     private void RecordClientTelemetry<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TRequest,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] TResponse>(ClientTelemetryMetricCollector? collector,
@@ -944,7 +962,12 @@ public sealed partial class KafkaConnection :
             return;
         }
 
-        collector.RecordRequestLatency(BrokerId, started, KafkaMessageMetadata<TRequest, TResponse>.ApiKey);
+        // Zero means no subscribed metric read this request's latency when it was sent.
+        if (started != 0)
+        {
+            collector.RecordRequestLatency(BrokerId, started, KafkaMessageMetadata<TRequest, TResponse>.ApiKey);
+        }
+
         // Owned pools record throttle through BrokerThrottleState. A shared pool
         // has no collector there; attribute this response to its logical client.
         if (_telemetryMetricCollector is null && BrokerThrottlePolicy.ShouldClientThrottle(
@@ -1222,8 +1245,9 @@ public sealed partial class KafkaConnection :
 
                 try
                 {
-                    long telemetryStartTimestamp = GetTelemetryMetricCollector(request, observation.TelemetryMetricCollector) is null
-                        ? 0 : Stopwatch.GetTimestamp();
+                    ClientTelemetryMetricCollector? telemetryCollector =
+                        GetTelemetryMetricCollector(request, observation.TelemetryMetricCollector);
+                    long telemetryStartTimestamp = GetTelemetryStartTimestamp<TRequest, TResponse>(telemetryCollector);
 
                     // Write phase
                     LogSendingRequest(KafkaMessageMetadata<TRequest, TResponse>.ApiKey, correlationId, apiVersion, _host, _port);
@@ -1247,8 +1271,7 @@ public sealed partial class KafkaConnection :
                         pending, correlationId, apiVersion, callerOwnsTimeout: false, cancellationToken).ConfigureAwait(false);
                     TouchSuccessful();
                     RecordClientTelemetry<TRequest, TResponse>(
-                        GetTelemetryMetricCollector(request, observation.TelemetryMetricCollector),
-                        response, apiVersion, telemetryStartTimestamp);
+                        telemetryCollector, response, apiVersion, telemetryStartTimestamp);
                     return response;
                 }
                 catch (Exception ex)
@@ -1754,7 +1777,9 @@ public sealed partial class KafkaConnection :
 
                 try
                 {
-                    long telemetryStartTimestamp = GetTelemetryMetricCollector(request, observation.TelemetryMetricCollector) is null ? 0 : Stopwatch.GetTimestamp();
+                    ClientTelemetryMetricCollector? telemetryCollector =
+                        GetTelemetryMetricCollector(request, observation.TelemetryMetricCollector);
+                    long telemetryStartTimestamp = GetTelemetryStartTimestamp<TRequest, TResponse>(telemetryCollector);
 
                     await PreSerializeAndWriteCoreAsync<TRequest, TResponse, TObservation>(
                             request,
@@ -1773,7 +1798,7 @@ public sealed partial class KafkaConnection :
                         apiVersion,
                         callerOwnsTimeout,
                         telemetryStartTimestamp,
-                        GetTelemetryMetricCollector(request, observation.TelemetryMetricCollector),
+                        telemetryCollector,
                         cancellationToken);
                 }
                 catch (Exception ex)

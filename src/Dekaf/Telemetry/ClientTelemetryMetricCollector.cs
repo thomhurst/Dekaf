@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Dekaf.Protocol;
 
 namespace Dekaf.Telemetry;
@@ -109,6 +110,9 @@ internal sealed class ClientTelemetryMetricCollector
     private long _connectionCreationDelta;
     // Terminal: once telemetry is off, no push reads connection or latency measurements.
     private int _disabled;
+    // Which built-in per-request measurements a push can still read. Every request and
+    // response reads it once, so unrequested metrics cost no timestamp and no atomic.
+    private int _activeMetrics;
     private long _sharedConnectionCreationPrevious;
 
     // Shared clients observe their physical pool; each collector owns its delta cursor.
@@ -137,15 +141,49 @@ internal sealed class ClientTelemetryMetricCollector
         get;
     }
 
-    internal void Subscribe(IReadOnlyList<string> prefixes)
+    /// <summary>
+    /// Narrows recording to the metrics a broker subscription requests. <paramref name="deltaTemporality"/>
+    /// selects the half (delta or cumulative) the push reads; <see langword="null"/> keeps both.
+    /// </summary>
+    internal void Subscribe(IReadOnlyList<string> prefixes, bool? deltaTemporality = null)
     {
         ShareConsumerMetrics?.Subscribe(prefixes);
         StandardMetrics?.Subscribe(prefixes, GetConnectionCreationTotal());
+
+        ActiveMetrics active = ActiveMetrics.None;
+        if (IsRequested(_nodeRequestLatencyAvgName, prefixes) || IsRequested(_nodeRequestLatencyMaxName, prefixes))
+        {
+            active |= ActiveMetrics.NodeRequestLatency;
+        }
+
+        if (IsRequested(_brokerThrottleTimeAvgName, prefixes) || IsRequested(_brokerThrottleTimeMaxName, prefixes))
+        {
+            active |= ActiveMetrics.BrokerThrottle;
+        }
+
+        if (active != ActiveMetrics.None)
+        {
+            active |= deltaTemporality switch
+            {
+                true => ActiveMetrics.Delta,
+                false => ActiveMetrics.Cumulative,
+                null => ActiveMetrics.Delta | ActiveMetrics.Cumulative
+            };
+        }
+
+        // Disable is terminal. The exchange fences the store before the flag read, so a
+        // subscription that races Disable cannot leave recording enabled.
+        Interlocked.Exchange(ref _activeMetrics, (int)active);
+        if (IsDisabled)
+        {
+            Volatile.Write(ref _activeMetrics, (int)ActiveMetrics.None);
+        }
     }
 
     internal void Disable()
     {
         Volatile.Write(ref _disabled, 1);
+        Volatile.Write(ref _activeMetrics, (int)ActiveMetrics.None);
         ShareConsumerMetrics?.Disable();
         StandardMetrics?.Disable();
     }
@@ -177,6 +215,24 @@ internal sealed class ClientTelemetryMetricCollector
                 ClientTelemetryClientRole.Admin or ClientTelemetryClientRole.ShareConsumer => (null, null, null, null, null),
                 _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unsupported telemetry client role")
             };
+
+        // Producer and consumer record their built-in metrics until a subscription narrows them;
+        // admin and share consumer clients export neither node latency nor broker throttle.
+        _activeMetrics = StandardMetrics is null
+            ? (int)ActiveMetrics.None
+            : (int)(ActiveMetrics.NodeRequestLatency | ActiveMetrics.BrokerThrottle |
+                ActiveMetrics.Cumulative | ActiveMetrics.Delta);
+    }
+
+    /// <summary>
+    /// Whether a request with <paramref name="apiKey"/> feeds a metric a push can read, so the
+    /// connection should take a start timestamp for it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool ShouldRecordRequestLatency(ApiKey apiKey)
+    {
+        return (Volatile.Read(ref _activeMetrics) & (int)ActiveMetrics.NodeRequestLatency) != 0 ||
+            (StandardMetrics is { } standard && standard.IsRequestMeasured(apiKey));
     }
 
     public void RegisterMetricForSubscription(ApplicationTelemetryMetric metric)
@@ -233,8 +289,19 @@ internal sealed class ClientTelemetryMetricCollector
             return;
         }
 
+        int active = Volatile.Read(ref _activeMetrics);
+        if ((active & (int)ActiveMetrics.NodeRequestLatency) == 0)
+        {
+            if (apiKey is { } standardApiKey)
+            {
+                StandardMetrics?.RecordRequest(standardApiKey, startTimestamp);
+            }
+
+            return;
+        }
+
         long elapsedTimestampTicks = Math.Max(0, Stopwatch.GetTimestamp() - startTimestamp);
-        RecordRequestLatencyTicks(brokerId, elapsedTimestampTicks);
+        RecordRequestLatencyTicks(brokerId, elapsedTimestampTicks, active);
         if (apiKey is { } key)
         {
             StandardMetrics?.RecordRequest(key, startTimestamp, elapsedTimestampTicks);
@@ -248,7 +315,16 @@ internal sealed class ClientTelemetryMetricCollector
             return;
         }
 
-        _brokerThrottleMeasurements.Record(throttleTimeMs);
+        int active = Volatile.Read(ref _activeMetrics);
+        if ((active & (int)ActiveMetrics.BrokerThrottle) != 0)
+        {
+            _brokerThrottleMeasurements.Record(throttleTimeMs, active);
+        }
+        else if (throttleTimeMs > 0)
+        {
+            // Delivery diagnostics read the maximum even when no push does.
+            _brokerThrottleMeasurements.RecordMaxObserved(throttleTimeMs);
+        }
     }
 
     internal int MaxObservedBrokerThrottleTimeMs =>
@@ -261,8 +337,14 @@ internal sealed class ClientTelemetryMetricCollector
             return;
         }
 
+        int active = Volatile.Read(ref _activeMetrics);
+        if ((active & (int)ActiveMetrics.NodeRequestLatency) == 0)
+        {
+            return;
+        }
+
         long elapsedTimestampTicks = Math.Max(0, (long)(elapsed.TotalSeconds * Stopwatch.Frequency));
-        RecordRequestLatencyTicks(brokerId, elapsedTimestampTicks);
+        RecordRequestLatencyTicks(brokerId, elapsedTimestampTicks, active);
     }
 
     public ClientTelemetryMetricSnapshot Collect(ClientTelemetrySubscription subscription)
@@ -406,17 +488,22 @@ internal sealed class ClientTelemetryMetricCollector
             };
     }
 
-    private void RecordRequestLatencyTicks(int brokerId, long elapsedTimestampTicks)
+    private void RecordRequestLatencyTicks(int brokerId, long elapsedTimestampTicks, int active)
     {
         NodeRequestLatency latency = _nodeRequestLatencies.GetOrAdd(
             brokerId,
             static _ => new NodeRequestLatency());
 
-        latency.Record(elapsedTimestampTicks);
+        latency.Record(elapsedTimestampTicks, active);
     }
 
-    private static bool IsRequested(string metricName, IReadOnlyList<string> requestedMetrics)
+    private static bool IsRequested(string? metricName, IReadOnlyList<string> requestedMetrics)
     {
+        if (metricName is null)
+        {
+            return false;
+        }
+
         for (int i = 0; i < requestedMetrics.Count; i++)
         {
             string prefix = requestedMetrics[i];
@@ -536,6 +623,21 @@ internal sealed class ClientTelemetryMetricCollector
 
     private readonly record struct BrokerThrottleSnapshot(long Count, long Total, long Max);
 
+    /// <summary>
+    /// Built-in measurements a push can read. A subscription selects one temporality half; the
+    /// unread half is not updated, so after a temporality change the newly read average and
+    /// maximum gauges cover samples from that change on.
+    /// </summary>
+    [Flags]
+    private enum ActiveMetrics
+    {
+        None = 0,
+        NodeRequestLatency = 1,
+        BrokerThrottle = 2,
+        Cumulative = 4,
+        Delta = 8
+    }
+
     private sealed class BrokerThrottleMeasurements
     {
         private long _count;
@@ -547,15 +649,39 @@ internal sealed class ClientTelemetryMetricCollector
 
         public long MaxObserved => Volatile.Read(ref _max);
 
-        public void Record(int throttleTimeMs)
+        public void Record(int throttleTimeMs, int active)
         {
-            Interlocked.Increment(ref _count);
-            Interlocked.Add(ref _total, throttleTimeMs);
-            AtomicMax(ref _max, throttleTimeMs);
+            // Unthrottled responses only count: adding zero or comparing a zero maximum
+            // cannot change the total or maximum.
+            if ((active & (int)ActiveMetrics.Cumulative) != 0)
+            {
+                Interlocked.Increment(ref _count);
+                if (throttleTimeMs > 0)
+                {
+                    Interlocked.Add(ref _total, throttleTimeMs);
+                }
+            }
 
-            Interlocked.Increment(ref _deltaCount);
-            Interlocked.Add(ref _deltaTotal, throttleTimeMs);
-            AtomicMax(ref _deltaMax, throttleTimeMs);
+            if (throttleTimeMs > 0)
+            {
+                // The cumulative maximum also serves delivery diagnostics, so it is always kept.
+                AtomicMax(ref _max, throttleTimeMs);
+            }
+
+            if ((active & (int)ActiveMetrics.Delta) != 0)
+            {
+                Interlocked.Increment(ref _deltaCount);
+                if (throttleTimeMs > 0)
+                {
+                    Interlocked.Add(ref _deltaTotal, throttleTimeMs);
+                    AtomicMax(ref _deltaMax, throttleTimeMs);
+                }
+            }
+        }
+
+        public void RecordMaxObserved(int throttleTimeMs)
+        {
+            AtomicMax(ref _max, throttleTimeMs);
         }
 
         public BrokerThrottleSnapshot CollectCumulative()
@@ -599,15 +725,21 @@ internal sealed class ClientTelemetryMetricCollector
         private long _deltaTotalTimestampTicks;
         private long _deltaMaxTimestampTicks;
 
-        public void Record(long elapsedTimestampTicks)
+        public void Record(long elapsedTimestampTicks, int active)
         {
-            Interlocked.Increment(ref _count);
-            Interlocked.Add(ref _totalTimestampTicks, elapsedTimestampTicks);
-            AtomicMax(ref _maxTimestampTicks, elapsedTimestampTicks);
+            if ((active & (int)ActiveMetrics.Cumulative) != 0)
+            {
+                Interlocked.Increment(ref _count);
+                Interlocked.Add(ref _totalTimestampTicks, elapsedTimestampTicks);
+                AtomicMax(ref _maxTimestampTicks, elapsedTimestampTicks);
+            }
 
-            Interlocked.Increment(ref _deltaCount);
-            Interlocked.Add(ref _deltaTotalTimestampTicks, elapsedTimestampTicks);
-            AtomicMax(ref _deltaMaxTimestampTicks, elapsedTimestampTicks);
+            if ((active & (int)ActiveMetrics.Delta) != 0)
+            {
+                Interlocked.Increment(ref _deltaCount);
+                Interlocked.Add(ref _deltaTotalTimestampTicks, elapsedTimestampTicks);
+                AtomicMax(ref _deltaMaxTimestampTicks, elapsedTimestampTicks);
+            }
         }
 
         public LatencySnapshot CollectCumulative()
