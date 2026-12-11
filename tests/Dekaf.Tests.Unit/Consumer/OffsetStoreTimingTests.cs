@@ -546,6 +546,66 @@ public sealed partial class OffsetStoreTimingTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task ConsumeBatch_OnDeliveryAfterStoredSlotRemoved_StoresInCurrentSlot(bool raw)
+    {
+        var fetch = PendingFetchData.Create(Topic, Partition,
+        [
+            CreateBatch(20,
+                CreateRecord(0, "a", "one"),
+                CreateRecord(1, "b", "two"))
+        ]);
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(
+            OffsetCommitMode.Auto, OffsetStoreTiming.OnDelivery, fetch);
+        var tp = new TopicPartition(Topic, Partition);
+        MethodInfo removeStoredOffset = typeof(KafkaConsumer<string, string>).GetMethod(
+            "RemoveStoredOffset", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        int delivered = 0;
+
+        // The first store caches the fetch's slot; removing that slot must send the next
+        // store to the map again instead of into the removed slot.
+        void Deliver()
+        {
+            if (++delivered == 1)
+            {
+                removeStoredOffset.Invoke(consumer, [tp]);
+            }
+        }
+
+        await Assert.That(async () =>
+        {
+            if (raw)
+            {
+                await foreach (ConsumeRawBatch batch in consumer.ConsumeRawBatchAsync(CancellationToken.None))
+                {
+                    foreach (ConsumeRawRecord _ in batch)
+                    {
+                        Deliver();
+                    }
+
+                    throw new InvalidOperationException("stop after the batch");
+                }
+            }
+            else
+            {
+                await foreach (ConsumeBatch<string, string> batch in consumer.ConsumeBatchAsync(CancellationToken.None))
+                {
+                    foreach (ConsumeResult<string, string> _ in batch)
+                    {
+                        Deliver();
+                    }
+
+                    throw new InvalidOperationException("stop after the batch");
+                }
+            }
+        }).Throws<InvalidOperationException>();
+
+        await Assert.That(delivered).IsEqualTo(2);
+        await Assert.That(GetDirtyStoredOffsets(consumer)[tp]).IsEqualTo(22L);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task ConsumeBatch_OnDeliveryWithAutoStoreDisabled_DoesNotStage(bool raw)
     {
         var fetch = PendingFetchData.Create(Topic, Partition,

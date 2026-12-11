@@ -215,6 +215,16 @@ internal sealed class PendingFetchData : IDisposable
 
     internal int PublishedActiveConsumedLeaderEpoch = -1;
 
+    /// <summary>
+    /// The consumer's stored-offset slot for this fetch's partition, found by its first offset
+    /// store, and the consumer's slot-removal count read before that lookup. While the count is
+    /// unchanged, later stores from this fetch skip the lookup. Typed as object because the
+    /// slot type belongs to the generic consumer.
+    /// </summary>
+    internal object? CachedStoredOffsetSlot;
+
+    internal int CachedStoredOffsetSlotRemovals;
+
     // Stopwatch timestamp of the first delivery attempt from this fetch, for adaptive fetch sizing.
     private long _adaptiveProcessingStarted;
 
@@ -1563,6 +1573,7 @@ internal sealed class PendingFetchData : IDisposable
         LastYieldedLeaderEpoch = -1;
         PublishedActiveConsumedPositionVersion = -1;
         PublishedActiveConsumedLeaderEpoch = -1;
+        CachedStoredOffsetSlot = null;
         _adaptiveProcessingStarted = 0;
         ProvenOffset = -1;
         ProvenLeaderEpoch = -1;
@@ -2221,6 +2232,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // the partition's current one, so a store validated under an ended ownership never commits.
     private readonly ConcurrentDictionary<TopicPartition, StoredOffsetSlot> _storedOffsetSlots = new();
     private static readonly Func<TopicPartition, StoredOffsetSlot> s_createStoredOffsetSlot = static _ => new StoredOffsetSlot();
+    // Bumped by every RemoveStoredOffset, so a slot a fetch cached before a removal is looked up again.
+    private int _storedOffsetSlotRemovals;
     // Group-managed (subscribed) consumer; republished with the subscription snapshot.
     private volatile bool _isGroupManaged;
     private readonly ConcurrentDictionary<TopicPartition, long> _fetchPositions = new(); // Fetch position (what to fetch next)
@@ -2572,7 +2585,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     // CancellationTokenSource pool to avoid allocations in hot paths
     private readonly CancellationTokenSourcePool _ctsPool;
-    private readonly Action<TopicPartition, long, int>? _storeOffsetOnDelivery;
+    private readonly Action<PendingFetchData, long, int>? _storeOffsetOnDelivery;
     private readonly Action<PendingFetchData, long> _rewindBatchAfterDeliveryFailure;
 
     // One-element link array reused by traced records on this thread; see StartConsumeActivity.
@@ -8228,14 +8241,41 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         StoreOffsetCore(partition, ownership, offset, leaderEpoch);
     }
 
-    /// <summary>Stores a fetched record's progress under the ownership its fetch was created in.</summary>
+    /// <summary>
+    /// Stores a fetched record's progress under the ownership its fetch was created in. The fetch's
+    /// partition is fixed, so the slot its first store found serves its later stores without a
+    /// lookup until <see cref="RemoveStoredOffset"/> removes a slot; a retired slot refuses the
+    /// store and takes the lookup again. A removal racing with a cached store loses the write with
+    /// the slot, as a removal racing with a lookup always has.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void StoreOffsetCore(PendingFetchData pending, long offset, int leaderEpoch)
     {
-        StoreOffsetCore(
-            pending.TopicPartition,
-            IsGroupManagedSubscription() ? pending.OwnershipStart : 0,
-            offset,
-            leaderEpoch);
+        long ownership = IsGroupManagedSubscription() ? pending.OwnershipStart : 0;
+        if (pending.CachedStoredOffsetSlot is StoredOffsetSlot slot
+            && pending.CachedStoredOffsetSlotRemovals == Volatile.Read(ref _storedOffsetSlotRemovals)
+            && slot.TryStore(ownership, offset, leaderEpoch))
+        {
+            return;
+        }
+
+        StoreOffsetAndCacheSlot(pending, ownership, offset, leaderEpoch);
+    }
+
+    /// <summary>The first store of a fetch, or one after a slot removal: per fetch, not per message.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void StoreOffsetAndCacheSlot(PendingFetchData pending, long ownership, long offset, int leaderEpoch)
+    {
+        // Read before the lookup: a removal after it leaves the cache stale, never a removed slot current.
+        int removals = Volatile.Read(ref _storedOffsetSlotRemovals);
+        TopicPartition partition = pending.TopicPartition;
+        if (!_storedOffsetSlots.TryGetValue(partition, out StoredOffsetSlot? slot) || !slot.TryStore(ownership, offset, leaderEpoch))
+        {
+            slot = StoreOffsetInAddedSlot(partition, ownership, offset, leaderEpoch);
+        }
+
+        pending.CachedStoredOffsetSlot = slot;
+        pending.CachedStoredOffsetSlotRemovals = removals;
     }
 
     /// <summary>
@@ -8260,8 +8300,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// instance: a store of a newer ownership either landed first (the slot is kept) or finds the
     /// slot retired and adds a fresh one. Per partition per ownership, not per message.
     /// </summary>
+    /// <returns>The slot the offset was stored in; retired when the ownership had ended.</returns>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void StoreOffsetInAddedSlot(TopicPartition partition, long ownership, long offset, int leaderEpoch)
+    private StoredOffsetSlot StoreOffsetInAddedSlot(TopicPartition partition, long ownership, long offset, int leaderEpoch)
     {
         while (true)
         {
@@ -8280,7 +8321,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 _storedOffsetSlots.TryRemove(new KeyValuePair<TopicPartition, StoredOffsetSlot>(partition, slot));
             }
 
-            return;
+            return slot;
         }
     }
 
@@ -8311,7 +8352,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// </summary>
     private void RemoveStoredOffset(TopicPartition partition)
     {
-        _storedOffsetSlots.TryRemove(partition, out _);
+        if (_storedOffsetSlots.TryRemove(partition, out _))
+        {
+            Interlocked.Increment(ref _storedOffsetSlotRemovals);
+        }
     }
 
     /// <summary>Dirty stored offsets by partition, for tests: those of the current ownership.</summary>

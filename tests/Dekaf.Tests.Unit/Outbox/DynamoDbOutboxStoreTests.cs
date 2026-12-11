@@ -407,8 +407,15 @@ public sealed class DynamoDbOutboxStoreTests
         Dictionary<string, AttributeValue> countPageEnd = PageEnd("count-page-end");
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            queries.Add(call.Arg<QueryRequest>());
-            return queries.Count switch
+            // Gap probes run concurrently: record and number each call under the lock.
+            int callNumber;
+            lock (queries)
+            {
+                queries.Add(call.Arg<QueryRequest>());
+                callNumber = queries.Count;
+            }
+
+            return callNumber switch
             {
                 1 => new QueryResponse
                 {
@@ -476,8 +483,15 @@ public sealed class DynamoDbOutboxStoreTests
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            queries.Add(call.Arg<QueryRequest>());
-            return queries.Count switch
+            // Gap probes run concurrently: record and number each call under the lock.
+            int callNumber;
+            lock (queries)
+            {
+                queries.Add(call.Arg<QueryRequest>());
+                callNumber = queries.Count;
+            }
+
+            return callNumber switch
             {
                 // A transaction wrote 2 and 3. The first read passed position 2 before the
                 // commit and still returned 3: a query is only read-committed.
@@ -507,8 +521,15 @@ public sealed class DynamoDbOutboxStoreTests
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            queries.Add(call.Arg<QueryRequest>());
-            return queries.Count switch
+            // Gap probes run concurrently: record and number each call under the lock.
+            int callNumber;
+            lock (queries)
+            {
+                queries.Add(call.Arg<QueryRequest>());
+                callNumber = queries.Count;
+            }
+
+            return callNumber switch
             {
                 // This store has just taken the bucket over. Its peer published up to 9; a
                 // transaction wrote 10 and 11, and the query returned only 11.
@@ -546,8 +567,15 @@ public sealed class DynamoDbOutboxStoreTests
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            queries.Add(call.Arg<QueryRequest>());
-            return queries.Count switch
+            // Gap probes run concurrently: record and number each call under the lock.
+            int callNumber;
+            lock (queries)
+            {
+                queries.Add(call.Arg<QueryRequest>());
+                callNumber = queries.Count;
+            }
+
+            return callNumber switch
             {
                 1 => new QueryResponse { Items = [Message(1), Message(2)] },
                 // Sequence 3 was reserved by a transaction that never committed.
@@ -576,8 +604,15 @@ public sealed class DynamoDbOutboxStoreTests
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            queries.Add(call.Arg<QueryRequest>());
-            return queries.Count switch
+            // Gap probes run concurrently: record and number each call under the lock.
+            int callNumber;
+            lock (queries)
+            {
+                queries.Add(call.Arg<QueryRequest>());
+                callNumber = queries.Count;
+            }
+
+            return callNumber switch
             {
                 // Sequence 2 is reserved by a transaction that has not committed yet.
                 1 => new QueryResponse { Items = [Message(1), Message(3)] },
@@ -613,7 +648,7 @@ public sealed class DynamoDbOutboxStoreTests
                 return new QueryResponse { Items = [.. Enumerable.Range(0, 40).Select(index => Message(1 + (index * 2)))] };
             }
 
-            probes++;
+            Interlocked.Increment(ref probes);
             return new QueryResponse { Count = 0 };
         });
         var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
@@ -633,8 +668,15 @@ public sealed class DynamoDbOutboxStoreTests
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            queries.Add(call.Arg<QueryRequest>());
-            return queries.Count switch
+            // Gap probes run concurrently: record and number each call under the lock.
+            int callNumber;
+            lock (queries)
+            {
+                queries.Add(call.Arg<QueryRequest>());
+                callNumber = queries.Count;
+            }
+
+            return callNumber switch
             {
                 // Abandoned reservations left 1, 3, ..., 15 empty. A transaction wrote 17 and
                 // 18; the query passed position 17 before the commit and still returned 18.
@@ -661,8 +703,15 @@ public sealed class DynamoDbOutboxStoreTests
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            queries.Add(call.Arg<QueryRequest>());
-            return queries.Count switch
+            // Gap probes run concurrently: record and number each call under the lock.
+            int callNumber;
+            lock (queries)
+            {
+                queries.Add(call.Arg<QueryRequest>());
+                callNumber = queries.Count;
+            }
+
+            return callNumber switch
             {
                 // A transaction wrote 2 and 3; the first read returned only 3.
                 1 => new QueryResponse { Items = [Message(1), Message(3)] },
@@ -692,7 +741,11 @@ public sealed class DynamoDbOutboxStoreTests
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            queries.Add(call.Arg<QueryRequest>());
+            lock (queries)
+            {
+                queries.Add(call.Arg<QueryRequest>());
+            }
+
             // DynamoDB ended the page at 1 MB, three rows into a batch of up to 500.
             return new QueryResponse
             {
@@ -736,8 +789,15 @@ public sealed class DynamoDbOutboxStoreTests
         var queries = new List<QueryRequest>();
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            queries.Add(call.Arg<QueryRequest>());
-            return queries.Count switch
+            // Gap probes run concurrently: record and number each call under the lock.
+            int callNumber;
+            lock (queries)
+            {
+                queries.Add(call.Arg<QueryRequest>());
+                callNumber = queries.Count;
+            }
+
+            return callNumber switch
             {
                 // Each read passed a position just before a transaction committed into it.
                 1 => new QueryResponse { Items = [Message(2)] },

@@ -11,6 +11,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// Steady-state stream and Batch(n) delivery across released fetches. Reseeding is
 /// amortized per fetch; no iteration setup or broker is required. Existing adjacent
 /// stream fixtures use iteration setup, and the checkpoint fixture already has 12 cases.
+/// The built-in cases drain multi-record fetches through ConsumeBatchAsync and
+/// ConsumeRawBatchAsync with built-in string/int deserializers and on-delivery offset storage.
 /// </summary>
 [MemoryDiagnoser]
 public class ConsumerBufferedBatchBenchmarks
@@ -22,6 +24,8 @@ public class ConsumerBufferedBatchBenchmarks
     private const int SingleRecordFetchCount = 1024;
     private KafkaConsumer<Ignore, ReadOnlyMemory<byte>> _consumer = null!;
     private KafkaConsumer<Ignore, ReadOnlyMemory<byte>> _interceptedConsumer = null!;
+    private KafkaConsumer<string, int> _builtInConsumer = null!;
+    private Record[][] _builtInRecords = null!;
     private Record[][] _records = null!;
     private Record[] _singleRecord = null!;
     private Action<PendingFetchData> _enqueuePendingFetch = null!;
@@ -48,6 +52,23 @@ public class ConsumerBufferedBatchBenchmarks
             _records[0][i] = new Record { OffsetDelta = i, IsKeyNull = true, Value = payload };
         }
 
+        _builtInRecords = [new Record[RecordsPerFetch]];
+        byte[] key = "key-0001"u8.ToArray();
+        byte[] value = [0, 0, 0, 42];
+        for (int i = 0; i < RecordsPerFetch; i++)
+        {
+            _builtInRecords[0][i] = new Record { OffsetDelta = i, Key = key, Value = value };
+        }
+
+        _builtInConsumer = new KafkaConsumer<string, int>(new ConsumerOptions
+        {
+            BootstrapServers = ["localhost:9092"],
+            OffsetCommitMode = OffsetCommitMode.Auto,
+            OffsetStoreTiming = OffsetStoreTiming.OnDelivery,
+            QueuedMinMessages = 1
+        }, Serializers.String, Serializers.Int32);
+        BufferedConsumerHarness.InitializeForBufferedFastPath(_builtInConsumer, Topic, 0);
+
         var interceptor = new PassThroughInterceptor();
         _consumer = CreateConsumer();
         _interceptedConsumer = CreateConsumer(interceptor);
@@ -66,6 +87,12 @@ public class ConsumerBufferedBatchBenchmarks
             || await SingleRecordFetchRawBatches().ConfigureAwait(false) != SingleRecordFetchCount - 1)
         {
             throw new InvalidOperationException("Batch delivery must reach the last single-record fetch.");
+        }
+
+        if (await BuiltInBatches().ConfigureAwait(false) != MessageCount
+            || await BuiltInRawBatches().ConfigureAwait(false) != MessageCount)
+        {
+            throw new InvalidOperationException("Built-in batch delivery must drain every seeded fetch.");
         }
     }
 
@@ -140,6 +167,62 @@ public class ConsumerBufferedBatchBenchmarks
         }
 
         return count;
+    }
+
+    /// <summary>Multi-record fetches through ConsumeBatchAsync: the per-record cost with built-in deserializers.</summary>
+    [Benchmark(OperationsPerInvoke = MessageCount)]
+    public async Task<long> BuiltInBatches()
+    {
+        SeedBuiltIn();
+        long count = 0;
+        long sum = 0;
+        await foreach (ConsumeBatch<string, int> batch in _builtInConsumer.ConsumeBatchAsync().ConfigureAwait(false))
+        {
+            foreach (ConsumeResult<string, int> record in batch)
+            {
+                sum += record.Value;
+                count++;
+            }
+
+            if (count == MessageCount)
+            {
+                break;
+            }
+        }
+
+        return sum == count * 42 ? count : -1;
+    }
+
+    /// <summary>Multi-record fetches through ConsumeRawBatchAsync: the per-record cost without deserialization.</summary>
+    [Benchmark(OperationsPerInvoke = MessageCount)]
+    public async Task<long> BuiltInRawBatches()
+    {
+        SeedBuiltIn();
+        long count = 0;
+        await foreach (ConsumeRawBatch batch in _builtInConsumer.ConsumeRawBatchAsync().ConfigureAwait(false))
+        {
+            foreach (ConsumeRawRecord record in batch)
+            {
+                count += record.Value.Length >> 2;
+            }
+
+            if (count == MessageCount)
+            {
+                break;
+            }
+        }
+
+        return count;
+    }
+
+    private void SeedBuiltIn()
+    {
+        BufferedConsumerHarness.DrainPendingFetches(_builtInConsumer);
+        for (int i = 0; i < FetchCount; i++)
+        {
+            BufferedConsumerHarness.AppendPendingFetch(_builtInConsumer, Topic, 0, _builtInRecords, 1,
+                RecordsPerFetch, (long)i * RecordsPerFetch);
+        }
     }
 
     /// <summary>One record per fetch, so the cost of queueing and releasing a fetch is not amortized.</summary>
@@ -224,7 +307,9 @@ public class ConsumerBufferedBatchBenchmarks
     {
         BufferedConsumerHarness.DrainPendingFetches(_consumer);
         BufferedConsumerHarness.DrainPendingFetches(_interceptedConsumer);
+        BufferedConsumerHarness.DrainPendingFetches(_builtInConsumer);
         await _consumer.DisposeAsync().ConfigureAwait(false);
+        await _builtInConsumer.DisposeAsync().ConfigureAwait(false);
         await _interceptedConsumer.DisposeAsync().ConfigureAwait(false);
     }
 
