@@ -268,11 +268,14 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
         }
 
         // An idle bucket sends the caller's update directly, with its own token: no waiter, no
-        // batch and no thread-pool hop. Awaiting it here, rather than returning another method's
-        // task, keeps a synchronously completed update free of a task allocation.
+        // batch and no thread-pool hop. The client is awaited here, not through another async
+        // method, so this path keeps the single async frame it had before coalescing, whether the
+        // update completes synchronously or not.
         try
         {
-            return await UpdateSequenceAsync(bucket, count, cancellationToken).ConfigureAwait(false);
+            UpdateItemResponse response = await _client.UpdateItemAsync(CreateSequenceUpdate(bucket, count), cancellationToken)
+                .ConfigureAwait(false);
+            return DynamoDbOutboxSchema.ReadNumber(response.Attributes, DynamoDbOutboxSchema.Sequence);
         }
         finally
         {
