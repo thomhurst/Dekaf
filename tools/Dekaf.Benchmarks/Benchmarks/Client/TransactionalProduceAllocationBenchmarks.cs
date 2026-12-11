@@ -143,10 +143,12 @@ public class TransactionalProduceAllocationBenchmarks
     private void CompleteCycle(ValueTask<RecordMetadata> produce)
     {
         ValueTask seal = _accumulator.ExpireLingerAsync(CancellationToken.None);
-        if (seal.IsCompletedSuccessfully)
+        if (!seal.IsCompleted)
         {
-            seal.GetAwaiter().GetResult();
+            SpinUntilCompleted(seal);
         }
+
+        seal.GetAwaiter().GetResult();
 
         if (_accumulator.TryDrainBatch(_topicPartition, out ReadyBatch? batch))
         {
@@ -156,10 +158,39 @@ public class TransactionalProduceAllocationBenchmarks
             _accumulator.ReturnReadyBatch(batch);
         }
 
+        // With tracing on, ProduceAsync returns the pooled AwaitWithActivity box, whose
+        // continuation runs on a worker after the batch completes. GetResult on a pooled box
+        // that has not completed throws instead of blocking, so wait for completion first and
+        // consume the result exactly once to return the box to its pool.
+        if (!produce.IsCompleted)
+        {
+            SpinUntilCompleted(produce);
+        }
+
         _ = produce.GetAwaiter().GetResult();
         // AwaitWithActivity completes on a worker in this synchronous harness. Reset the
         // benchmark thread's ambient span so later invocations do not become nested children.
         Activity.Current = null;
+    }
+
+    // Reads only IsCompleted (no GetResult, no continuation registration), so the pooled
+    // source is still consumed exactly once by the caller and the wait allocates nothing.
+    private static void SpinUntilCompleted(ValueTask task)
+    {
+        var spinner = new SpinWait();
+        while (!task.IsCompleted)
+        {
+            spinner.SpinOnce();
+        }
+    }
+
+    private static void SpinUntilCompleted(ValueTask<RecordMetadata> task)
+    {
+        var spinner = new SpinWait();
+        while (!task.IsCompleted)
+        {
+            spinner.SpinOnce();
+        }
     }
 
     private static void SeedMetadata(MetadataManager metadataManager)
