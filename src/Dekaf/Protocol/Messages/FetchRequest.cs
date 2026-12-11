@@ -333,12 +333,23 @@ public sealed class FetchRequest : IKafkaRequest<FetchResponse>, IRequestWriteSe
 /// </summary>
 public sealed class FetchRequestTopic
 {
+    private string? _topic;
+    private Guid _topicId;
+    private IReadOnlyList<FetchRequestPartition> _partitions = null!;
+
     /// <summary>
     /// Topic name.
     /// </summary>
     public string? Topic
     {
-        get; init;
+        get
+        {
+            return _topic;
+        }
+        init
+        {
+            _topic = value;
+        }
     }
 
     /// <summary>
@@ -346,7 +357,14 @@ public sealed class FetchRequestTopic
     /// </summary>
     public Guid TopicId
     {
-        get; init;
+        get
+        {
+            return _topicId;
+        }
+        init
+        {
+            _topicId = value;
+        }
     }
 
     /// <summary>
@@ -354,7 +372,25 @@ public sealed class FetchRequestTopic
     /// </summary>
     public required IReadOnlyList<FetchRequestPartition> Partitions
     {
-        get; init;
+        get
+        {
+            return _partitions;
+        }
+        init
+        {
+            _partitions = value;
+        }
+    }
+
+    /// <summary>
+    /// Reuses a client-owned instance for another request. Only for instances the client created
+    /// and no request still references.
+    /// </summary>
+    internal void Reinitialize(string? topic, Guid topicId, IReadOnlyList<FetchRequestPartition> partitions)
+    {
+        _topic = topic;
+        _topicId = topicId;
+        _partitions = partitions;
     }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
@@ -402,12 +438,26 @@ public sealed class FetchRequestTopic
 /// </summary>
 public sealed class FetchRequestPartition
 {
+    private int _partition;
+    private int _currentLeaderEpoch = -1;
+    private long _fetchOffset;
+    private int _lastFetchedEpoch = -1;
+    private long _logStartOffset = -1;
+    private int _partitionMaxBytes;
+
     /// <summary>
     /// Partition index.
     /// </summary>
     public required int Partition
     {
-        get; init;
+        get
+        {
+            return _partition;
+        }
+        init
+        {
+            _partition = value;
+        }
     }
 
     /// <summary>
@@ -415,15 +465,29 @@ public sealed class FetchRequestPartition
     /// </summary>
     public int CurrentLeaderEpoch
     {
-        get; init;
-    } = -1;
+        get
+        {
+            return _currentLeaderEpoch;
+        }
+        init
+        {
+            _currentLeaderEpoch = value;
+        }
+    }
 
     /// <summary>
     /// Fetch offset.
     /// </summary>
     public required long FetchOffset
     {
-        get; init;
+        get
+        {
+            return _fetchOffset;
+        }
+        init
+        {
+            _fetchOffset = value;
+        }
     }
 
     /// <summary>
@@ -431,23 +495,64 @@ public sealed class FetchRequestPartition
     /// </summary>
     public int LastFetchedEpoch
     {
-        get; init;
-    } = -1;
+        get
+        {
+            return _lastFetchedEpoch;
+        }
+        init
+        {
+            _lastFetchedEpoch = value;
+        }
+    }
 
     /// <summary>
     /// Log start offset (v5+).
     /// </summary>
     public long LogStartOffset
     {
-        get; init;
-    } = -1;
+        get
+        {
+            return _logStartOffset;
+        }
+        init
+        {
+            _logStartOffset = value;
+        }
+    }
 
     /// <summary>
     /// Maximum bytes to fetch for this partition.
     /// </summary>
     public required int PartitionMaxBytes
     {
-        get; init;
+        get
+        {
+            return _partitionMaxBytes;
+        }
+        init
+        {
+            _partitionMaxBytes = value;
+        }
+    }
+
+    /// <summary>
+    /// Reuses a client-owned consumer fetch entry for another request. Only for instances the
+    /// client created with the follower fields at their defaults and no request still references.
+    /// </summary>
+    internal void Reinitialize(
+        int partition,
+        long fetchOffset,
+        int currentLeaderEpoch,
+        int lastFetchedEpoch,
+        long logStartOffset,
+        int partitionMaxBytes)
+    {
+        _partition = partition;
+        _fetchOffset = fetchOffset;
+        _currentLeaderEpoch = currentLeaderEpoch;
+        _lastFetchedEpoch = lastFetchedEpoch;
+        _logStartOffset = logStartOffset;
+        _partitionMaxBytes = partitionMaxBytes;
     }
 
     /// <summary>

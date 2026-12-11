@@ -496,8 +496,9 @@ internal sealed class PendingFetchData : IDisposable
         {
             instance._abortedProducers ??= new Dictionary<long, Queue<long>>();
             // AbortedTransactions is sorted by FirstOffset per the Kafka protocol
-            foreach (AbortedTransaction at in abortedTransactions)
+            for (int i = 0; i < abortedTransactions.Count; i++)
             {
+                AbortedTransaction at = abortedTransactions[i];
                 if (!instance._abortedProducers.TryGetValue(at.ProducerId, out Queue<long>? queue))
                 {
                     queue = new Queue<long>();
@@ -1734,6 +1735,71 @@ internal static class ConsumerFetchPools
         return list;
     }
 
+    /// <summary>
+    /// Appends a topic entry to a rented topic list, reusing the entry the list held at that
+    /// index the last time it was returned.
+    /// </summary>
+    internal static void AddFetchRequestTopic(
+        List<FetchRequestTopic> list,
+        string topic,
+        Guid topicId,
+        List<FetchRequestPartition> partitions)
+    {
+        if (list is RecyclingList<FetchRequestTopic> recycling
+            && recycling.TryTakeRecycled() is { } recycled)
+        {
+            recycled.Reinitialize(topic, topicId, partitions);
+            list.Add(recycled);
+            return;
+        }
+
+        list.Add(new FetchRequestTopic
+        {
+            Topic = topic,
+            TopicId = topicId,
+            Partitions = partitions
+        });
+    }
+
+    /// <summary>
+    /// Appends a partition entry to a rented partition list, reusing the entry the list held at
+    /// that index the last time it was returned.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void AddFetchRequestPartition(
+        List<FetchRequestPartition> list,
+        int partition,
+        long fetchOffset,
+        int currentLeaderEpoch,
+        int lastFetchedEpoch,
+        long logStartOffset,
+        int partitionMaxBytes)
+    {
+        if (list is RecyclingList<FetchRequestPartition> recycling
+            && recycling.TryTakeRecycled() is { } recycled)
+        {
+            recycled.Reinitialize(
+                partition,
+                fetchOffset,
+                currentLeaderEpoch,
+                lastFetchedEpoch,
+                logStartOffset,
+                partitionMaxBytes);
+            list.Add(recycled);
+            return;
+        }
+
+        list.Add(new FetchRequestPartition
+        {
+            Partition = partition,
+            FetchOffset = fetchOffset,
+            CurrentLeaderEpoch = currentLeaderEpoch,
+            LastFetchedEpoch = lastFetchedEpoch,
+            LogStartOffset = logStartOffset,
+            PartitionMaxBytes = partitionMaxBytes
+        });
+    }
+
     internal static void ReturnFetchRequestPartitionList(List<FetchRequestPartition> list)
     {
         s_fetchRequestPartitionLists.Return(list);
@@ -1769,12 +1835,12 @@ internal static class ConsumerFetchPools
     {
         protected override List<FetchRequestTopic> Create()
         {
-            return [];
+            return new RecyclingList<FetchRequestTopic>();
         }
 
         protected override void Reset(List<FetchRequestTopic> item)
         {
-            item.Clear();
+            RecyclingList<FetchRequestTopic>.Recycle(item);
         }
     }
 
@@ -1782,12 +1848,65 @@ internal static class ConsumerFetchPools
     {
         protected override List<FetchRequestPartition> Create()
         {
-            return [];
+            return new RecyclingList<FetchRequestPartition>();
         }
 
         protected override void Reset(List<FetchRequestPartition> item)
         {
-            item.Clear();
+            RecyclingList<FetchRequestPartition>.Recycle(item);
+        }
+    }
+
+    /// <summary>
+    /// A pooled request list that keeps the entries it held when returned, so the next request
+    /// built in it reinitializes them instead of allocating new ones. A list is returned only
+    /// after its request has been written, and the entries belong to the list alone: the fetch
+    /// session handler keeps references to them only until its next build.
+    /// </summary>
+    internal sealed class RecyclingList<T> : List<T>
+        where T : class
+    {
+        private T[] _recycled = [];
+        private int _recycledCount;
+
+        internal static void Recycle(List<T> list)
+        {
+            if (list is RecyclingList<T> recycling)
+            {
+                recycling.KeepEntries();
+            }
+
+            list.Clear();
+        }
+
+        /// <summary>The entry the list held at the next index, if it had one.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal T? TryTakeRecycled()
+        {
+            int index = Count;
+            return index < _recycledCount ? _recycled[index] : null;
+        }
+
+        private void KeepEntries()
+        {
+            int count = Count;
+            if (count <= _recycledCount)
+            {
+                // The first entries reused the recycled ones, so the list already holds them.
+                return;
+            }
+
+            if (_recycled.Length < count)
+            {
+                Array.Resize(ref _recycled, count);
+            }
+
+            for (int i = _recycledCount; i < count; i++)
+            {
+                _recycled[i] = this[i];
+            }
+
+            _recycledCount = count;
         }
     }
 }
@@ -2322,6 +2441,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     // Stale entries from scaled-down connections are pruned lazily before dispatching broker prefetches.
     private readonly ConcurrentDictionary<(int BrokerId, int ConnectionIndex), List<PendingFetchData>> _prefetchPendingItemsByBroker = new();
     private readonly BrokerPrefetchScheduler _brokerPrefetchScheduler = new();
+    // Scratch for DispatchReadyBrokerPrefetchesAsync; only the prefetch loop uses them.
+    private readonly List<KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler>> _prefetchFetchSessionSnapshot = [];
+    private readonly HashSet<(int BrokerId, int ConnectionIndex)> _prefetchScheduledFetchSessions = [];
     private readonly ConcurrentDictionary<(int BrokerId, int ConnectionIndex), FetchSessionHandler> _fetchSessions = new();
     // KIP-74 request-order cursor. KIP-227 rotates incremental-session responses on the broker;
     // this cursor orders full requests, including session creation and reset, per connection.
@@ -6502,9 +6624,43 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         Dictionary<int, List<TopicPartition>> partitionsByBroker = await GroupPartitionsByBrokerAsync(cancellationToken).ConfigureAwait(false);
         partitionsByBroker = ExcludePartitionsPendingFetchClear(partitionsByBroker);
-        KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler>[] fetchSessionSnapshot = ShouldUseFetchSessions && !_fetchSessions.IsEmpty
-            ? _fetchSessions.ToArray()
-            : Array.Empty<KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler>>();
+
+        // Snapshot the sessions before scheduling: a broker task can add a handler synchronously
+        // when it starts, and that handler must not be mistaken for an idle one below. Copy into
+        // reused scratch instead of ToArray, which locks every stripe and allocates an array.
+        List<KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler>> fetchSessionSnapshot = _prefetchFetchSessionSnapshot;
+        HashSet<(int BrokerId, int ConnectionIndex)> scheduledFetchSessions = _prefetchScheduledFetchSessions;
+        fetchSessionSnapshot.Clear();
+        scheduledFetchSessions.Clear();
+        if (ShouldUseFetchSessions && !_fetchSessions.IsEmpty)
+        {
+            foreach (KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler> entry in _fetchSessions)
+            {
+                fetchSessionSnapshot.Add(entry);
+            }
+        }
+
+        try
+        {
+            return DispatchReadyBrokerPrefetches(
+                partitionsByBroker,
+                fetchSessionSnapshot,
+                scheduledFetchSessions,
+                cancellationToken);
+        }
+        finally
+        {
+            fetchSessionSnapshot.Clear();
+            scheduledFetchSessions.Clear();
+        }
+    }
+
+    private (int Started, int TargetCount) DispatchReadyBrokerPrefetches(
+        Dictionary<int, List<TopicPartition>> partitionsByBroker,
+        List<KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler>> fetchSessionSnapshot,
+        HashSet<(int BrokerId, int ConnectionIndex)> scheduledFetchSessions,
+        CancellationToken cancellationToken)
+    {
         int currentConnections = Volatile.Read(ref _appliedConnectionCount);
         int fetchConnectionCount = ConsumerConnectionScaler.GetFetchConnectionCount(currentConnections);
 
@@ -6521,7 +6677,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         int started = 0;
         int targetCount = 0;
-        HashSet<(int BrokerId, int ConnectionIndex)>? scheduledFetchSessions = fetchSessionSnapshot.Length == 0 ? null : [];
+        bool trackScheduledFetchSessions = fetchSessionSnapshot.Count > 0;
 
         // Stack-allocate group ranges — bounded by MaxFetchConnectionsPerBroker
         Span<(int StartIndex, int Count)> groups = stackalloc (int, int)[Math.Min(fetchConnectionCount, ConsumerConnectionScaler.MaxFetchConnectionsPerBroker)];
@@ -6537,7 +6693,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 // Deterministic: group g always maps to connection g, ensuring stable
                 // (brokerId, connectionIndex) keys across cycles for pendingItems lists
                 int connectionIndex = g % fetchConnectionCount;
-                scheduledFetchSessions?.Add((brokerId, connectionIndex));
+                if (trackScheduledFetchSessions)
+                {
+                    scheduledFetchSessions.Add((brokerId, connectionIndex));
+                }
+
                 targetCount++;
 
                 if (TryStartBrokerPrefetch(
@@ -6553,11 +6713,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
         }
 
-        foreach (((int BrokerId, int ConnectionIndex) key, FetchSessionHandler? handler) in fetchSessionSnapshot)
+        for (int i = 0; i < fetchSessionSnapshot.Count; i++)
         {
+            ((int BrokerId, int ConnectionIndex) key, FetchSessionHandler handler) = fetchSessionSnapshot[i];
             bool isScaledDownConnection = key.ConnectionIndex >= fetchConnectionCount;
             bool isScheduled = !isScaledDownConnection
-                && scheduledFetchSessions is not null
                 && scheduledFetchSessions.Contains(key);
             if (!handler.HasActiveSession)
             {
@@ -6642,10 +6802,17 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         int connectionIndex,
         CancellationToken cancellationToken)
     {
+        // Check first, so a key whose fetch is still in flight costs no task and no closure.
+        (int BrokerId, int ConnectionIndex) key = (brokerId, connectionIndex);
+        if (_brokerPrefetchScheduler.IsInFlight(key))
+        {
+            return false;
+        }
+
         int fetchBufferEpoch = Volatile.Read(ref _fetchBufferEpoch);
-        return _brokerPrefetchScheduler.TryStart(
-            (brokerId, connectionIndex),
-            () => RunBrokerPrefetchAsync(
+        _brokerPrefetchScheduler.Start(
+            key,
+            RunBrokerPrefetchAsync(
                 brokerId,
                 partitions,
                 partitionStartIndex,
@@ -6653,6 +6820,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 connectionIndex,
                 fetchBufferEpoch,
                 cancellationToken));
+        return true;
     }
 
     private async Task RunBrokerPrefetchAsync(
@@ -7005,8 +7173,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // Write to prefetch channel
             try
             {
-                foreach (FetchResponseTopic topicResponse in response.Responses)
+                IReadOnlyList<FetchResponseTopic> responseTopics = response.Responses;
+                for (int responseTopicIndex = 0; responseTopicIndex < responseTopics.Count; responseTopicIndex++)
                 {
+                    FetchResponseTopic topicResponse = responseTopics[responseTopicIndex];
                     string topic = ResolveTopicName(
                         topicResponse,
                         requestMetadataSnapshot,
@@ -7018,8 +7188,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                     string activityName = _activityNameCache.GetOrAdd(topic, static t => Diagnostics.DekafDiagnostics.ProcessSpanName(t));
 
-                    foreach (FetchResponsePartition partitionResponse in topicResponse.Partitions)
+                    IReadOnlyList<FetchResponsePartition> responsePartitions = topicResponse.Partitions;
+                    for (int responsePartitionIndex = 0; responsePartitionIndex < responsePartitions.Count; responsePartitionIndex++)
                     {
+                        FetchResponsePartition partitionResponse = responsePartitions[responsePartitionIndex];
                         var tp = new TopicPartition(topic, partitionResponse.PartitionIndex);
 
                         // Before the stale check: if the partition is reassigned after the lookup, this response
@@ -16397,68 +16569,93 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             out ClusterMetadataSnapshot requestMetadataSnapshot);
         FetchSessionHandler? fetchSessionHandler = null;
         FetchSessionBuildResult? fetchSessionBuild = null;
-        if (ShouldUseFetchSessions && apiVersion >= 7)
-        {
-            fetchSessionHandler = _fetchSessions.GetOrAdd((brokerId, 0), static _ => new FetchSessionHandler());
-            fetchSessionBuild = fetchSessionHandler.BuildFromSnapshot(topicData, requestMetadataSnapshot);
-        }
-
-        var request = FetchRequest.Rent();
-        request.MaxWaitMs = _options.FetchMaxWaitMs;
-        request.MinBytes = _options.FetchMinBytes;
-        request.MaxBytes = fetchMaxBytes;
-        request.CheckCrcs = _options.CheckCrcs;
-        request.MaxDecompressedBatchBytes = _options.MaxDecompressedBatchBytes;
-        request.ResponseMemoryPool = _fetchBufferMemoryPool;
-        request.IsolationLevel = _options.IsolationLevel;
-        request.RackId = _options.ClientRack;
-        request.Topics = fetchSessionBuild?.Topics ?? topicData;
-        request.ForgottenTopicsData = fetchSessionBuild?.ForgottenTopicsData;
-        request.SessionId = fetchSessionBuild?.SessionId ?? 0;
-        request.SessionEpoch = fetchSessionBuild?.SessionEpoch ?? -1;
-
-        long fetchStarted = Stopwatch.GetTimestamp();
-        long watermarkUpdateSequence;
-
+        bool fetchSessionGateHeld = false;
         FetchResponse response;
+        long watermarkUpdateSequence;
+        IPooledMemory? memoryOwner;
         try
         {
-            response = await SendWithWatermarkWriteSequenceAsync<FetchRequest, FetchResponse>(
-                connection,
-                request,
-                (short)apiVersion,
-                cancellationToken).ConfigureAwait(false);
-            watermarkUpdateSequence = ((IRequestWriteSequenceTarget)request).WriteSequence;
-        }
-        catch
-        {
-            fetchSessionHandler?.HandleError();
-            throw;
+            if (ShouldUseFetchSessions && apiVersion >= 7)
+            {
+                fetchSessionHandler = _fetchSessions.GetOrAdd((brokerId, 0), static _ => new FetchSessionHandler());
+                // A build reuses the handler's request scratch, so hold its gate until the
+                // response is applied, as the prefetch path does.
+                try
+                {
+                    await fetchSessionHandler.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    ConsumerFetchPools.ReturnFetchRequestTopics(topicData);
+                    throw;
+                }
+
+                fetchSessionGateHeld = true;
+                fetchSessionBuild = fetchSessionHandler.BuildFromSnapshot(topicData, requestMetadataSnapshot);
+            }
+
+            var request = FetchRequest.Rent();
+            request.MaxWaitMs = _options.FetchMaxWaitMs;
+            request.MinBytes = _options.FetchMinBytes;
+            request.MaxBytes = fetchMaxBytes;
+            request.CheckCrcs = _options.CheckCrcs;
+            request.MaxDecompressedBatchBytes = _options.MaxDecompressedBatchBytes;
+            request.ResponseMemoryPool = _fetchBufferMemoryPool;
+            request.IsolationLevel = _options.IsolationLevel;
+            request.RackId = _options.ClientRack;
+            request.Topics = fetchSessionBuild?.Topics ?? topicData;
+            request.ForgottenTopicsData = fetchSessionBuild?.ForgottenTopicsData;
+            request.SessionId = fetchSessionBuild?.SessionId ?? 0;
+            request.SessionEpoch = fetchSessionBuild?.SessionEpoch ?? -1;
+
+            long fetchStarted = Stopwatch.GetTimestamp();
+
+            try
+            {
+                response = await SendWithWatermarkWriteSequenceAsync<FetchRequest, FetchResponse>(
+                    connection,
+                    request,
+                    (short)apiVersion,
+                    cancellationToken).ConfigureAwait(false);
+                watermarkUpdateSequence = ((IRequestWriteSequenceTarget)request).WriteSequence;
+            }
+            catch
+            {
+                fetchSessionHandler?.HandleError();
+                throw;
+            }
+            finally
+            {
+                request.ReturnToPool();
+                ConsumerFetchPools.ReturnFetchRequestTopics(topicData);
+            }
+
+            RecordFetchDuration(fetchStarted, brokerId);
+
+            // Take ownership of pooled memory from the response (if zero-copy was used)
+            memoryOwner = response.PooledMemoryOwner;
+            response.PooledMemoryOwner = null; // Clear to prevent double-dispose
+
+            if (response.ErrorCode != ErrorCode.None)
+            {
+                fetchSessionHandler?.HandleResponse(response);
+                RecordPartitionFetchFailures(partitions, 0, partitions.Count, fetchBufferEpoch);
+                ClearPreferredReadReplicasForBroker(brokerId, partitions);
+                LogFetchSessionError(brokerId, response.ErrorCode, fetchSessionHandler);
+                response.ReturnToPool();
+                memoryOwner?.Dispose();
+                return null;
+            }
+
+            fetchSessionHandler?.HandleResponse(response);
         }
         finally
         {
-            request.ReturnToPool();
-            ConsumerFetchPools.ReturnFetchRequestTopics(topicData);
+            if (fetchSessionGateHeld)
+            {
+                fetchSessionHandler!.Release();
+            }
         }
-
-        RecordFetchDuration(fetchStarted, brokerId);
-
-        // Take ownership of pooled memory from the response (if zero-copy was used)
-        IPooledMemory? memoryOwner = response.PooledMemoryOwner;
-        response.PooledMemoryOwner = null; // Clear to prevent double-dispose
-
-        if (response.ErrorCode != ErrorCode.None)
-        {
-            fetchSessionHandler?.HandleResponse(response);
-            RecordPartitionFetchFailures(partitions, 0, partitions.Count, fetchBufferEpoch);
-            ClearPreferredReadReplicasForBroker(brokerId, partitions);
-            LogFetchSessionError(brokerId, response.ErrorCode, fetchSessionHandler);
-            response.ReturnToPool();
-            memoryOwner?.Dispose();
-            return null;
-        }
-
-        fetchSessionHandler?.HandleResponse(response);
 
         // Collect pending fetch data items - we need to assign memory owner to the last one
         List<PendingFetchData>? pendingItems = null;
@@ -16468,8 +16665,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Queue pending fetch data for lazy iteration - don't parse records yet!
         try
         {
-            foreach (FetchResponseTopic topicResponse in response.Responses)
+            IReadOnlyList<FetchResponseTopic> responseTopics = response.Responses;
+            for (int responseTopicIndex = 0; responseTopicIndex < responseTopics.Count; responseTopicIndex++)
             {
+                FetchResponseTopic topicResponse = responseTopics[responseTopicIndex];
                 string topic = ResolveTopicName(
                     topicResponse,
                     requestMetadataSnapshot,
@@ -16481,8 +16680,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                 string activityName = _activityNameCache.GetOrAdd(topic, static t => Diagnostics.DekafDiagnostics.ProcessSpanName(t));
 
-                foreach (FetchResponsePartition partitionResponse in topicResponse.Partitions)
+                IReadOnlyList<FetchResponsePartition> responsePartitions = topicResponse.Partitions;
+                for (int responsePartitionIndex = 0; responsePartitionIndex < responsePartitions.Count; responsePartitionIndex++)
                 {
+                    FetchResponsePartition partitionResponse = responsePartitions[responsePartitionIndex];
                     var tp = new TopicPartition(topic, partitionResponse.PartitionIndex);
 
                     // Before the stale check: if the partition is reassigned after the lookup, this response
@@ -18312,13 +18513,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Check if cache is valid for this range. Multi-connection fetches use deterministic
         // subranges, so stable assignments can reuse one template per connection group.
         if (cachedEntry is not null
-            && PartitionRangeEquals(partitions, startIndex, count, cachedEntry.Partitions))
+            && cachedEntry.Matches(partitions, startIndex, count))
         {
             (int TopicIndex, int PartitionIndex) cachedRotationStart = cachedEntry.RotationStarts[(int)((uint)rotation % (uint)cachedEntry.RotationStarts.Count)];
-            // Cache hit: build a fresh result list with snapshot offsets under lock.
-            // Each broker task gets its own FetchRequestPartition objects so that
-            // concurrent calls cannot mutate offsets visible to another task.
-            // This allocates per fetch cycle (per-batch), not per-message.
+            // Cache hit: build a result list with snapshot offsets. Each broker task gets its
+            // own rented lists and entries, so concurrent calls cannot mutate offsets visible to
+            // another task. Steady state reuses the entries the rented lists held last time.
             return cachedRotationStart == default
                 ? BuildFetchResult(
                     cachedEntry.TopicPartitions,
@@ -18399,9 +18599,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         lock (_fetchCacheLock)
         {
             if (!_fetchRequestTemplateCache.TryGetValue(cacheKey, out FetchRequestTemplateCacheEntry? currentEntry)
-                || !PartitionRangeEquals(partitions, startIndex, count, currentEntry.Partitions))
+                || !currentEntry.Matches(partitions, startIndex, count))
             {
                 _fetchRequestTemplateCache[cacheKey] = new FetchRequestTemplateCacheEntry(
+                    partitions,
+                    startIndex,
                     rangePartitions,
                     topicPartitions,
                     topicOrder,
@@ -18415,11 +18617,20 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private readonly record struct FetchRequestCacheKey(int BrokerId, int StartIndex, int Count);
 
     private sealed class FetchRequestTemplateCacheEntry(
+        List<TopicPartition> sourcePartitions,
+        int sourceStartIndex,
         List<TopicPartition> partitions,
         Dictionary<string, List<(FetchRequestPartition Partition, TopicPartition TopicPartition)>> topicPartitions,
         List<string> topicOrder,
         List<(int TopicIndex, int PartitionIndex)> rotationStarts)
     {
+        // The broker partition list the template was built from. Those lists are copy-on-write
+        // (the partition cache publishes a new list rather than editing one), so the same list
+        // and start index always describe the same range.
+        private readonly List<TopicPartition> _sourcePartitions = sourcePartitions;
+        private readonly int _sourceStartIndex = sourceStartIndex;
+        private HashSet<TopicPartition>? _partitionSet;
+
         public List<TopicPartition> Partitions
         {
             get;
@@ -18439,6 +18650,47 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             get;
         } = rotationStarts;
+
+        /// <summary>
+        /// Whether the template covers the same partitions as this range. The cache key already
+        /// matched the count, so the range of the list the template came from matches at once.
+        /// </summary>
+        public bool Matches(List<TopicPartition> partitions, int startIndex, int count)
+        {
+            if (ReferenceEquals(partitions, _sourcePartitions) && startIndex == _sourceStartIndex)
+            {
+                return true;
+            }
+
+            if (count != Partitions.Count)
+            {
+                return false;
+            }
+
+            if (count <= 16)
+            {
+                return PartitionRangeEquals(partitions, startIndex, count, Partitions);
+            }
+
+            // Built once per template; a racing build creates an equal set.
+            HashSet<TopicPartition>? partitionSet = Volatile.Read(ref _partitionSet);
+            if (partitionSet is null)
+            {
+                partitionSet = new HashSet<TopicPartition>(Partitions);
+                Interlocked.CompareExchange(ref _partitionSet, partitionSet, null);
+            }
+
+            int endIndex = startIndex + count;
+            for (int i = startIndex; i < endIndex; i++)
+            {
+                if (!partitionSet.Contains(partitions[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
 
     private sealed class FetchPartitionOrderState
@@ -18482,12 +18734,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Builds a fresh <see cref="FetchRequestTopic"/> list from a partition template dictionary.
+    /// Builds a <see cref="FetchRequestTopic"/> list from a partition template dictionary.
     /// Works for both the shared cache and freshly-built dictionaries (cache-miss path) —
-    /// in both cases, each call creates new <see cref="FetchRequestPartition"/> objects with
-    /// snapshot offsets from <paramref name="fetchPositions"/>, so concurrent callers
-    /// cannot observe each other's offset values.
-    /// Allocation is per fetch cycle (per-batch), not per-message.
+    /// in both cases, the result's lists and <see cref="FetchRequestPartition"/> entries belong
+    /// to this call alone and carry snapshot offsets from <paramref name="fetchPositions"/>, so
+    /// concurrent callers cannot observe each other's offset values. The rented lists reuse
+    /// the entries they held when last returned.
     /// </summary>
     internal static List<FetchRequestTopic> BuildFetchResult(
         Dictionary<string, List<(FetchRequestPartition Partition, TopicPartition TopicPartition)>> templateDict,
@@ -18506,24 +18758,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             List<(FetchRequestPartition Partition, TopicPartition TopicPartition)> cachedPartitions = kvp.Value;
             List<FetchRequestPartition> partitionList = ConsumerFetchPools.RentFetchRequestPartitionList(cachedPartitions.Count);
 
-            foreach ((FetchRequestPartition template, TopicPartition tp) in cachedPartitions)
+            for (int i = 0; i < cachedPartitions.Count; i++)
             {
-                if (!fetchPositions.TryGetValue(tp, out long fetchOffset))
-                {
-                    continue;
-                }
-
-                int currentLeaderEpoch = GetLeaderEpoch(metadataSnapshot, tp);
-                partitionList.Add(new FetchRequestPartition
-                {
-                    Partition = template.Partition,
-                    FetchOffset = fetchOffset,
-                    CurrentLeaderEpoch = currentLeaderEpoch,
-                    LastFetchedEpoch = ResolveLastFetchedEpoch(
-                        tp, fetchOffset, lastConsumedLeaderEpochs, lastFetchedLeaderEpochs),
-                    LogStartOffset = template.LogStartOffset,
-                    PartitionMaxBytes = adaptivePartitionMaxBytes ?? template.PartitionMaxBytes
-                });
+                AddFetchRequestPartition(
+                    partitionList,
+                    cachedPartitions[i],
+                    fetchPositions,
+                    adaptivePartitionMaxBytes,
+                    metadataSnapshot,
+                    lastConsumedLeaderEpochs,
+                    lastFetchedLeaderEpochs);
             }
 
             if (partitionList.Count == 0)
@@ -18532,12 +18776,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 continue;
             }
 
-            result.Add(new FetchRequestTopic
-            {
-                Topic = kvp.Key,
-                TopicId = GetTopicId(metadataSnapshot, kvp.Key),
-                Partitions = partitionList
-            });
+            ConsumerFetchPools.AddFetchRequestTopic(
+                result,
+                kvp.Key,
+                GetTopicId(metadataSnapshot, kvp.Key),
+                partitionList);
         }
 
         return result;
@@ -18622,12 +18865,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        result.Add(new FetchRequestTopic
-        {
-            Topic = topic,
-            TopicId = GetTopicId(metadataSnapshot, topic),
-            Partitions = partitionList
-        });
+        ConsumerFetchPools.AddFetchRequestTopic(
+            result,
+            topic,
+            GetTopicId(metadataSnapshot, topic),
+            partitionList);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -18646,17 +18888,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return;
         }
 
-        int currentLeaderEpoch = GetLeaderEpoch(metadataSnapshot, tp);
-        partitionList.Add(new FetchRequestPartition
-        {
-            Partition = template.Partition,
-            FetchOffset = fetchOffset,
-            CurrentLeaderEpoch = currentLeaderEpoch,
-            LastFetchedEpoch = ResolveLastFetchedEpoch(
-                tp, fetchOffset, lastConsumedLeaderEpochs, lastFetchedLeaderEpochs),
-            LogStartOffset = template.LogStartOffset,
-            PartitionMaxBytes = adaptivePartitionMaxBytes ?? template.PartitionMaxBytes
-        });
+        ConsumerFetchPools.AddFetchRequestPartition(
+            partitionList,
+            template.Partition,
+            fetchOffset,
+            GetLeaderEpoch(metadataSnapshot, tp),
+            ResolveLastFetchedEpoch(tp, fetchOffset, lastConsumedLeaderEpochs, lastFetchedLeaderEpochs),
+            template.LogStartOffset,
+            adaptivePartitionMaxBytes ?? template.PartitionMaxBytes);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -18699,50 +18938,32 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         return result;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    /// <summary>
+    /// Pairwise comparison for small ranges; the count already matches. Large ranges use the
+    /// template's partition set instead.
+    /// </summary>
     private static bool PartitionRangeEquals(
         List<TopicPartition> partitions,
         int startIndex,
         int count,
         List<TopicPartition> cached)
     {
-        if (count != cached.Count)
+        int endIndex = startIndex + count;
+        for (int i = startIndex; i < endIndex; i++)
         {
-            return false;
-        }
-
-        // For small lists, use O(n²) comparison to avoid HashSet allocation
-        if (count <= 16)
-        {
-            int endIndex = startIndex + count;
-            for (int i = startIndex; i < endIndex; i++)
+            TopicPartition partition = partitions[i];
+            bool found = false;
+            for (int j = 0; j < cached.Count; j++)
             {
-                TopicPartition partition = partitions[i];
-                bool found = false;
-                foreach (TopicPartition cachedPartition in cached)
+                TopicPartition cachedPartition = cached[j];
+                if (partition.Partition == cachedPartition.Partition && partition.Topic == cachedPartition.Topic)
                 {
-                    if (partition.Topic == cachedPartition.Topic && partition.Partition == cachedPartition.Partition)
-                    {
-                        found = true;
-                        break;
-                    }
-                }
-
-                if (!found)
-                {
-                    return false;
+                    found = true;
+                    break;
                 }
             }
 
-            return true;
-        }
-
-        // For larger lists, use HashSet for O(n) comparison
-        var cachedSet = new HashSet<TopicPartition>(cached);
-        int rangeEndIndex = startIndex + count;
-        for (int i = startIndex; i < rangeEndIndex; i++)
-        {
-            if (!cachedSet.Contains(partitions[i]))
+            if (!found)
             {
                 return false;
             }

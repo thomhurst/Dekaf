@@ -42,6 +42,82 @@ public sealed class BrokerPrefetchSchedulerTests
     }
 
     [Test]
+    public async Task Start_TracksTaskUntilDrained()
+    {
+        var scheduler = new BrokerPrefetchScheduler();
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        scheduler.Start((BrokerId: 1, ConnectionIndex: 0), completion.Task);
+        bool inFlightBeforeCompletion = scheduler.IsInFlight((BrokerId: 1, ConnectionIndex: 0));
+        bool otherKeyInFlight = scheduler.IsInFlight((BrokerId: 1, ConnectionIndex: 1));
+        completion.SetResult();
+        int drained = await scheduler.DrainCompletedAsync().ConfigureAwait(false);
+
+        await Assert.That(inFlightBeforeCompletion).IsTrue();
+        await Assert.That(otherKeyInFlight).IsFalse();
+        await Assert.That(drained).IsEqualTo(1);
+        await Assert.That(scheduler.IsInFlight((BrokerId: 1, ConnectionIndex: 0))).IsFalse();
+    }
+
+    [Test]
+    public async Task WaitForAny_AfterDrainLeavesOneTask_WaitsOnItWithoutAllocating()
+    {
+        var scheduler = new BrokerPrefetchScheduler();
+        var remaining = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        scheduler.Start((BrokerId: 1, ConnectionIndex: 0), remaining.Task);
+        scheduler.Start((BrokerId: 2, ConnectionIndex: 0), Task.CompletedTask);
+        await scheduler.DrainCompletedAsync().ConfigureAwait(false);
+        remaining.SetResult();
+
+        // Warm up the wait path, then measure: the single-task path completes synchronously,
+        // while waiting through Task.WhenAny would allocate.
+        await scheduler.WaitForAnyAsync(CancellationToken.None).ConfigureAwait(false);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        ValueTask wait = scheduler.WaitForAnyAsync(CancellationToken.None);
+        bool completedSynchronously = wait.IsCompletedSuccessfully;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        await wait.ConfigureAwait(false);
+
+        await Assert.That(completedSynchronously).IsTrue();
+        await Assert.That(allocated).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task WaitForAny_MultiplePendingTasks_CompletesWhenAnyCompletesAndCanRepeat()
+    {
+        var scheduler = new BrokerPrefetchScheduler();
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var third = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        scheduler.Start((BrokerId: 1, ConnectionIndex: 0), first.Task);
+        scheduler.Start((BrokerId: 2, ConnectionIndex: 0), second.Task);
+        scheduler.Start((BrokerId: 3, ConnectionIndex: 0), third.Task);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        Task firstWait = scheduler.WaitForAnyAsync(cts.Token).AsTask();
+        bool firstWaitPending = !firstWait.IsCompleted;
+        second.SetResult();
+        await firstWait.ConfigureAwait(false);
+        int drained = await scheduler.DrainCompletedAsync().ConfigureAwait(false);
+
+        Task secondWait = scheduler.WaitForAnyAsync(cts.Token).AsTask();
+        bool secondWaitPending = !secondWait.IsCompleted;
+        third.SetResult();
+        await secondWait.ConfigureAwait(false);
+        first.SetResult();
+        await scheduler.DrainAllSafelyAsync(
+            static _ =>
+            {
+            },
+            static _ => false
+        ).ConfigureAwait(false);
+
+        await Assert.That(firstWaitPending).IsTrue();
+        await Assert.That(drained).IsEqualTo(1);
+        await Assert.That(secondWaitPending).IsTrue();
+    }
+
+    [Test]
     public async Task WaitForAny_DoesNotObserveCompletedTaskException()
     {
         var scheduler = new BrokerPrefetchScheduler();

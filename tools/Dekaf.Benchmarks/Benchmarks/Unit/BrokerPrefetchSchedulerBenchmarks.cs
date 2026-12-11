@@ -151,3 +151,41 @@ public class BrokerPrefetchSchedulerDrainBenchmarks
         }
     }
 }
+
+/// <summary>
+/// Steady-state scheduling cycle across several brokers: start each broker's fetch, wait for
+/// any, drain. Uses only scheduler members that both sides of a gate comparison have.
+/// </summary>
+[MemoryDiagnoser]
+[ShortRunJob]
+public class BrokerPrefetchSchedulerCycleBenchmarks
+{
+    private const int OperationsPerInvoke = 1_024;
+    private const int BrokerCount = 3;
+    private readonly BrokerPrefetchScheduler _scheduler = new();
+    private readonly CancellationTokenSource _cancellation = new();
+
+    [GlobalCleanup]
+    public void Cleanup()
+    {
+        _cancellation.Dispose();
+    }
+
+    [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
+    public async ValueTask<int> MultiBrokerStartWaitDrain()
+    {
+        int drained = 0;
+        for (int operation = 0; operation < OperationsPerInvoke; operation++)
+        {
+            for (int broker = 0; broker < BrokerCount; broker++)
+            {
+                _scheduler.TryStart((BrokerId: broker, ConnectionIndex: 0), static () => Task.CompletedTask);
+            }
+
+            await _scheduler.WaitForAnyAsync(_cancellation.Token).ConfigureAwait(false);
+            drained += await _scheduler.DrainCompletedAsync().ConfigureAwait(false);
+        }
+
+        return drained;
+    }
+}
