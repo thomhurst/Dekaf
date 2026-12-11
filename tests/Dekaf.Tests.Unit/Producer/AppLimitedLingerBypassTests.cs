@@ -160,12 +160,13 @@ public class AppLimitedLingerBypassTests
 
     /// <summary>
     /// End-to-end regression for the stress lane shape (#2510): serial awaited transactional
-    /// produce at LingerMs=5 must seal at append on every cycle — including cycles where the
-    /// previous batch was delivered and retired the way BrokerSender does. On failure the
-    /// message dumps every gate input so the blocking condition is visible.
+    /// produce at LingerMs=5 must seal at append on every cycle after the transaction's first
+    /// record (#5071), including cycles where the previous batch was delivered and retired the
+    /// way BrokerSender does. On failure the message dumps every gate input so the blocking
+    /// condition is visible.
     /// </summary>
     [Test]
-    public async Task TransactionalSerialProduce_AppLimited_SealsAtAppend()
+    public async Task TransactionalSerialProduce_AppLimited_SealsAtAppendAfterFirstRecord()
     {
         await using var producer = new KafkaProducer<string, string>(
             CreateTransactionalOptions(),
@@ -179,17 +180,26 @@ public class AppLimitedLingerBypassTests
         RecordAccumulator accumulator = producer.RecordAccumulator;
         var topicPartition = new TopicPartition(TxnTopic, 0);
 
-        for (int cycle = 0; cycle < 3; cycle++)
+        for (int cycle = 0; cycle < 4; cycle++)
         {
             ValueTask<RecordMetadata> produce = transaction.ProduceAsync(TxnTopic, "key", "value", CancellationToken.None);
 
-            if (accumulator.UnsealedBatchCount != 0)
+            if (cycle == 0)
+            {
+                // The transaction's first record lingers: the caller may still be pipelining
+                // the rest of the transaction (#5071). The linger loop is stopped, so seal it here.
+                await Assert.That(accumulator.UnsealedBatchCount).IsEqualTo(1);
+                await AccumulatorTestHelpers.SealAllAsync(accumulator);
+            }
+            else if (accumulator.UnsealedBatchCount != 0)
             {
                 int pendingAwaited = AccumulatorTestHelpers.GetPrivateField<int>(accumulator, "_pendingAwaitedProduceCount");
                 int bulkScope = AccumulatorTestHelpers.GetPrivateField<int>(accumulator, "_bulkProduceScopeCount");
+                int startDeferred = AccumulatorTestHelpers.GetPrivateField<int>(accumulator, "_transactionStartBypassDeferred");
                 Assert.Fail(
                     $"cycle {cycle}: batch not sealed at append — unsealed={accumulator.UnsealedBatchCount}, " +
-                    $"inFlight={accumulator.InFlightBatchCount}, pendingAwaited={pendingAwaited}, bulkScope={bulkScope}");
+                    $"inFlight={accumulator.InFlightBatchCount}, pendingAwaited={pendingAwaited}, bulkScope={bulkScope}, " +
+                    $"transactionStartDeferred={startDeferred}");
             }
 
             await Assert.That(accumulator.TryDrainBatch(topicPartition, out ReadyBatch? batch)).IsTrue();
@@ -200,6 +210,77 @@ public class AppLimitedLingerBypassTests
 
         // Never committed (no broker); return to Ready so DisposeAsync skips the coordinator abort.
         producer._transactionState = TransactionState.Ready;
+    }
+
+    /// <summary>
+    /// #5071: a transaction that registers every record before awaiting any of them must not
+    /// have its first record sealed alone. The app-limited gate sees that record as the only
+    /// demand, because the rest of the transaction is not appended yet; the deferral keeps it
+    /// open so the whole burst ships in one batch.
+    /// </summary>
+    [Test]
+    public async Task TransactionalPipelinedProduce_FirstRecordBatchesWithTheRest()
+    {
+        const int RecordCount = 5;
+
+        await using var producer = new KafkaProducer<string, string>(
+            CreateTransactionalOptions(),
+            Serializers.String,
+            Serializers.String);
+        await producer.StopSenderLoopsForTestingAsync();
+        SeedProducerMetadata(producer);
+        InitializeTransactionalState(producer);
+
+        ITransaction<string, string> transaction = producer.BeginTransaction();
+        RecordAccumulator accumulator = producer.RecordAccumulator;
+        var topicPartition = new TopicPartition(TxnTopic, 0);
+
+        var produces = new ValueTask<RecordMetadata>[RecordCount];
+        for (int i = 0; i < RecordCount; i++)
+        {
+            produces[i] = transaction.ProduceAsync(TxnTopic, "key", "value", CancellationToken.None);
+        }
+
+        await Assert.That(accumulator.UnsealedBatchCount).IsEqualTo(1);
+        await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
+
+        await AccumulatorTestHelpers.SealAllAsync(accumulator);
+        await Assert.That(accumulator.TryDrainBatch(topicPartition, out ReadyBatch? batch)).IsTrue();
+        await Assert.That(batch!.RecordCount).IsEqualTo(RecordCount);
+        await Assert.That(accumulator.TryDrainBatch(topicPartition, out _)).IsFalse();
+
+        LeakGateHarness.RetireBatch(accumulator, batch, offset: 0);
+        for (int i = 0; i < RecordCount; i++)
+        {
+            await produces[i];
+        }
+
+        // Never committed (no broker); return to Ready so DisposeAsync skips the coordinator abort.
+        producer._transactionState = TransactionState.Ready;
+    }
+
+    [Test]
+    public async Task TransactionStartDeferral_FirstSoleAwaitedAppendLingersAndConsumesIt()
+    {
+        var accumulator = new RecordAccumulator(CreateOptions());
+        var pool = new ValueTaskSourcePool<RecordMetadata>();
+
+        try
+        {
+            accumulator.DeferAppLimitedBypassForTransactionStart();
+
+            AppendAwaited(accumulator, pool, partition: 0);
+
+            await Assert.That(accumulator.UnsealedBatchCount).IsEqualTo(1);
+            await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
+            await Assert.That(AccumulatorTestHelpers.GetPrivateField<int>(accumulator, "_transactionStartBypassDeferred"))
+                .IsEqualTo(0);
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+            await pool.DisposeAsync();
+        }
     }
 
     private const string TxnTopic = "bypass-txn-topic";

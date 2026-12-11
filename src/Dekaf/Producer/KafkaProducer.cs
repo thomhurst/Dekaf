@@ -3894,6 +3894,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // even if its state check runs after this transaction began.
             _accumulator.AdvanceTransactionalAppendGeneration();
             _transactionBeginGeneration = _accumulator.TransactionalAppendGeneration;
+            _accumulator.DeferAppLimitedBypassForTransactionStart();
 
             // A send loop may have fenced the producer since the checks above.
             EnterTransactionState(TransactionState.InTransaction, "Cannot begin transaction", refuseAbortable: false);

@@ -1728,6 +1728,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     // Incremented/decremented once per bulk call, never per message.
     private int _bulkProduceScopeCount;
 
+    // Non-zero from BeginTransaction until the transaction's first append that the app-limited
+    // gate would seal alone (#5071). At that append the caller may still be registering the
+    // rest of a pipelined transaction, so that one record lingers instead. Set and cleared
+    // once per transaction; read only when every other bypass condition already holds.
+    private int _transactionStartBypassDeferred;
+
     // Records in sealed batches whose delivery has not yet completed. Unlike _inFlightBatchCount —
     // which is decremented in OnBatchExitsPipeline, AFTER CompleteSend has already resumed
     // the awaiting caller (so a serial awaited caller's next append races the sender's
@@ -7813,7 +7819,31 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         }
 
         return IsAppLimitedAwaitedAppend(batch, completionSource)
-            && !IsMuted(pd);
+            && !IsMuted(pd)
+            && !TryConsumeTransactionStartBypassDeferral();
+    }
+
+    /// <summary>
+    /// Lets the first app-limited append of a transaction linger instead of sealing alone (#5071).
+    /// A transaction that pipelines its records appends the first one before the caller has
+    /// registered the rest, so the app-limited gate cannot tell it from a serial caller. Sealing it
+    /// alone would send a 1-record request and hold the partition's next partial batch behind it
+    /// for another round trip. Lingering once per transaction costs a serial caller at most the
+    /// awaited linger window on that one record. Every later record still seals at append.
+    /// Called once per transaction, before it accepts appends.
+    /// </summary>
+    internal void DeferAppLimitedBypassForTransactionStart()
+    {
+        Volatile.Write(ref _transactionStartBypassDeferred, 1);
+    }
+
+    // Reached only when the app-limited gate would seal: a non-transactional producer pays one
+    // field read there, a transaction one exchange on its first such append.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryConsumeTransactionStartBypassDeferral()
+    {
+        return Volatile.Read(ref _transactionStartBypassDeferred) != 0
+            && Interlocked.Exchange(ref _transactionStartBypassDeferred, 0) != 0;
     }
 
     /// <summary>
