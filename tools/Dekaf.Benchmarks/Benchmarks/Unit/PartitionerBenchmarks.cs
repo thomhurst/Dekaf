@@ -44,6 +44,9 @@ public class PartitionerBenchmarks
         adaptivePartitioning: true);
     private readonly IUniformStickyPartitioner _uniformAdaptivePartitioner;
     private readonly byte[] _key = "benchmark-partition-key"u8.ToArray();
+    // Keys of 1 to 16 bytes cover every tail length and short word counts; the buffer offset
+    // makes most of them unaligned.
+    private readonly byte[] _mixedLengthKeys = "orders-tenant-42/customer-0001"u8.ToArray();
 
     public PartitionerBenchmarks()
     {
@@ -85,6 +88,20 @@ public class PartitionerBenchmarks
     public int PartitionKeyedRecords()
     {
         return PartitionKeyedRecords(_partitioner);
+    }
+
+    [Benchmark(OperationsPerInvoke = 1_024)]
+    public int PartitionMixedLengthKeys()
+    {
+        ReadOnlySpan<byte> keys = _mixedLengthKeys;
+        int result = 0;
+        for (int i = 0; i < 1_024; i++)
+        {
+            int length = (i & 15) + 1;
+            result ^= _partitioner.Partition(Topic, keys.Slice(i & 7, length), keyIsNull: false, PartitionCount);
+        }
+
+        return result;
     }
 
     [Benchmark(OperationsPerInvoke = 1_000)]
