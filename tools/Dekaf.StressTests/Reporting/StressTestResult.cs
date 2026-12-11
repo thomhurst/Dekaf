@@ -272,7 +272,10 @@ internal sealed class StressTestResult
     private bool TryGetIntraRunThroughput(out IntraRunThroughputMetrics metrics)
     {
         metrics = default;
-        if (Throughput.ElapsedSeconds <= 0)
+        // Round-trip scenarios sample only their producer phase, which the log budget can
+        // end after a few seconds. Drift and slope over that window extrapolate warm-up
+        // into multi-hundred-percent per-minute trends, so suppress them like the median.
+        if (RoundTripPhases is not null || Throughput.ElapsedSeconds <= 0)
         {
             return false;
         }

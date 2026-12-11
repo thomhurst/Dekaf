@@ -33,6 +33,16 @@ internal sealed class ProducerRoundTripStressTest : IStressTestScenario
             // with Auto mode the background loop would send OffsetCommit RPCs every 5s
             // during a latency-measured scenario that Confluent's side never pays.
             .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            // Same fetch and prefetch bounds as the Confluent round-trip consumer, taken from
+            // the ForHighThroughput() values that ConfluentStressTestHelpers mirrors. Without
+            // them each client consumes on its own defaults and the consume phase measures the
+            // configuration gap instead of the client (#5040). Connection count, adaptive
+            // sizing and CRC checks stay at their defaults: librdkafka has no matching knobs.
+            .WithFetchMinBytes(ConfluentStressTestHelpers.FetchMinBytes)
+            .WithFetchMaxWait(TimeSpan.FromMilliseconds(ConfluentStressTestHelpers.FetchMaxWaitMs))
+            .WithMaxPartitionFetchBytes(ConfluentStressTestHelpers.MaxPartitionFetchBytes)
+            .WithFetchMaxBytes(ConfluentStressTestHelpers.FetchMaxBytes)
+            .WithFetchBufferMemory(ConfluentStressTestHelpers.QueuedMaxMessagesKbytes * 1024L)
             .BuildAsync(cancellationToken);
 
         ProducerBuilder<string, byte[]> builder = Kafka.CreateProducer<string, byte[]>()
@@ -298,7 +308,16 @@ internal sealed class ConfluentProducerRoundTripStressTest : IStressTestScenario
             ClientId = "stress-roundtrip-consumer-confluent",
             GroupId = $"stress-roundtrip-confluent-{Guid.NewGuid():N}",
             AutoOffsetReset = ConfluentKafka.AutoOffsetReset.Earliest,
-            EnableAutoCommit = false
+            EnableAutoCommit = false,
+            // Match the Dekaf round-trip consumer's fetch and prefetch bounds. On librdkafka's
+            // defaults the consume phase took 148.6s against Dekaf's 7.0s for the same 19.8M
+            // records (#5040), so the round-trip rate measured configuration, not the client.
+            FetchMinBytes = ConfluentStressTestHelpers.FetchMinBytes,
+            FetchWaitMaxMs = ConfluentStressTestHelpers.FetchMaxWaitMs,
+            MaxPartitionFetchBytes = ConfluentStressTestHelpers.MaxPartitionFetchBytes,
+            FetchMaxBytes = ConfluentStressTestHelpers.FetchMaxBytes,
+            QueuedMaxMessagesKbytes = ConfluentStressTestHelpers.QueuedMaxMessagesKbytes,
+            QueuedMinMessages = ConfluentStressTestHelpers.QueuedMinMessages
         };
 
         using ConfluentKafka.IConsumer<string, byte[]> consumer = new ConfluentKafka.ConsumerBuilder<string, byte[]>(consumerConfig).Build();

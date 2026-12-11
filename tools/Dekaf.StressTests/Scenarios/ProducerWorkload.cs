@@ -93,30 +93,34 @@ internal static class ProducerWorkload
         CancellationToken token, CancellationToken deliveryToken)
     {
         string value = new string('x', options.MessageSizeBytes);
+        // One reused envelope for the unsampled fire-and-forget path: without a delivery
+        // handler librdkafka copies key and value during Produce, so nothing retains the
+        // envelope (#5041). Awaited and latency-sampled sends still get a fresh message.
+        var envelope = new ConfluentKafka.Message<string, string>
+        {
+            Value = value
+        };
         long index = 0L;
         while (!token.IsCancellationRequested)
         {
             try
             {
-                var message = new ConfluentKafka.Message<string, string>
-                {
-                    Key = StressTestHelpers.GetKey(index),
-                    Value = value
-                };
+                string key = StressTestHelpers.GetKey(index);
                 if (awaitDelivery)
                 {
                     long started = Stopwatch.GetTimestamp();
-                    await producer.ProduceAsync(options.Topic, message, deliveryToken).ConfigureAwait(false);
+                    await producer.ProduceAsync(options.Topic, CreateMessage(key, value), deliveryToken).ConfigureAwait(false);
                     latency.RecordTicks(Stopwatch.GetTimestamp() - started);
                 }
                 else if (index % StressTestHelpers.LatencySampleInterval == 0)
                 {
-                    ConfluentStressTestHelpers.SampleDeliveryLatency(producer, options.Topic, message,
+                    ConfluentStressTestHelpers.SampleDeliveryLatency(producer, options.Topic, CreateMessage(key, value),
                         latency, throughput, token, index);
                 }
                 else
                 {
-                    ConfluentStressTestHelpers.ProduceWithBackpressure(producer, options.Topic, message, null, token);
+                    envelope.Key = key;
+                    ConfluentStressTestHelpers.ProduceWithBackpressure(producer, options.Topic, envelope, null, token);
                 }
 
                 throughput.RecordMessage(options.MessageSizeBytes);
@@ -135,6 +139,15 @@ internal static class ProducerWorkload
                 throughput.RecordError(error, "Produce loop", index);
             }
         }
+    }
+
+    private static ConfluentKafka.Message<string, string> CreateMessage(string key, string value)
+    {
+        return new()
+        {
+            Key = key,
+            Value = value
+        };
     }
 
     private static async Task<ProducerWorkloadResult> MeasureAsync(

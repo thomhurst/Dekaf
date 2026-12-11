@@ -702,6 +702,7 @@ public class RoundTripMessageCodecTests
         await Assert.That(markdown).Contains("| Produce msg/s | Consume msg/s |");
         await Assert.That(markdown).Contains("125,000");
         await Assert.That(markdown).Contains("1,000,000");
+        await Assert.That(markdown).Contains("(up to 60s producer window, 128B messages)");
 
         static StressTestResult WithValidation(StressTestResult source)
         {
@@ -716,6 +717,7 @@ public class RoundTripMessageCodecTests
                 Throughput = source.Throughput,
                 GcStats = source.GcStats,
                 RoundTripPhases = source.RoundTripPhases,
+                RoundTripSteadySeconds = source.RoundTripSteadySeconds,
                 RoundTripValidation = new RoundTripValidationSnapshot
                 {
                     ExpectedMessages = 250_000,
@@ -746,7 +748,26 @@ public class RoundTripMessageCodecTests
         await Assert.That(result.MedianIntervalMessagesPerSecond).IsNull();
     }
 
-    private static StressTestResult CreateRoundTripResult(RoundTripPhaseSnapshot phases)
+    [Test]
+    public async Task RoundTripResult_ExcludesProducerOnlyIntraRunTrend()
+    {
+        // A log budget can end the sampled producer phase after a few seconds; a warm-up
+        // ramp over that window extrapolates to a multi-hundred-percent per-minute slope.
+        StressTestResult result = CreateRoundTripResult(
+            RoundTripScenarioHelpers.CreatePhaseSnapshot(
+                producedMessages: 1_000,
+                produceElapsed: TimeSpan.FromSeconds(9),
+                consumedMessages: 1_000,
+                consumeElapsed: TimeSpan.FromSeconds(140)),
+            samples: [100_000, 400_000, 800_000, 1_600_000, 2_400_000, 2_400_000]);
+
+        await Assert.That(result.ThroughputSlopePercentPerMinute).IsNull();
+        await Assert.That(result.IntraRunDriftPercent).IsNull();
+        await Assert.That(result.SteadyStatePeakRatio).IsNull();
+        await Assert.That(result.IntraRunThroughputThresholdBreached).IsFalse();
+    }
+
+    private static StressTestResult CreateRoundTripResult(RoundTripPhaseSnapshot phases, List<double>? samples = null)
     {
         DateTime now = DateTime.UtcNow;
         return new StressTestResult
@@ -765,7 +786,7 @@ public class RoundTripMessageCodecTests
                 ElapsedSeconds = 2.25,
                 AverageMessagesPerSecond = 111_111.11,
                 AverageMegabytesPerSecond = 13.56,
-                MessagesPerSecondSamples = [100_000, 120_000],
+                MessagesPerSecondSamples = samples ?? [100_000, 120_000],
                 ErrorSamples = []
             },
             GcStats = new GcSnapshot
@@ -775,7 +796,8 @@ public class RoundTripMessageCodecTests
                 Gen2Collections = 0,
                 AllocatedBytes = 0
             },
-            RoundTripPhases = phases
+            RoundTripPhases = phases,
+            RoundTripSteadySeconds = 60
         };
     }
 }
