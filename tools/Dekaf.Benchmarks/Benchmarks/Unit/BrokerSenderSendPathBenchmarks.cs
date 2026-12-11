@@ -65,6 +65,9 @@ public class BrokerSenderSendPathBenchmarks
     private TopicPartition[] _partitions = null!;
     private ReadyBatch[] _sent = null!;
     private int[] _sentGenerations = null!;
+    private Action<RecordMetadata, Exception?>? _onDelivery;
+    private int _succeeded;
+    private Exception? _deliveryFailure;
 
     [Params(1, 8)]
     public int BatchCount
@@ -196,16 +199,30 @@ public class BrokerSenderSendPathBenchmarks
         _sent = new ReadyBatch[BatchCount];
         _sentGenerations = new int[BatchCount];
 
-        if (SendAndAnswer() != BatchCount)
+        // The failure paths recycle batches too, so recycling alone does not prove delivery. One
+        // verified send gives each batch a delivery callback, which only the success path reports
+        // without an exception; the measured sends carry no callbacks.
+        _onDelivery = OnDelivery;
+        if (Send() != BatchCount || _succeeded != BatchCount || _deliveryFailure is not null)
         {
-            throw new InvalidOperationException("The request must be sent, answered and its batches delivered.");
+            throw new InvalidOperationException(
+                $"Every batch must be delivered successfully ({_succeeded} of {BatchCount}).",
+                _deliveryFailure);
         }
+
+        _onDelivery = null;
     }
 
     [Benchmark]
     public int SendAndAnswer()
     {
+        return Send();
+    }
+
+    private int Send()
+    {
         int count = BatchCount;
+        Action<RecordMetadata, Exception?>? onDelivery = _onDelivery;
         ref BrokerSender.ConnectionBucket bucket = ref _buckets[0];
         for (int i = 0; i < count; i++)
         {
@@ -214,13 +231,31 @@ public class BrokerSenderSendPathBenchmarks
             var recordBatch = RecordBatch.RentFromPool();
             recordBatch.Records = Array.Empty<Record>();
             ReadyBatch batch = _readyBatchPool.Rent();
-            batch.Initialize(
-                _partitions[i],
-                recordBatch,
-                completionSourcesArray: null,
-                completionSourcesCount: 0,
-                recordCount: 0,
-                dataSize: 100);
+            if (onDelivery is null)
+            {
+                batch.Initialize(
+                    _partitions[i],
+                    recordBatch,
+                    completionSourcesArray: null,
+                    completionSourcesCount: 0,
+                    recordCount: 0,
+                    dataSize: 100);
+            }
+            else
+            {
+                DeliveryCallback[] callbacks = ProducerContainerPools.Callbacks.Rent(1);
+                callbacks[0] = new DeliveryCallback(onDelivery, TimestampMs: 0);
+                batch.Initialize(
+                    _partitions[i],
+                    recordBatch,
+                    completionSourcesArray: null,
+                    completionSourcesCount: 0,
+                    recordCount: 1,
+                    dataSize: 100,
+                    callbacks: callbacks,
+                    callbackCount: 1);
+            }
+
             batch.TrySetMemoryReleased();
             bucket.Batches[i] = batch;
             bucket.Generations[i] = batch.Generation;
@@ -271,6 +306,18 @@ public class BrokerSenderSendPathBenchmarks
         await _sender.DisposeAsync();
         await _accumulator.DisposeAsync();
         await _metadata.DisposeAsync();
+    }
+
+    private void OnDelivery(RecordMetadata metadata, Exception? exception)
+    {
+        if (exception is null)
+        {
+            _succeeded++;
+        }
+        else
+        {
+            _deliveryFailure ??= exception;
+        }
     }
 
     /// <summary>
