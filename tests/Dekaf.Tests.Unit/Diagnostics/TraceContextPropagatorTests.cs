@@ -268,7 +268,7 @@ public sealed class TraceContextPropagatorTests
     [Test]
     public async Task ExtractTraceContext_NullHeaders_ReturnsNull()
     {
-        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(null);
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext((IReadOnlyList<Header>?)null);
         await Assert.That(result).IsNull();
     }
 
@@ -360,6 +360,62 @@ public sealed class TraceContextPropagatorTests
         await Assert.That(extracted).IsNotNull();
         await Assert.That(extracted!.Value.TraceId.ToString()).IsEqualTo(activity!.TraceId.ToString());
         await Assert.That(extracted.Value.SpanId.ToString()).IsEqualTo(activity.SpanId.ToString());
+    }
+
+    [Test]
+    public async Task ExtractTraceContext_EmptySpan_ReturnsNull()
+    {
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(ReadOnlySpan<Header>.Empty);
+        await Assert.That(result).IsNull();
+    }
+
+    [Test]
+    [Arguments("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")]
+    [Arguments("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00")]
+    [Arguments("01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extension")]
+    [Arguments("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extension")]
+    [Arguments("ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")]
+    [Arguments("00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01")]
+    [Arguments("00-00000000000000000000000000000000-00f067aa0ba902b7-01")]
+    [Arguments("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7")]
+    [Arguments("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0é")]
+    public async Task ExtractTraceContext_PooledHeaderSpan_MatchesHeaderList(string traceparent)
+    {
+        // Consumers parse straight from the record's pooled headers; the result must match
+        // the list overload for valid, extended, and malformed values alike.
+        Header[] headers =
+        [
+            new("other-header", "value"u8.ToArray()),
+            new("traceparent", Encoding.UTF8.GetBytes(traceparent)),
+            new("tracestate", "vendor=value"u8.ToArray())
+        ];
+
+        ActivityContext? fromSpan = TraceContextPropagator.ExtractTraceContext(headers.AsSpan());
+        ActivityContext? fromList = TraceContextPropagator.ExtractTraceContext((IReadOnlyList<Header>)headers);
+
+        await Assert.That(fromSpan.HasValue).IsEqualTo(fromList.HasValue);
+        if (fromSpan.HasValue)
+        {
+            await Assert.That(fromSpan!.Value.TraceId).IsEqualTo(fromList!.Value.TraceId);
+            await Assert.That(fromSpan.Value.SpanId).IsEqualTo(fromList.Value.SpanId);
+            await Assert.That(fromSpan.Value.TraceFlags).IsEqualTo(fromList.Value.TraceFlags);
+            await Assert.That(fromSpan.Value.TraceState).IsEqualTo("vendor=value");
+            await Assert.That(fromSpan.Value.IsRemote).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task ExtractTraceContext_PooledHeaderSpan_ParsesValidTraceparent()
+    {
+        Header[] headers = [new("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"u8.ToArray())];
+
+        ActivityContext? result = TraceContextPropagator.ExtractTraceContext(headers.AsSpan());
+
+        await Assert.That(result).IsNotNull();
+        await Assert.That(result!.Value.TraceId.ToString()).IsEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
+        await Assert.That(result.Value.SpanId.ToString()).IsEqualTo("00f067aa0ba902b7");
+        await Assert.That(result.Value.TraceFlags).IsEqualTo(ActivityTraceFlags.Recorded);
+        await Assert.That(result.Value.TraceState).IsNull();
     }
 
     [Test]

@@ -322,11 +322,18 @@ public sealed class KafkaClientStatusTests
         KafkaConsumer<string, string> consumer,
         PendingFetchData pending)
     {
-        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
-            "StartConsumeActivity",
-            BindingFlags.NonPublic | BindingFlags.Instance)!;
-        return (Activity?)method.Invoke(consumer, [pending, null, 42L, false, false]);
+        // The headers parameter is a ReadOnlySpan, which MethodInfo.Invoke cannot pass.
+        return typeof(KafkaConsumer<string, string>)
+            .GetMethod("StartConsumeActivity", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .CreateDelegate<StartConsumeActivityDelegate>(consumer)(pending, [], 42L, false, false);
     }
+
+    private delegate Activity? StartConsumeActivityDelegate(
+        PendingFetchData pending,
+        ReadOnlySpan<Header> headers,
+        long offset,
+        bool isTombstone,
+        bool isProcessSpan);
 
     private static T GetField<T>(object instance, string name)
     {

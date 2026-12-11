@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using System.Text;
 using Dekaf.Serialization;
 
 namespace Dekaf.Diagnostics;
@@ -105,9 +104,23 @@ internal static class TraceContextPropagator
         return ExtractTraceContextSlow(headers);
     }
 
-    [SkipLocalsInit] // Every byte/character in the consumed stack slices is written first.
+    /// <summary>
+    /// Extracts trace context straight from a record's pooled headers, without copying them.
+    /// The header values must stay valid for the duration of the call.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static ActivityContext? ExtractTraceContext(ReadOnlySpan<Header> headers)
+    {
+        if (headers.IsEmpty)
+        {
+            return null;
+        }
+
+        return ExtractTraceContextSlow(headers);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static unsafe ActivityContext? ExtractTraceContextSlow(IReadOnlyList<Header> headers)
+    private static ActivityContext? ExtractTraceContextSlow(IReadOnlyList<Header> headers)
     {
         Header? traceparent = null;
         Header? tracestate = null;
@@ -125,13 +138,40 @@ internal static class TraceContextPropagator
             }
         }
 
+        return ParseTraceContext(traceparent, tracestate);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ActivityContext? ExtractTraceContextSlow(ReadOnlySpan<Header> headers)
+    {
+        Header? traceparent = null;
+        Header? tracestate = null;
+
+        foreach (ref readonly Header header in headers)
+        {
+            if (header.Key == TraceparentHeader)
+            {
+                traceparent = header;
+            }
+            else if (header.Key == TracestateHeader)
+            {
+                tracestate = header;
+            }
+        }
+
+        return ParseTraceContext(traceparent, tracestate);
+    }
+
+    [SkipLocalsInit] // Every byte in the consumed stack slice is written first.
+    private static ActivityContext? ParseTraceContext(Header? traceparent, Header? tracestate)
+    {
         if (traceparent is not { IsValueNull: false } parent)
         {
             return null;
         }
 
-        // Only the fixed prefix and its extension delimiter are understood. Avoid decoding
-        // the whole UTF-8 header, including arbitrarily large unknown future-version fields.
+        // Only the fixed prefix and its extension delimiter are understood. Parse the ASCII
+        // bytes in place, including arbitrarily large unknown future-version fields.
         Span<byte> deferred = stackalloc byte[TraceparentLength];
         scoped ReadOnlySpan<byte> bytes = parent.RawValue.Span;
         if (parent.DeferredValue is Activity activity)
@@ -140,23 +180,7 @@ internal static class TraceContextPropagator
             bytes = deferred;
         }
 
-        Span<char> prefix = stackalloc char[TraceparentLength + 1];
-        int length = Math.Min(bytes.Length, prefix.Length);
-        if (length < TraceparentLength)
-        {
-            return null;
-        }
-
-        // The pointer overload also supports netstandard2.0 without an intermediate array.
-        fixed (byte* source = bytes)
-        {
-            fixed (char* destination = prefix)
-            {
-                Encoding.ASCII.GetChars(source, length, destination, length);
-            }
-        }
-
-        return ParseTraceparent(prefix[..length], tracestate);
+        return ParseTraceparent(bytes[..Math.Min(bytes.Length, TraceparentLength + 1)], tracestate);
     }
 
     /// <summary>
@@ -164,7 +188,7 @@ internal static class TraceContextPropagator
     /// Format: {version}-{traceId}-{spanId}-{traceFlags}
     /// </summary>
     [SkipLocalsInit] // IDs are consumed only after both decoders fill their entire destination.
-    private static ActivityContext? ParseTraceparent(ReadOnlySpan<char> span, Header? tracestate)
+    private static ActivityContext? ParseTraceparent(ReadOnlySpan<byte> span, Header? tracestate)
     {
         // Minimum length: "00-" + 32 (traceId) + "-" + 16 (spanId) + "-" + 2 (flags) = 55
         if (span.Length < TraceparentLength)
@@ -172,7 +196,7 @@ internal static class TraceContextPropagator
             return null;
         }
 
-        if (span[2] != '-' || span[35] != '-' || span[52] != '-')
+        if (span[2] != (byte)'-' || span[35] != (byte)'-' || span[52] != (byte)'-')
         {
             return null;
         }
@@ -184,7 +208,7 @@ internal static class TraceContextPropagator
 
         // Version 00 has exactly 55 characters. Higher versions may append opaque fields
         // after a dash; W3C requires readers not to interpret those unknown fields.
-        if (span.Length > TraceparentLength && (version == 0 || span[TraceparentLength] != '-'))
+        if (span.Length > TraceparentLength && (version == 0 || span[TraceparentLength] != (byte)'-'))
         {
             return null;
         }
@@ -211,13 +235,13 @@ internal static class TraceContextPropagator
             isRemote: true);
     }
 
-    private static bool TryDecodeIdentifier(ReadOnlySpan<char> chars, Span<byte> bytes)
+    private static bool TryDecodeIdentifier(ReadOnlySpan<byte> hex, Span<byte> bytes)
     {
         int nonzero = 0;
         for (int i = 0; i < bytes.Length; i++)
         {
-            int hi = HexCharToNibble(chars[i * 2]);
-            int lo = HexCharToNibble(chars[(i * 2) + 1]);
+            int hi = HexCharToNibble(hex[i * 2]);
+            int lo = HexCharToNibble(hex[(i * 2) + 1]);
             if ((hi | lo) < 0)
             {
                 return false;
@@ -231,7 +255,7 @@ internal static class TraceContextPropagator
         return nonzero != 0;
     }
 
-    private static bool TryParseHexByte(ReadOnlySpan<char> hex, out byte result)
+    private static bool TryParseHexByte(ReadOnlySpan<byte> hex, out byte result)
     {
         result = 0;
         if (hex.Length != 2)
@@ -251,12 +275,12 @@ internal static class TraceContextPropagator
         return true;
     }
 
-    private static int HexCharToNibble(char c)
+    private static int HexCharToNibble(byte c)
     {
         return c switch
         {
-            >= '0' and <= '9' => c - '0',
-            >= 'a' and <= 'f' => c - 'a' + 10,
+            >= (byte)'0' and <= (byte)'9' => c - '0',
+            >= (byte)'a' and <= (byte)'f' => c - 'a' + 10,
             _ => -1
         };
     }

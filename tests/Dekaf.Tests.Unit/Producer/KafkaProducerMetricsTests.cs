@@ -54,14 +54,6 @@ public sealed class KafkaProducerMetricsTests
 
         await Assert.That(OperationScopedMetricsEnabled()).IsTrue();
 
-        await using var producer = new KafkaProducer<string, string>(
-            new ProducerOptions
-            {
-                BootstrapServers = ["localhost:9092"],
-                ClientId = "metrics-test"
-            },
-            Serializers.String,
-            Serializers.String);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
         PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
         completion.TrySetResult(new RecordMetadata
@@ -72,7 +64,7 @@ public sealed class KafkaProducerMetricsTests
             Timestamp = DateTimeOffset.UtcNow
         });
 
-        RecordMetadata metadata = await InvokeAwaitWithMetrics(producer, completion, topic);
+        RecordMetadata metadata = await InvokeAwaitWithMetrics(completion, topic);
 
         await Assert.That(metadata.Topic).IsEqualTo(topic);
         await Assert.That(messagesSent).IsEqualTo(0);
@@ -119,19 +111,11 @@ public sealed class KafkaProducerMetricsTests
                 }
             });
 
-        await using var producer = new KafkaProducer<string, string>(
-            new ProducerOptions
-            {
-                BootstrapServers = ["localhost:9092"],
-                ClientId = "metrics-test"
-            },
-            Serializers.String,
-            Serializers.String);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
         PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
         completion.TrySetException(new InvalidOperationException("delivery failed"));
 
-        await Assert.That(async () => await InvokeAwaitWithMetrics(producer, completion, topic))
+        await Assert.That(async () => await InvokeAwaitWithMetrics(completion, topic))
             .Throws<InvalidOperationException>();
 
         // Failed operations must record duration with error.type per the messaging semconv.
@@ -144,19 +128,11 @@ public sealed class KafkaProducerMetricsTests
     [Test]
     public async Task AwaitWithMetrics_Cancellation_CancelsCompletion()
     {
-        await using var producer = new KafkaProducer<string, string>(
-            new ProducerOptions
-            {
-                BootstrapServers = ["localhost:9092"],
-                ClientId = "metrics-test"
-            },
-            Serializers.String,
-            Serializers.String);
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
         PooledValueTaskSource<RecordMetadata> completion = pool.Rent();
         using var cts = new CancellationTokenSource();
 
-        ValueTask<RecordMetadata> pending = InvokeAwaitWithMetrics(producer, completion, "orders", cts.Token);
+        ValueTask<RecordMetadata> pending = InvokeAwaitWithMetrics(completion, "orders", cts.Token);
         cts.Cancel();
 
         await Assert.That(async () => await pending).Throws<OperationCanceledException>();
@@ -172,17 +148,16 @@ public sealed class KafkaProducerMetricsTests
     }
 
     private static async ValueTask<RecordMetadata> InvokeAwaitWithMetrics(
-        KafkaProducer<string, string> producer,
         PooledValueTaskSource<RecordMetadata> completion,
         string topic,
         CancellationToken cancellationToken = default)
     {
         MethodInfo? method = typeof(KafkaProducer<string, string>).GetMethod(
             "AwaitWithMetrics",
-            BindingFlags.NonPublic | BindingFlags.Instance);
+            BindingFlags.NonPublic | BindingFlags.Static);
 
         var result = (ValueTask<RecordMetadata>)method!.Invoke(
-            producer,
+            null,
             [completion, topic, cancellationToken])!;
         return await result;
     }

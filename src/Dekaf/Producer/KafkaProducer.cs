@@ -349,7 +349,6 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     // Application-level retry policy (null = no retries, zero overhead on fast path)
     private readonly IRetryPolicy? _retryPolicy;
 
-    private readonly ConcurrentDictionary<string, TagList> _metricTagsCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _activityNameCache = new(StringComparer.Ordinal);
 
     // Single thread-local cache consolidating all per-thread producer state.
@@ -1699,8 +1698,13 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     /// <summary>
     /// Awaits a completion source with metrics and optional cancellation support.
+    /// The pooling builder reuses the state machine box instead of allocating one per message.
     /// </summary>
-    private async ValueTask<RecordMetadata> AwaitWithMetrics(
+#if NET
+    [RuntimeAsyncMethodGeneration(false)]
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+#endif
+    private static async ValueTask<RecordMetadata> AwaitWithMetrics(
         PooledValueTaskSource<RecordMetadata> completion,
         string topic,
         CancellationToken cancellationToken)
@@ -1724,14 +1728,20 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// <summary>
     /// Awaits a completion source with Activity lifecycle and optional cancellation support.
     /// Records OTel metrics and sets span status/tags on completion.
+    /// The pooling builder reuses the state machine box instead of allocating one per message.
     /// </summary>
-    private async ValueTask<RecordMetadata> AwaitWithActivity(
+#if NET
+    [RuntimeAsyncMethodGeneration(false)]
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+#endif
+    private static async ValueTask<RecordMetadata> AwaitWithActivity(
         PooledValueTaskSource<RecordMetadata> completion,
         Activity activity,
         string topic,
         CancellationToken cancellationToken)
     {
-        long startTimestamp = Stopwatch.GetTimestamp();
+        // 0 when no operation-scoped metric is enabled: tracing alone takes no timestamps.
+        long startTimestamp = OperationScopedMetricsEnabled() ? Stopwatch.GetTimestamp() : 0;
         completion.RegisterCancellation(cancellationToken);
 
         try
@@ -1741,17 +1751,27 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // Success: record metrics and set activity tags. Span status stays unset —
             // OTel says instrumentation should not set Ok on successful spans.
             // No body-size tag: RecordMetadata carries no per-record sizes.
-            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingDestinationPartitionId, Diagnostics.DekafDiagnostics.PartitionIdTagValue(metadata.Partition));
-            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaOffset, metadata.Offset);
+            // Propagation-only spans export no tags, so skip the offset box.
+            if (activity.IsAllDataRequested)
+            {
+                activity.SetTag(Diagnostics.DekafDiagnostics.MessagingDestinationPartitionId, Diagnostics.DekafDiagnostics.PartitionIdTagValue(metadata.Partition));
+                activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaOffset, metadata.Offset);
+            }
 
-            EmitProduceSuccessMetrics(topic, startTimestamp);
+            if (startTimestamp != 0)
+            {
+                EmitProduceSuccessMetrics(topic, startTimestamp);
+            }
 
             return metadata;
         }
         catch (Exception ex)
         {
             Diagnostics.DekafDiagnostics.RecordException(activity, ex);
-            EmitProduceErrorMetrics(topic, startTimestamp, ex);
+            if (startTimestamp != 0)
+            {
+                EmitProduceErrorMetrics(topic, startTimestamp, ex);
+            }
 
             throw;
         }
@@ -1768,32 +1788,35 @@ public sealed partial class KafkaProducer<TKey, TValue> :
            || Diagnostics.DekafMetrics.ProduceErrors.Enabled;
     }
 
-    private void EmitProduceSuccessMetrics(string topic, long startTimestamp)
+    private static void EmitProduceSuccessMetrics(string topic, long startTimestamp)
     {
         // Sent counters are per-batch (DekafMetrics.RecordBatchDelivered); only the
-        // operation-scoped duration belongs here.
-        TagList tagList = GetMetricTags(topic);
+        // operation-scoped duration belongs here. The three-tag overload keeps the tags in
+        // an inline struct, with no TagList copy and no per-topic cache.
+        if (!Diagnostics.DekafMetrics.OperationDuration.Enabled)
+        {
+            return;
+        }
+
         Diagnostics.DekafMetrics.OperationDuration.Record(
-            Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds, tagList);
+            Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds,
+            Diagnostics.DekafDiagnostics.MessagingSystemTag,
+            Diagnostics.DekafDiagnostics.SendOperationTag,
+            Diagnostics.DekafDiagnostics.DestinationTag(topic));
     }
 
     /// <summary>
     /// Error path only. Failed operations record duration with error.type per the
     /// messaging semconv; the TagList is a stack struct, so no heap allocation.
     /// </summary>
-    private void EmitProduceErrorMetrics(string topic, long startTimestamp, Exception ex)
+    private static void EmitProduceErrorMetrics(string topic, long startTimestamp, Exception ex)
     {
-        TagList tagList = GetMetricTags(topic);
+        TagList tagList = Diagnostics.DekafDiagnostics.ClientMetricTags(
+            Diagnostics.DekafDiagnostics.OperationNameSend, topic);
         tagList.Add(Diagnostics.DekafDiagnostics.ErrorType, ex.GetType().FullName);
         Diagnostics.DekafMetrics.ProduceErrors.Add(1, tagList);
         Diagnostics.DekafMetrics.OperationDuration.Record(
             Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds, tagList);
-    }
-
-    private TagList GetMetricTags(string topic)
-    {
-        return _metricTagsCache.GetOrAdd(topic, static t => Diagnostics.DekafDiagnostics.ClientMetricTags(
-            Diagnostics.DekafDiagnostics.OperationNameSend, t));
     }
 
     /// <summary>
@@ -2835,33 +2858,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         if (activity is not null)
         {
             Activity.Current = callerActivity;
-            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingSystem, Diagnostics.DekafDiagnostics.MessagingSystemValue);
-            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingDestinationName, topic);
-            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingOperationName, Diagnostics.DekafDiagnostics.OperationNameSend);
-            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingOperationType, Diagnostics.DekafDiagnostics.OperationTypeSend);
-            string? clusterId = _metadataManager.ClusterId;
-            if (clusterId is not null)
+            if (activity.IsAllDataRequested)
             {
-                activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaClusterId, clusterId);
-            }
-
-            if (_options.ClientId is not null)
-            {
-                activity.SetTag(Diagnostics.DekafDiagnostics.MessagingClientId, _options.ClientId);
-            }
-
-            if (key is string stringKey)
-            {
-                activity.SetTag(Diagnostics.DekafDiagnostics.MessagingMessageKey, stringKey);
-            }
-            else if (key is not null and not byte[])
-            {
-                activity.SetTag(Diagnostics.DekafDiagnostics.MessagingMessageKey, key.ToString());
-            }
-
-            if (value is null)
-            {
-                activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaTombstone, Diagnostics.DekafDiagnostics.BoxedTrue);
+                SetPublishActivityTags(activity, topic, key, value);
             }
 
             if (preserveTraceHeaders)
@@ -2882,6 +2881,42 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         return activity;
+    }
+
+    /// <summary>
+    /// Sets the send span's attributes. Only recorded spans get them: a propagation-only span
+    /// (head sampling declined) exports nothing, so it skips the key formatting and lookups.
+    /// </summary>
+    private void SetPublishActivityTags(Activity activity, string topic, TKey? key, TValue value)
+    {
+        activity.SetTag(Diagnostics.DekafDiagnostics.MessagingSystem, Diagnostics.DekafDiagnostics.MessagingSystemValue);
+        activity.SetTag(Diagnostics.DekafDiagnostics.MessagingDestinationName, topic);
+        activity.SetTag(Diagnostics.DekafDiagnostics.MessagingOperationName, Diagnostics.DekafDiagnostics.OperationNameSend);
+        activity.SetTag(Diagnostics.DekafDiagnostics.MessagingOperationType, Diagnostics.DekafDiagnostics.OperationTypeSend);
+        string? clusterId = _metadataManager.ClusterId;
+        if (clusterId is not null)
+        {
+            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaClusterId, clusterId);
+        }
+
+        if (_options.ClientId is not null)
+        {
+            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingClientId, _options.ClientId);
+        }
+
+        if (key is string stringKey)
+        {
+            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingMessageKey, stringKey);
+        }
+        else if (key is not null and not byte[])
+        {
+            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingMessageKey, key.ToString());
+        }
+
+        if (value is null)
+        {
+            activity.SetTag(Diagnostics.DekafDiagnostics.MessagingKafkaTombstone, Diagnostics.DekafDiagnostics.BoxedTrue);
+        }
     }
 
     private string GetPublishActivityName(string topic)
@@ -8844,7 +8879,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// Shared cold-path tail for awaiting a produce completion with the correct instrumentation
     /// wrapper. Branch order is load-bearing: activity, then metrics, then bare cancellation.
     /// </summary>
-    private ValueTask<RecordMetadata> AwaitProduceCompletionAsync(
+    private static ValueTask<RecordMetadata> AwaitProduceCompletionAsync(
         PooledValueTaskSource<RecordMetadata> completion,
         Activity? activity,
         bool metricsEnabled,

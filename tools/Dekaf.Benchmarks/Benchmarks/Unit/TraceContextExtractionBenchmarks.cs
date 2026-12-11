@@ -41,7 +41,7 @@ public class TraceContextExtractionBenchmarks
     [Benchmark]
     public ActivityContext? NoHeaders()
     {
-        return TraceContextPropagator.ExtractTraceContext(null);
+        return TraceContextPropagator.ExtractTraceContext((IReadOnlyList<Header>?)null);
     }
 
     [Benchmark]

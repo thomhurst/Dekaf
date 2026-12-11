@@ -59,9 +59,10 @@ internal static class DekafMetrics
     {
         try
         {
-            System.Diagnostics.TagList tags = DekafDiagnostics.ClientMetricTags(DekafDiagnostics.OperationNameSend, topic);
-            MessagesSent.Add(recordCount, tags);
-            BytesSent.Add(encodedBytes, tags);
+            // The three-tag overloads keep the tags in an inline struct instead of copying a TagList.
+            KeyValuePair<string, object?> topicTag = DekafDiagnostics.DestinationTag(topic);
+            MessagesSent.Add(recordCount, DekafDiagnostics.MessagingSystemTag, DekafDiagnostics.SendOperationTag, topicTag);
+            BytesSent.Add(encodedBytes, DekafDiagnostics.MessagingSystemTag, DekafDiagnostics.SendOperationTag, topicTag);
         }
         catch
         {

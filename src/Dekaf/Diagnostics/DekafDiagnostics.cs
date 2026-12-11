@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Runtime.CompilerServices;
 
 namespace Dekaf.Diagnostics;
 
@@ -157,6 +158,26 @@ public static class DekafDiagnostics
     internal static string PollSpanName(string topic)
     {
         return string.Concat(OperationNamePoll, " ", topic);
+    }
+
+    /// <summary>messaging.system.name tag for messaging.client.* instruments.</summary>
+    internal static readonly KeyValuePair<string, object?> MessagingSystemTag = new(MessagingSystem, MessagingSystemValue);
+
+    /// <summary>messaging.operation.name = send, for producer messaging.client.* instruments.</summary>
+    internal static readonly KeyValuePair<string, object?> SendOperationTag = new(MessagingOperationName, OperationNameSend);
+
+    /// <summary>messaging.operation.name = poll, for consumer messaging.client.* instruments.</summary>
+    internal static readonly KeyValuePair<string, object?> PollOperationTag = new(MessagingOperationName, OperationNamePoll);
+
+    /// <summary>
+    /// messaging.destination.name tag. With <see cref="MessagingSystemTag"/> and an operation tag
+    /// it forms the <see cref="ClientMetricTags"/> set for the BCL three-tag overloads, which keep
+    /// the tags in an inline struct instead of copying a <see cref="TagList"/>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static KeyValuePair<string, object?> DestinationTag(string topic)
+    {
+        return new(MessagingDestinationName, topic);
     }
 
     /// <summary>

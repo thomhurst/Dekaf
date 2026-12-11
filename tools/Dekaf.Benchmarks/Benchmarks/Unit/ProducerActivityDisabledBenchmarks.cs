@@ -25,8 +25,9 @@ public class ProducerActivityDisabledBenchmarks
     private readonly Header _storedParent = new("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"u8.ToArray());
     private readonly Header _storedState = new("tracestate", "vendor=value"u8.ToArray());
 
-    // -1: no listener, 0: declines activities, 3: samples activities.
-    [Params(-1, 0, 3)]
+    // -1: no listener, 0: declines activities, 1: propagation only (head sampling declined the
+    // trace, so the span records no tags), 3: samples activities.
+    [Params(-1, 0, 1, 3)]
     public int Sampling
     {
         get; set;
