@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Runtime.Intrinsics.X86;
 using BenchmarkDotNet.Attributes;
+using Dekaf.Protocol;
 using Dekaf.Protocol.Records;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
@@ -72,5 +74,63 @@ public class Crc32CCombineBenchmarks
     public uint Combine()
     {
         return Crc32C.Combine(0xA1B2C3D4u, 0x10203040u, SuffixSize);
+    }
+}
+
+/// <summary>
+/// Benchmarks reading a record batch with CRC validation on, as the consumer does by default,
+/// across batch sizes from one record to about 1 MB.
+/// </summary>
+[MemoryDiagnoser]
+[ShortRunJob]
+public class RecordBatchCrcValidationBenchmarks
+{
+    private byte[] _batchBytes = null!;
+
+    [Params(1, 16, 1_000)]
+    public int RecordCount
+    {
+        get; set;
+    }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        byte[] value = new byte[1024];
+        new Random(4923).NextBytes(value);
+        var records = new List<Record>(RecordCount);
+        for (int i = 0; i < RecordCount; i++)
+        {
+            records.Add(new Record
+            {
+                TimestampDelta = i,
+                OffsetDelta = i,
+                Key = System.Text.Encoding.UTF8.GetBytes($"key-{i}"),
+                Value = value
+            });
+        }
+
+        var batch = new RecordBatch
+        {
+            BaseOffset = 0,
+            BaseTimestamp = 1_700_000_000_000,
+            MaxTimestamp = 1_700_000_000_000 + RecordCount,
+            LastOffsetDelta = RecordCount - 1,
+            Records = records
+        };
+
+        var buffer = new ArrayBufferWriter<byte>();
+        batch.Write(buffer);
+        _batchBytes = buffer.WrittenSpan.ToArray();
+    }
+
+    [Benchmark(Description = "Read RecordBatch with CRC check")]
+    public long ReadWithCrcCheck()
+    {
+        var reader = new KafkaProtocolReader(_batchBytes);
+        var batch = RecordBatch.Read(ref reader, codecs: null, availableBytes: int.MaxValue, checkCrcs: true);
+        long baseOffset = batch.BaseOffset;
+        batch.DisposeAndReturnUnownedConsumerBatch();
+        return baseOffset;
     }
 }

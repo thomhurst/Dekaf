@@ -1357,6 +1357,60 @@ public class RecordBatchTests
     }
 
     [Test]
+    public async Task Read_CheckCrcs_CorruptRecordThrows()
+    {
+        using RecordBatch batch = CreateTwoRecordBatch();
+        var buffer = new ArrayBufferWriter<byte>();
+        batch.Write(buffer);
+        byte[] bytes = buffer.WrittenSpan.ToArray();
+        bytes[^1] ^= 0x01;
+
+        await Assert.That(() => ReadBatch(bytes, checkCrcs: true))
+            .Throws<InvalidDataException>()
+            .WithMessageContaining("CRC mismatch");
+    }
+
+    [Test]
+    public async Task Read_CheckCrcs_SpanReaderValidatesBatch()
+    {
+        using RecordBatch batch = CreateTwoRecordBatch();
+        var buffer = new ArrayBufferWriter<byte>();
+        batch.Write(buffer);
+        byte[] bytes = buffer.WrittenSpan.ToArray();
+
+        using (RecordBatch parsed = ReadSpanBatch(bytes))
+        {
+            await Assert.That(parsed.Records.Count).IsEqualTo(2);
+        }
+
+        bytes[^1] ^= 0x01;
+        await Assert.That(() => ReadSpanBatch(bytes))
+            .Throws<InvalidDataException>()
+            .WithMessageContaining("CRC mismatch");
+    }
+
+    [Test]
+    [Arguments(RecordBatch.CrcContentOffset + 3)]
+    [Arguments(RecordBatch.CrcContentOffset + RecordBatch.CrcContentFixedSize + 5)]
+    public async Task Read_CheckCrcs_MultiSegmentBatchValidates(int splitAt)
+    {
+        using RecordBatch batch = CreateTwoRecordBatch();
+        var buffer = new ArrayBufferWriter<byte>();
+        batch.Write(buffer);
+        byte[] bytes = buffer.WrittenSpan.ToArray();
+
+        using (RecordBatch parsed = ReadSegmentedBatch(bytes, splitAt))
+        {
+            await Assert.That(parsed.Records.Count).IsEqualTo(2);
+        }
+
+        bytes[^1] ^= 0x01;
+        await Assert.That(() => ReadSegmentedBatch(bytes, splitAt))
+            .Throws<InvalidDataException>()
+            .WithMessageContaining("CRC mismatch");
+    }
+
+    [Test]
     public async Task IReadOnlyList_ProducerBatch_ForwardsToAssignedRecords()
     {
         using RecordBatch batch = CreateTwoRecordBatch();
@@ -1407,6 +1461,18 @@ public class RecordBatchTests
             codecs: null,
             availableBytes: int.MaxValue,
             checkCrcs);
+    }
+
+    private static RecordBatch ReadSpanBatch(byte[] bytes)
+    {
+        var reader = new KafkaProtocolReader(bytes.AsSpan());
+        return RecordBatch.Read(ref reader, codecs: null, availableBytes: int.MaxValue, checkCrcs: true);
+    }
+
+    private static RecordBatch ReadSegmentedBatch(byte[] bytes, int splitAt)
+    {
+        var reader = new KafkaProtocolReader(SequenceTestHelpers.CreateMultiSegmentSequence(bytes, splitAt));
+        return RecordBatch.Read(ref reader, codecs: null, availableBytes: int.MaxValue, checkCrcs: true);
     }
 
     private static RecordBatch CreateTwoRecordBatch(Header[]? headers = null)

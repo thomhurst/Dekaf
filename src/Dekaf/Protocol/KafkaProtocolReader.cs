@@ -119,6 +119,24 @@ public ref struct KafkaProtocolReader
     public readonly bool End => _isContiguous ? _position >= _span.Length : _reader.End;
 
     /// <summary>
+    /// Returns the last <paramref name="count"/> consumed bytes as one span when the reader is
+    /// over contiguous memory, so a caller can checksum a run of fields it has already parsed.
+    /// Returns false for multi-segment readers.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly bool TryGetConsumedSpan(int count, out ReadOnlySpan<byte> consumed)
+    {
+        if (_isContiguous && (uint)count <= (uint)_position)
+        {
+            consumed = _span.Slice(_position - count, count);
+            return true;
+        }
+
+        consumed = default;
+        return false;
+    }
+
+    /// <summary>
     /// True when <see cref="ReadMemorySlice(int)"/> must copy: the reader was constructed
     /// over a <see cref="ReadOnlySpan{T}"/>, which has no backing memory to slice. Lets a
     /// caller that would otherwise slice many fields take one copy of the enclosing region

@@ -1,9 +1,14 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 #if !NETSTANDARD2_0
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+using ArmAes = System.Runtime.Intrinsics.Arm.Aes;
 using ArmCrc32 = System.Runtime.Intrinsics.Arm.Crc32;
 #endif
 using Dekaf.Compression;
@@ -2125,17 +2130,25 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
         if (checkCrcs || ResponseParsingContext.CheckCrcs)
         {
-            ValidateCrc(
-                crc,
-                attributes,
-                lastOffsetDelta,
-                baseTimestamp,
-                maxTimestamp,
-                producerId,
-                producerEpoch,
-                baseSequence,
-                recordCount,
-                rawRecordData.Span);
+            // The CRC covers the 40 header bytes after it and the records. Over contiguous
+            // memory they were just read as one run, so checksum them in place in one pass.
+            uint actualCrc = reader.TryGetConsumedSpan(CrcContentFixedSize + recordsLength, out ReadOnlySpan<byte> crcContent)
+                ? Crc32C.Compute(crcContent)
+                : ComputeCrc(
+                    attributes,
+                    lastOffsetDelta,
+                    baseTimestamp,
+                    maxTimestamp,
+                    producerId,
+                    producerEpoch,
+                    baseSequence,
+                    recordCount,
+                    rawRecordData.Span);
+
+            if (actualCrc != crc)
+            {
+                ThrowCrcMismatch(crc, actualCrc);
+            }
         }
 
         // Determine how to handle the record data based on compression and pooled memory availability
@@ -2257,8 +2270,8 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         return decompressWriter.DetachBuffer(out writtenLength);
     }
 
-    private static void ValidateCrc(
-        uint expectedCrc,
+    // Multi-segment readers: rebuild the header bytes, then extend their checksum with the records.
+    private static uint ComputeCrc(
         RecordBatchAttributes attributes,
         int lastOffsetDelta,
         long baseTimestamp,
@@ -2279,13 +2292,14 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
         BinaryPrimitives.WriteInt32BigEndian(header[32..], baseSequence);
         BinaryPrimitives.WriteInt32BigEndian(header[36..], recordCount);
 
-        uint headerCrc = Crc32C.Compute(header);
-        uint actualCrc = Crc32C.Combine(headerCrc, Crc32C.Compute(recordData), recordData.Length);
-        if (actualCrc != expectedCrc)
-        {
-            throw new InvalidDataException(
-                $"Record batch CRC mismatch: expected 0x{expectedCrc:X8}, computed 0x{actualCrc:X8}.");
-        }
+        return Crc32C.Update(Crc32C.Compute(header), recordData);
+    }
+
+    [DoesNotReturn]
+    private static void ThrowCrcMismatch(uint expectedCrc, uint actualCrc)
+    {
+        throw new InvalidDataException(
+            $"Record batch CRC mismatch: expected 0x{expectedCrc:X8}, computed 0x{actualCrc:X8}.");
     }
 }
 
@@ -2733,22 +2747,23 @@ public enum CompressionType
 
 /// <summary>
 /// CRC32C implementation for Kafka record batch checksums.
-/// Uses the Castagnoli polynomial (0x1EDC6F41) with hardware acceleration (SSE4.2 or Arm CRC32).
+/// Uses the Castagnoli polynomial (0x1EDC6F41) with hardware acceleration (SSE4.2 or Arm CRC32), and
+/// carry-less multiplication (PCLMULQDQ or Arm PMULL) to shift a checksum past bytes it did not see.
 /// </summary>
 internal static class Crc32C
 {
+    private const uint ReversedPolynomial = 0x82F63B78u;
     private const int TableSize = 256;
     private const int SliceCount = 8;
     private const int PositiveIntBitCount = 31;
 #if !NETSTANDARD2_0
     // Short inputs need small chunks to minimize the scalar tail. Larger inputs use wider
-    // chunks to amortize the GF(2) shift that recombines the three independent CRC lanes.
+    // chunks to amortize the shift that recombines the three independent CRC lanes.
     private const int HardwareParallelChunkSize = 512;
     private const int HardwareParallelBlockSize = HardwareParallelChunkSize * 3;
     private const int HardwareMediumParallelChunkSize = 4_096;
     private const int HardwareMediumParallelBlockSize = HardwareMediumParallelChunkSize * 3;
     private const int HardwareLargeParallelChunkSize = 16_384;
-    private const int HardwareLargeParallelBlockSize = HardwareLargeParallelChunkSize * 3;
     private const int HardwareLargeInputThreshold = 256 * 1024;
 #endif
 
@@ -2756,29 +2771,23 @@ internal static class Crc32C
     // Element n applies 2^n zero bytes to a CRC, so arbitrary lengths compose from set bits.
     private static readonly uint[][] s_byteShiftPowerOperators = CreateByteShiftPowerOperators();
 #if !NETSTANDARD2_0
-    private static readonly uint[] s_hardwareShiftChunk = CreateShiftOperator(HardwareParallelChunkSize);
-    private static readonly uint[] s_hardwareShiftTwoChunks = CreateShiftOperator(HardwareParallelChunkSize * 2);
-    private static readonly uint[] s_hardwareMediumShiftChunk =
-        CreateShiftOperator(HardwareMediumParallelChunkSize);
-    private static readonly uint[] s_hardwareMediumShiftTwoChunks =
-        CreateShiftOperator(HardwareMediumParallelChunkSize * 2);
-    private static readonly uint[] s_hardwareLargeShiftChunk =
-        CreateShiftOperator(HardwareLargeParallelChunkSize);
-    private static readonly uint[] s_hardwareLargeShiftTwoChunks =
-        CreateShiftOperator(HardwareLargeParallelChunkSize * 2);
+    // Element n is the multiplier that applies 2^n zero bytes with one carry-less multiply.
+    private static readonly uint[] s_byteShiftPowerMultipliers = CreateByteShiftPowerMultipliers();
+    private static readonly ParallelTier s_smallTier = new(HardwareParallelChunkSize);
+    private static readonly ParallelTier s_mediumTier = new(HardwareMediumParallelChunkSize);
+    private static readonly ParallelTier s_largeTier = new(HardwareLargeParallelChunkSize);
 #endif
 
     private static uint[] GenerateTable()
     {
         uint[] table = new uint[SliceCount * TableSize];
-        const uint Polynomial = 0x82F63B78; // Reversed Castagnoli polynomial
 
         for (int i = 0; i < TableSize; i++)
         {
             uint crc = (uint)i;
             for (int j = 0; j < 8; j++)
             {
-                crc = (crc & 1) != 0 ? (crc >> 1) ^ Polynomial : crc >> 1;
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ ReversedPolynomial : crc >> 1;
             }
 
             table[i] = crc;
@@ -2802,19 +2811,7 @@ internal static class Crc32C
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static uint Compute(ReadOnlySpan<byte> data)
     {
-#if !NETSTANDARD2_0
-        if (Sse42.IsSupported)
-        {
-            return ComputeHardwareX86(data);
-        }
-
-        if (ArmCrc32.IsSupported)
-        {
-            return ComputeHardwareArm(data);
-        }
-#endif
-
-        return ComputeSoftware(data);
+        return UpdateState(0xFFFFFFFFu, data) ^ 0xFFFFFFFFu;
     }
 
     public static uint Compute(ReadOnlySequence<byte> data)
@@ -2824,13 +2821,24 @@ internal static class Crc32C
             return Compute(data.First.Span);
         }
 
-        uint crc = 0u;
+        // Carry the running state across segments instead of combining per-segment checksums.
+        uint state = 0xFFFFFFFFu;
         foreach (ReadOnlyMemory<byte> segment in data)
         {
-            crc = Combine(crc, Compute(segment.Span), segment.Length);
+            state = UpdateState(state, segment.Span);
         }
 
-        return crc;
+        return state ^ 0xFFFFFFFFu;
+    }
+
+    /// <summary>
+    /// Extends the checksum <paramref name="crc"/> of earlier bytes (0 for none) with
+    /// <paramref name="data"/>: <c>Update(Compute(a), b) == Compute(a + b)</c>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static uint Update(uint crc, ReadOnlySpan<byte> data)
+    {
+        return UpdateState(crc ^ 0xFFFFFFFFu, data) ^ 0xFFFFFFFFu;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2839,273 +2847,330 @@ internal static class Crc32C
         return ShiftCrc32C(prefixCrc, suffixByteCount) ^ suffixCrc;
     }
 
+    // Updates a raw (pre-inverted) CRC register.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint UpdateState(uint state, ReadOnlySpan<byte> data)
+    {
+#if !NETSTANDARD2_0
+        if (Sse42.IsSupported)
+        {
+            return UpdateHardware<X86Crc>(state, data);
+        }
+
+        if (ArmCrc32.IsSupported)
+        {
+            return UpdateHardware<ArmCrc>(state, data);
+        }
+#endif
+
+        return UpdateSoftware(state, data);
+    }
+
 #if !NETSTANDARD2_0
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static uint ComputeHardwareX86(ReadOnlySpan<byte> data)
     {
-        if (Sse42.X64.IsSupported && data.Length >= HardwareLargeInputThreshold)
-        {
-            return ComputeHardwareX86Large(data);
-        }
-
-        if (Sse42.X64.IsSupported && data.Length >= HardwareMediumParallelBlockSize)
-        {
-            return ComputeHardwareX86Medium(data);
-        }
-
-        if (Sse42.X64.IsSupported && data.Length >= HardwareParallelBlockSize)
-        {
-            return ComputeHardwareX86Optimized(data);
-        }
-
-        return ComputeHardwareX86Scalar(data);
+        return UpdateHardware<X86Crc>(0xFFFFFFFFu, data) ^ 0xFFFFFFFFu;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static uint ComputeHardwareX86Scalar(ReadOnlySpan<byte> data)
     {
-        return UpdateHardwareX86(data, 0xFFFFFFFFu) ^ 0xFFFFFFFFu;
+        return UpdateHardwareSerial<X86Crc>(0xFFFFFFFFu, ref MemoryMarshal.GetReference(data), data.Length)
+            ^ 0xFFFFFFFFu;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static uint ComputeHardwareX86Optimized(ReadOnlySpan<byte> data)
     {
-        if (!Sse42.X64.IsSupported || data.Length < HardwareParallelBlockSize)
-        {
-            return ComputeHardwareX86Scalar(data);
-        }
-
-        uint crc = 0xFFFFFFFFu;
-        int offset = 0;
-
-        while (offset + HardwareParallelBlockSize <= data.Length)
-        {
-            uint crc0 = crc;
-            uint crc1 = 0u;
-            uint crc2 = 0u;
-
-            for (int i = 0; i < HardwareParallelChunkSize; i += 8)
-            {
-                crc0 = (uint)Sse42.X64.Crc32(
-                    crc0,
-                    BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(offset + i, 8)));
-                crc1 = (uint)Sse42.X64.Crc32(
-                    crc1,
-                    BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(offset + HardwareParallelChunkSize + i, 8)));
-                crc2 = (uint)Sse42.X64.Crc32(
-                    crc2,
-                    BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(offset + (HardwareParallelChunkSize * 2) + i, 8)));
-            }
-
-            // crc1/crc2 start from zero, so combine the three independent chains by
-            // shifting each raw CRC state as though its following chunks were zero bytes.
-            crc = ShiftCrc32C(crc0, s_hardwareShiftTwoChunks) ^ ShiftCrc32C(crc1, s_hardwareShiftChunk) ^ crc2;
-            offset += HardwareParallelBlockSize;
-        }
-
-        return UpdateHardwareX86(data[offset..], crc) ^ 0xFFFFFFFFu;
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static uint ComputeHardwareX86Medium(ReadOnlySpan<byte> data)
-    {
-        uint crc = 0xFFFFFFFFu;
-        int offset = 0;
-
-        while (offset + HardwareMediumParallelBlockSize <= data.Length)
-        {
-            uint crc0 = crc;
-            uint crc1 = 0u;
-            uint crc2 = 0u;
-
-            for (int i = 0; i < HardwareMediumParallelChunkSize; i += 8)
-            {
-                crc0 = (uint)Sse42.X64.Crc32(
-                    crc0,
-                    BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(offset + i, 8)));
-                crc1 = (uint)Sse42.X64.Crc32(
-                    crc1,
-                    BinaryPrimitives.ReadUInt64LittleEndian(
-                        data.Slice(offset + HardwareMediumParallelChunkSize + i, 8)));
-                crc2 = (uint)Sse42.X64.Crc32(
-                    crc2,
-                    BinaryPrimitives.ReadUInt64LittleEndian(
-                        data.Slice(offset + (HardwareMediumParallelChunkSize * 2) + i, 8)));
-            }
-
-            crc = ShiftCrc32C(crc0, s_hardwareMediumShiftTwoChunks)
-                ^ ShiftCrc32C(crc1, s_hardwareMediumShiftChunk)
-                ^ crc2;
-            offset += HardwareMediumParallelBlockSize;
-        }
-
-        return UpdateHardwareX86(data[offset..], crc) ^ 0xFFFFFFFFu;
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static uint ComputeHardwareX86Large(ReadOnlySpan<byte> data)
-    {
-        uint crc = 0xFFFFFFFFu;
-        int offset = 0;
-
-        while (offset + HardwareLargeParallelBlockSize <= data.Length)
-        {
-            uint crc0 = crc;
-            uint crc1 = 0u;
-            uint crc2 = 0u;
-
-            for (int i = 0; i < HardwareLargeParallelChunkSize; i += 8)
-            {
-                crc0 = (uint)Sse42.X64.Crc32(
-                    crc0,
-                    BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(offset + i, 8)));
-                crc1 = (uint)Sse42.X64.Crc32(
-                    crc1,
-                    BinaryPrimitives.ReadUInt64LittleEndian(
-                        data.Slice(offset + HardwareLargeParallelChunkSize + i, 8)));
-                crc2 = (uint)Sse42.X64.Crc32(
-                    crc2,
-                    BinaryPrimitives.ReadUInt64LittleEndian(
-                        data.Slice(offset + (HardwareLargeParallelChunkSize * 2) + i, 8)));
-            }
-
-            crc = ShiftCrc32C(crc0, s_hardwareLargeShiftTwoChunks)
-                ^ ShiftCrc32C(crc1, s_hardwareLargeShiftChunk)
-                ^ crc2;
-            offset += HardwareLargeParallelBlockSize;
-        }
-
-        return UpdateHardwareX86(data[offset..], crc) ^ 0xFFFFFFFFu;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint UpdateHardwareX86(ReadOnlySpan<byte> data, uint crc)
-    {
-        int i = 0;
-
-        // Process 8 bytes at a time using 64-bit CRC instruction
-        // Use BinaryPrimitives for consistent endianness (CRC32C operates on little-endian data)
-        if (Sse42.X64.IsSupported)
-        {
-            while (i + 8 <= data.Length)
-            {
-                ulong value = BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(i, 8));
-                crc = (uint)Sse42.X64.Crc32(crc, value);
-                i += 8;
-            }
-        }
-
-        // Process 4 bytes at a time
-        while (i + 4 <= data.Length)
-        {
-            uint value = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(i, 4));
-            crc = Sse42.Crc32(crc, value);
-            i += 4;
-        }
-
-        // Process remaining bytes
-        while (i < data.Length)
-        {
-            crc = Sse42.Crc32(crc, data[i]);
-            i++;
-        }
-
-        return crc;
+        return ComputeHardwareX86(data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static uint ComputeHardwareArm(ReadOnlySpan<byte> data)
     {
-        if (ArmCrc32.Arm64.IsSupported && data.Length >= HardwareParallelBlockSize)
-        {
-            return ComputeHardwareArmOptimized(data);
-        }
-
-        return ComputeHardwareArmScalar(data);
+        return UpdateHardware<ArmCrc>(0xFFFFFFFFu, data) ^ 0xFFFFFFFFu;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static uint ComputeHardwareArmScalar(ReadOnlySpan<byte> data)
     {
-        return UpdateHardwareArm(data, 0xFFFFFFFFu) ^ 0xFFFFFFFFu;
+        return UpdateHardwareSerial<ArmCrc>(0xFFFFFFFFu, ref MemoryMarshal.GetReference(data), data.Length)
+            ^ 0xFFFFFFFFu;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static uint ComputeHardwareArmOptimized(ReadOnlySpan<byte> data)
     {
-        if (!ArmCrc32.Arm64.IsSupported || data.Length < HardwareParallelBlockSize)
-        {
-            return ComputeHardwareArmScalar(data);
-        }
-
-        uint crc = 0xFFFFFFFFu;
-        int offset = 0;
-
-        while (offset + HardwareParallelBlockSize <= data.Length)
-        {
-            uint crc0 = crc;
-            uint crc1 = 0u;
-            uint crc2 = 0u;
-
-            for (int i = 0; i < HardwareParallelChunkSize; i += 8)
-            {
-                crc0 = ArmCrc32.Arm64.ComputeCrc32C(
-                    crc0,
-                    BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(offset + i, 8)));
-                crc1 = ArmCrc32.Arm64.ComputeCrc32C(
-                    crc1,
-                    BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(offset + HardwareParallelChunkSize + i, 8)));
-                crc2 = ArmCrc32.Arm64.ComputeCrc32C(
-                    crc2,
-                    BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(offset + (HardwareParallelChunkSize * 2) + i, 8)));
-            }
-
-            crc = ShiftCrc32C(crc0, s_hardwareShiftTwoChunks) ^ ShiftCrc32C(crc1, s_hardwareShiftChunk) ^ crc2;
-            offset += HardwareParallelBlockSize;
-        }
-
-        return UpdateHardwareArm(data[offset..], crc) ^ 0xFFFFFFFFu;
+        return ComputeHardwareArm(data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint UpdateHardwareArm(ReadOnlySpan<byte> data, uint crc)
+    private static uint UpdateHardware<T>(uint state, ReadOnlySpan<byte> data)
+        where T : struct, ICrcHardware
     {
-        int i = 0;
-
-        // Process 8 bytes at a time on Arm64 when available.
-        if (ArmCrc32.Arm64.IsSupported)
+        if (T.Supports64Bit && data.Length >= HardwareParallelBlockSize)
         {
-            while (i + 8 <= data.Length)
+            return UpdateHardwareParallel<T>(state, data);
+        }
+
+        return UpdateHardwareSerial<T>(state, ref MemoryMarshal.GetReference(data), data.Length);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static uint UpdateHardwareParallel<T>(uint state, ReadOnlySpan<byte> data)
+        where T : struct, ICrcHardware
+    {
+        ref byte start = ref MemoryMarshal.GetReference(data);
+        int length = data.Length;
+        int offset = 0;
+
+        // Each tier runs while whole blocks remain, so a large input's tail still runs three lanes.
+        if (length >= HardwareLargeInputThreshold)
+        {
+            state = UpdateParallelBlocks<T>(state, ref start, length, ref offset, s_largeTier);
+        }
+
+        if (length - offset >= HardwareMediumParallelBlockSize)
+        {
+            state = UpdateParallelBlocks<T>(state, ref start, length, ref offset, s_mediumTier);
+        }
+
+        state = UpdateParallelBlocks<T>(state, ref start, length, ref offset, s_smallTier);
+        return UpdateHardwareSerial<T>(state, ref Unsafe.Add(ref start, offset), length - offset);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint UpdateParallelBlocks<T>(
+        uint state, ref byte start, int length, ref int offset, ParallelTier tier)
+        where T : struct, ICrcHardware
+    {
+        int chunkSize = tier.ChunkSize;
+        int blockSize = chunkSize * 3;
+
+        while (length - offset >= blockSize)
+        {
+            // The loop condition proves all three chunks are in range, so read them unchecked.
+            ref byte lane0 = ref Unsafe.Add(ref start, offset);
+            ref byte lane1 = ref Unsafe.Add(ref lane0, chunkSize);
+            ref byte lane2 = ref Unsafe.Add(ref lane1, chunkSize);
+            uint crc0 = state;
+            uint crc1 = 0u;
+            uint crc2 = 0u;
+
+            for (nint i = 0; i < chunkSize; i += sizeof(ulong))
             {
-                ulong value = BinaryPrimitives.ReadUInt64LittleEndian(data.Slice(i, 8));
-                crc = ArmCrc32.Arm64.ComputeCrc32C(crc, value);
-                i += 8;
+                crc0 = T.Update(crc0, ReadUInt64LittleEndian(ref lane0, i));
+                crc1 = T.Update(crc1, ReadUInt64LittleEndian(ref lane1, i));
+                crc2 = T.Update(crc2, ReadUInt64LittleEndian(ref lane2, i));
+            }
+
+            // crc1/crc2 start from zero, so combine the three independent chains by
+            // shifting each raw CRC state as though its following chunks were zero bytes.
+            state = ShiftFixed<T>(crc0, tier.TwoChunksMultiplier, tier.TwoChunksOperator)
+                ^ ShiftFixed<T>(crc1, tier.ChunkMultiplier, tier.ChunkOperator)
+                ^ crc2;
+            offset += blockSize;
+        }
+
+        return state;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint UpdateHardwareSerial<T>(uint crc, ref byte data, int length)
+        where T : struct, ICrcHardware
+    {
+        nint i = 0;
+
+        if (T.Supports64Bit)
+        {
+            for (; i <= length - sizeof(ulong); i += sizeof(ulong))
+            {
+                crc = T.Update(crc, ReadUInt64LittleEndian(ref data, i));
             }
         }
 
-        // Process 4 bytes at a time.
-        while (i + 4 <= data.Length)
+        for (; i <= length - sizeof(uint); i += sizeof(uint))
         {
-            uint value = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(i, 4));
-            crc = ArmCrc32.ComputeCrc32C(crc, value);
-            i += 4;
+            uint value = Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref data, i));
+            crc = T.Update(crc, BitConverter.IsLittleEndian ? value : BinaryPrimitives.ReverseEndianness(value));
         }
 
-        // Process remaining bytes.
-        while (i < data.Length)
+        for (; i < length; i++)
         {
-            crc = ArmCrc32.ComputeCrc32C(crc, data[i]);
-            i++;
+            crc = T.Update(crc, Unsafe.Add(ref data, i));
         }
 
         return crc;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong ReadUInt64LittleEndian(ref byte source, nint offset)
+    {
+        ulong value = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref source, offset));
+        return BitConverter.IsLittleEndian ? value : BinaryPrimitives.ReverseEndianness(value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint ShiftFixed<T>(uint crc, uint multiplier, uint[] shiftOperator)
+        where T : struct, ICrcHardware
+    {
+        return T.SupportsMultiply ? T.MultiplyAndReduce(crc, multiplier) : ShiftWithOperator(crc, shiftOperator);
+    }
+
+    private static uint ShiftByMultiplying<T>(uint crc, int byteCount)
+        where T : struct, ICrcHardware
+    {
+        uint[] multipliers = s_byteShiftPowerMultipliers;
+
+        while (byteCount > 0)
+        {
+            crc = T.MultiplyAndReduce(crc, multipliers[BitOperations.TrailingZeroCount(byteCount)]);
+            byteCount &= byteCount - 1;
+        }
+
+        return crc;
+    }
+
+    private static uint[] CreateByteShiftPowerMultipliers()
+    {
+        uint[] multipliers = new uint[PositiveIntBitCount];
+        for (int bit = 0; bit < multipliers.Length; bit++)
+        {
+            multipliers[bit] = CreateShiftMultiplier(1 << bit);
+        }
+
+        return multipliers;
+    }
+
+    // Shifting a CRC by n zero bytes multiplies it by x^(8n) mod P. A carry-less multiply of two
+    // bit-reflected values followed by the CRC instruction on the 64-bit product computes
+    // a * b * x^33 mod P, so the multiplier for n bytes is x^(8n - 33) mod P. The power may be
+    // negative, so start from x^-33 (33 inverse one-bit CRC steps from x^0) and shift that.
+    private static uint CreateShiftMultiplier(int byteCount)
+    {
+        uint value = 0x80000000u;
+        for (int i = 0; i < 33; i++)
+        {
+            uint lowBit = value >> 31;
+            value = ((value ^ (ReversedPolynomial & (0u - lowBit))) << 1) | lowBit;
+        }
+
+        return ShiftCrc32CSlow(value, byteCount);
+    }
+
+    private sealed class ParallelTier(int chunkSize)
+    {
+        public readonly int ChunkSize = chunkSize;
+        public readonly uint ChunkMultiplier = CreateShiftMultiplier(chunkSize);
+        public readonly uint TwoChunksMultiplier = CreateShiftMultiplier(chunkSize * 2);
+        public readonly uint[] ChunkOperator = CreateShiftOperator(chunkSize);
+        public readonly uint[] TwoChunksOperator = CreateShiftOperator(chunkSize * 2);
+    }
+
+    // Static abstract members let one generic loop serve both instruction sets; the JIT
+    // specializes each struct instantiation, so the calls compile to the bare instructions.
+    private interface ICrcHardware
+    {
+        // The 64-bit CRC instruction is available.
+        static abstract bool Supports64Bit
+        {
+            get;
+        }
+
+        // Carry-less multiplication and the 64-bit CRC instruction are available.
+        static abstract bool SupportsMultiply
+        {
+            get;
+        }
+
+        static abstract uint Update(uint crc, ulong value);
+
+        static abstract uint Update(uint crc, uint value);
+
+        static abstract uint Update(uint crc, byte value);
+
+        // Returns crc * multiplier * x^33 mod P.
+        static abstract uint MultiplyAndReduce(uint crc, uint multiplier);
+    }
+
+    private readonly struct X86Crc : ICrcHardware
+    {
+        public static bool Supports64Bit => Sse42.X64.IsSupported;
+
+        public static bool SupportsMultiply => Sse42.X64.IsSupported && Pclmulqdq.IsSupported;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static uint Update(uint crc, ulong value)
+        {
+            return (uint)Sse42.X64.Crc32(crc, value);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static uint Update(uint crc, uint value)
+        {
+            return Sse42.Crc32(crc, value);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static uint Update(uint crc, byte value)
+        {
+            return Sse42.Crc32(crc, value);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static uint MultiplyAndReduce(uint crc, uint multiplier)
+        {
+            ulong product = Pclmulqdq.CarrylessMultiply(
+                Vector128.CreateScalarUnsafe((ulong)crc),
+                Vector128.CreateScalarUnsafe((ulong)multiplier),
+                0x00).ToScalar();
+            return (uint)Sse42.X64.Crc32(0u, product);
+        }
+    }
+
+    private readonly struct ArmCrc : ICrcHardware
+    {
+        public static bool Supports64Bit => ArmCrc32.Arm64.IsSupported;
+
+        public static bool SupportsMultiply => ArmCrc32.Arm64.IsSupported && ArmAes.IsSupported;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static uint Update(uint crc, ulong value)
+        {
+            return ArmCrc32.Arm64.ComputeCrc32C(crc, value);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static uint Update(uint crc, uint value)
+        {
+            return ArmCrc32.ComputeCrc32C(crc, value);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static uint Update(uint crc, byte value)
+        {
+            return ArmCrc32.ComputeCrc32C(crc, value);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static uint MultiplyAndReduce(uint crc, uint multiplier)
+        {
+            ulong product = ArmAes.PolynomialMultiplyWideningLower(
+                Vector64.CreateScalar((ulong)crc),
+                Vector64.CreateScalar((ulong)multiplier)).ToScalar();
+            return ArmCrc32.Arm64.ComputeCrc32C(0u, product);
+        }
     }
 #endif
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static uint ComputeSoftware(ReadOnlySpan<byte> data)
     {
-        uint crc = 0xFFFFFFFFu;
+        return UpdateSoftware(0xFFFFFFFFu, data) ^ 0xFFFFFFFFu;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static uint UpdateSoftware(uint crc, ReadOnlySpan<byte> data)
+    {
         int i = 0;
 
         while (i + 8 <= data.Length)
@@ -3132,7 +3197,42 @@ internal static class Crc32C
             i++;
         }
 
-        return crc ^ 0xFFFFFFFFu;
+        return crc;
+    }
+
+    private static uint ShiftCrc32C(uint crc, int byteCount)
+    {
+#if !NETSTANDARD2_0
+        if (X86Crc.SupportsMultiply)
+        {
+            return ShiftByMultiplying<X86Crc>(crc, byteCount);
+        }
+
+        if (ArmCrc.SupportsMultiply)
+        {
+            return ShiftByMultiplying<ArmCrc>(crc, byteCount);
+        }
+#endif
+
+        return ShiftCrc32CSoftware(crc, byteCount);
+    }
+
+    // Applies byteCount zero bytes without carry-less multiplication.
+    internal static uint ShiftCrc32CSoftware(uint crc, int byteCount)
+    {
+        int bit = 0;
+        while (byteCount > 0)
+        {
+            if ((byteCount & 1) != 0)
+            {
+                crc = ShiftWithOperator(crc, s_byteShiftPowerOperators[bit]);
+            }
+
+            byteCount >>= 1;
+            bit++;
+        }
+
+        return crc;
     }
 
     private static uint[] CreateShiftOperator(int byteCount)
@@ -3161,46 +3261,19 @@ internal static class Crc32C
         return operators;
     }
 
+    // Branchless: a set CRC bit selects its operator row through an all-ones mask.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint ShiftCrc32C(uint crc, uint[] shiftOperator)
+    private static uint ShiftWithOperator(uint crc, uint[] shiftOperator)
     {
         uint shifted = 0u;
-        int bit = 0;
 
-        while (crc != 0)
+        for (int bit = 0; bit < shiftOperator.Length; bit++)
         {
-            if ((crc & 1) != 0)
-            {
-                shifted ^= shiftOperator[bit];
-            }
-
+            shifted ^= shiftOperator[bit] & (0u - (crc & 1u));
             crc >>= 1;
-            bit++;
         }
 
         return shifted;
-    }
-
-    private static uint ShiftCrc32C(uint crc, int byteCount)
-    {
-        if (byteCount <= 0)
-        {
-            return crc;
-        }
-
-        int bit = 0;
-        while (byteCount != 0)
-        {
-            if ((byteCount & 1) != 0)
-            {
-                crc = ShiftCrc32C(crc, s_byteShiftPowerOperators[bit]);
-            }
-
-            byteCount >>= 1;
-            bit++;
-        }
-
-        return crc;
     }
 
     private static uint ShiftCrc32CSlow(uint crc, int byteCount)
