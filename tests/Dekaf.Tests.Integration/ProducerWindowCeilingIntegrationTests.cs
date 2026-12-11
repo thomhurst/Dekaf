@@ -20,7 +20,7 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
     public async Task SustainedLoadBeyondWireCeiling_DeliversEveryRecordInOrder(int connections)
     {
         int partitionCount = connections * 2;
-        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount);
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: partitionCount, keepOldRecords: true);
         long wireCeiling = connections * (IdempotentMaxInFlight + 2) * RequestBytes;
 
         // Several times the ceiling, so admission has to wait for acknowledgements to free window space.
