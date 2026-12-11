@@ -139,8 +139,11 @@ public sealed partial class OutboxRelayService
             Math.Min(_options.LeaseRenewInterval.Ticks, remaining.Ticks / 2)));
         // Carry one pending timer across quickly completed batches. Replacing it per
         // batch creates timer and cancellation allocations proportional to throughput.
-        if (_renewalDelay is not null && (_renewalDelay.IsCompleted ||
-            _renewalDelayDuration - _timeProvider.GetElapsedTime(_renewalDelayStarted) <= delay))
+        // Every lease renewal cancels it, so a carried timer always counts from the current
+        // lease. One that already fired while no publish waited on it is replaced: the
+        // lease age decides whether a renewal is due, not a timer from an earlier batch.
+        if (_renewalDelay is not null && !_renewalDelay.IsCompleted &&
+            _renewalDelayDuration - _timeProvider.GetElapsedTime(_renewalDelayStarted) <= delay)
         {
             return _renewalDelay;
         }
@@ -204,7 +207,7 @@ public sealed partial class OutboxRelayService
     private async ValueTask<bool> RefreshPublishLeaseAsync(int bucket, TimeSpan publishBudget,
         TimeSpan latestStart, CancellationToken cancellationToken)
     {
-        await RefreshLeasesAsync(cancellationToken).ConfigureAwait(false);
+        await RefreshLeasesAsync(keepReadiness: false, cancellationToken).ConfigureAwait(false);
 
         // An acquisition can rebalance this bucket away; a slow acquisition can also use
         // up the reserved publish budget. Neither case permits publishing the fetched rows.
@@ -241,6 +244,8 @@ public sealed partial class OutboxRelayService
         }
 
         _leaseTimestamp = timestamp;
+        // The carried renewal timer counted from the lease this renewal replaced.
+        CancelRenewalDelay();
         UpdateMetricsLease();
         return true;
     }
