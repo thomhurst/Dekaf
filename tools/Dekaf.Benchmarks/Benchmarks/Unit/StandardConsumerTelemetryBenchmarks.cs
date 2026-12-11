@@ -33,8 +33,15 @@ public class StandardConsumerTelemetryBenchmarks
         {
             object collector = BufferedConsumerHarness.GetPrivateField(_consumer, "_telemetryMetricCollector")!;
             // Enable the new subscription on the candidate; the baseline has no standard recorder.
-            collector.GetType().GetMethod("Subscribe", BindingFlags.Instance | BindingFlags.NonPublic)?
-                .Invoke(collector, [s_metricPrefixes]);
+            MethodInfo? subscribe = collector.GetType().GetMethod("Subscribe", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (subscribe is not null)
+            {
+                // Reflection does not fill optional parameters, and the signature differs between revisions.
+                object?[] arguments = new object?[subscribe.GetParameters().Length];
+                Array.Fill(arguments, Type.Missing);
+                arguments[0] = s_metricPrefixes;
+                subscribe.Invoke(collector, BindingFlags.OptionalParamBinding, null, arguments, null);
+            }
         }
     }
 
