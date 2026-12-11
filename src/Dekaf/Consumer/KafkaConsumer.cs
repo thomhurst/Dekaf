@@ -17283,7 +17283,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             : System.Diagnostics.ActivityKind.Client;
         System.Diagnostics.Activity? activity = null;
         // Activity.Current is an AsyncLocal: write it only when there is a caller span to hide
-        // from the root consumer span, or a started span to take back out of Current.
+        // from the root consumer span, or a started span to take back out of Current. If an
+        // ActivityStarted callback throws, StartActivity has already made the span current
+        // but never returns it, so the exceptional exit always restores.
+        bool started = false;
         Activity? savedActivity = System.Diagnostics.Activity.Current;
         if (savedActivity is not null)
         {
@@ -17309,6 +17312,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         parentContext: default(System.Diagnostics.ActivityContext),
                         tags: null,
                         links: links);
+                    started = true;
                 }
                 finally
                 {
@@ -17322,11 +17326,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 activity = Diagnostics.DekafDiagnostics.Source.StartActivity(
                     activityName,
                     activityKind);
+                started = true;
             }
         }
         finally
         {
-            if (savedActivity is not null || activity is not null)
+            if (savedActivity is not null || activity is not null || !started)
             {
                 System.Diagnostics.Activity.Current = savedActivity;
             }

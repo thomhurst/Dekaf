@@ -199,6 +199,47 @@ public sealed class ConsumeActivityTests
         await Assert.That(Activity.Current).IsNull();
     }
 
+    [Test]
+    public async Task StartConsumeActivity_ActivityStartedThrowsWithoutCallerActivity_LeavesCurrentEmpty()
+    {
+        // ActivityStarted runs after StartActivity has made the span current, so a throwing
+        // callback leaves it there without returning it.
+        Activity? startedActivity = null;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == DekafDiagnostics.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStarted = activity =>
+            {
+                startedActivity = activity;
+                throw new InvalidOperationException("listener failure");
+            }
+        };
+        ActivitySource.AddActivityListener(listener);
+        Activity.Current = null;
+
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
+        using var pending = PendingFetchData.Create("orders", partitionIndex: 0, batches: Array.Empty<RecordBatch>());
+
+        Exception? thrown = null;
+        try
+        {
+            InvokeStartConsumeActivity(consumer, pending, offset: 1, isTombstone: false, isProcessSpan: false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            thrown = ex;
+        }
+
+        Activity? leftCurrent = Activity.Current;
+        Activity.Current = null;
+        startedActivity?.Dispose();
+
+        await Assert.That(thrown).IsNotNull();
+        await Assert.That(startedActivity).IsNotNull();
+        await Assert.That(leftCurrent).IsNull();
+    }
+
     private static ActivityListener CreateListener(
         ActivitySamplingResult sampling = ActivitySamplingResult.AllData)
     {

@@ -121,7 +121,11 @@ public class ClientTelemetryMetricsBenchmarks
         ValueTask<RecordMetadata> pending;
         if (Tracing)
         {
+            // Like the producer, take the span back out of Current: AwaitWithActivity disposes it
+            // inside its own async context, so otherwise each span would parent the next one.
+            Activity? callerActivity = Activity.Current;
             Activity activity = DekafDiagnostics.Source.StartActivity("send " + Topic, ActivityKind.Producer)!;
+            Activity.Current = callerActivity;
             pending = _awaitWithActivity(completion, activity, Topic, CancellationToken.None);
         }
         else
