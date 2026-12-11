@@ -121,6 +121,24 @@ internal sealed class ResponseFrameReader : IDisposable
     private int BufferedByteCount => _end - _start;
 
     /// <summary>
+    /// Moves an incomplete frame header to the start of the receive buffer before the next
+    /// receive, so the receive gets the whole buffer instead of the few bytes left at its end.
+    /// Only called while fewer than <see cref="ConnectionHelper.MinimumResponseFrameSize"/>
+    /// bytes are buffered, so it copies a handful of bytes at most.
+    /// </summary>
+    private void CompactBufferedBytes()
+    {
+        if (_start == 0)
+        {
+            return;
+        }
+
+        _buffer.Span[_start.._end].CopyTo(_buffer.Span);
+        _end -= _start;
+        _start = 0;
+    }
+
+    /// <summary>
     /// Reads the next complete response frame. Returns an end-of-stream result when the
     /// remote peer closes the connection (a partial frame at EOF is discarded — its pooled
     /// array is returned and the caller fails all pending requests). Throws
@@ -136,15 +154,10 @@ internal sealed class ResponseFrameReader : IDisposable
         if (_frameArray is null && _nativeFrame is null)
         {
             // Accumulate the 4-byte size prefix through the internal buffer. Only ever
-            // buffers ahead within the current receive; compaction moves at most 3 bytes.
+            // buffers ahead within the current receive.
             while (BufferedByteCount < 4)
             {
-                if (_end == _buffer.Length)
-                {
-                    _buffer.Span[_start.._end].CopyTo(_buffer.Span);
-                    _end -= _start;
-                    _start = 0;
-                }
+                CompactBufferedBytes();
 
                 int read = await ReadSourceAsync(_buffer[_end..]).ConfigureAwait(false);
                 if (read == 0)
@@ -226,12 +239,7 @@ internal sealed class ResponseFrameReader : IDisposable
         {
             while (BufferedByteCount < 4)
             {
-                if (_end == _buffer.Length)
-                {
-                    _buffer.Span[_start.._end].CopyTo(_buffer.Span);
-                    _end -= _start;
-                    _start = 0;
-                }
+                CompactBufferedBytes();
 
                 int read = await ReadSourceAsync(_buffer[_end..]).ConfigureAwait(false);
                 if (read == 0)
@@ -248,12 +256,7 @@ internal sealed class ResponseFrameReader : IDisposable
 
             while (BufferedByteCount < ConnectionHelper.MinimumResponseFrameSize)
             {
-                if (_end == _buffer.Length)
-                {
-                    _buffer.Span[_start.._end].CopyTo(_buffer.Span);
-                    _end -= _start;
-                    _start = 0;
-                }
+                CompactBufferedBytes();
 
                 int read = await ReadSourceAsync(_buffer[_end..]).ConfigureAwait(false);
                 if (read == 0)
@@ -429,8 +432,10 @@ internal sealed class ResponseFrameReader : IDisposable
     /// <item>half the socket's receive buffer, because a buffer that fills up below the mark
     /// closes the TCP window and stalls the transfer.</item>
     /// </list>
-    /// Costs one option read and about three option writes per large frame, and one comparison
-    /// per read for every other frame.
+    /// Once fewer than <see cref="LowWaterMarkThresholdBytes"/> remain, the mark goes straight
+    /// back to the default instead of shrinking with the tail: like a small body, the tail
+    /// arrives in few reads. Costs one option read and two or three option writes per large
+    /// frame, and one comparison per read for every other frame.
     /// </summary>
     private void AdjustLowWaterMark(int remaining)
     {
@@ -444,6 +449,11 @@ internal sealed class ResponseFrameReader : IDisposable
             // The kernel resizes the receive buffer as the transfer speeds up or slows down,
             // so read its size again for every frame.
             _frameLowWaterMarkLimit = Math.Min(GetReceiveBufferSize() / 2, MaxLowWaterMarkBytes);
+        }
+        else if (remaining < LowWaterMarkThresholdBytes)
+        {
+            SetLowWaterMark(DefaultLowWaterMarkBytes);
+            return;
         }
 
         int mark = Math.Min(remaining, _frameLowWaterMarkLimit);

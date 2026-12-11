@@ -101,6 +101,22 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    public async Task RentedBufferWriter_DefaultPreSerializeCapacity_RentsFromTheFourKiBBucket()
+    {
+        using var writer = RentedBufferWriter.Rent(KafkaConnection.DefaultPreSerializeInitialCapacity, offset: 4);
+
+        (byte[] array, _) = writer.DetachBuffer();
+        try
+        {
+            await Assert.That(array.Length).IsEqualTo(4096);
+        }
+        finally
+        {
+            DekafPools.SerializationBuffers.Return(array, clearArray: false);
+        }
+    }
+
+    [Test]
     public async Task GetPreSerializeInitialCapacity_WithProduceHint_AddsHeaderSlack()
     {
         var request = new ProduceRequest
@@ -202,6 +218,8 @@ public sealed partial class KafkaConnectionTests
                 .CopyTo(actual.AsSpan(prefixLength + encodedRecordsLength));
 
             await Assert.That(actual).IsEquivalentTo(expected);
+            await Assert.That(metadataArray.Length).IsEqualTo(1024)
+                .Because("the metadata prefix and its size prefix fit the 1 KiB serialization bucket");
             MemoryMarshal.TryGetArray(encodedRecords.First, out ArraySegment<byte> firstRecordsSegment);
             await Assert.That(firstRecordsSegment.Array).IsSameReferenceAs(encodedRecordsBackingArray);
         }

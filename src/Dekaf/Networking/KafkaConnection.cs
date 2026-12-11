@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -150,8 +151,15 @@ public sealed partial class KafkaConnection :
     private const int PendingRequestShardCount = 16;
     // SASL handshake/auth responses are small; this pre-auth path must not honor untrusted large frame claims.
     private const int MaxSaslResponseFrameSize = 1024 * 1024;
-    internal const int DefaultPreSerializeInitialCapacity = 4096;
     private const int MessageSizePrefixLength = 4;
+
+    // RentedBufferWriter rents capacity + MessageSizePrefixLength. Subtracting the prefix keeps
+    // small requests in the 4 KiB bucket instead of rounding every one up to 8 KiB.
+    internal const int DefaultPreSerializeInitialCapacity = 4096 - MessageSizePrefixLength;
+
+    // The segmented single-batch Produce prefix holds only the request header, topic and
+    // partition framing and the record batch header, so it fits the 1 KiB bucket.
+    internal const int SegmentedProduceMetadataInitialCapacity = 1024 - MessageSizePrefixLength;
     private const int RequestHeaderSizeSlack = 128;
     private static int s_globalCorrelationId;
     private readonly PendingRequestShard[] _pendingRequestShards;
@@ -2832,7 +2840,7 @@ public sealed partial class KafkaConnection :
         }
 
         using var metadataWriter = RentedBufferWriter.Rent(
-            DefaultPreSerializeInitialCapacity,
+            SegmentedProduceMetadataInitialCapacity,
             MessageSizePrefixLength);
         var writer = new KafkaProtocolWriter(metadataWriter);
         var header = new RequestHeader
@@ -6112,11 +6120,20 @@ internal sealed class ResponseBufferPool
         DefaultManagedArraysPerBucket,
         maxRetainedNativeBuffers: DefaultManagedArraysPerBucket,
         monitorNativeMemoryPressure: true);
+    // Native capacities are powers of two from the smallest one a native frame can need
+    // (NativeMemoryThresholdBytes rounds up to 128 KiB) to 1 GiB. A larger frame gets an
+    // exact allocation that is freed on return instead of being retained.
+    private const int MinNativeBucketShift = 17;
+    private const int MaxNativeBucketShift = 30;
+    internal const int MinNativeBucketCapacity = 1 << MinNativeBucketShift;
+    internal const int MaxNativeBucketCapacity = 1 << MaxNativeBucketShift;
     private static readonly ConcurrentDictionary<
         (int MaxArrayLength, int ManagedArraysPerBucket, int MaxRetainedNativeBuffers),
         ResponseBufferPool>
         s_sharedPools = new();
-    private readonly ConcurrentDictionary<int, NativeBufferBucket> _nativeBuckets = new();
+    // Created on first return, so a pool that only sees managed frames allocates none.
+    private readonly NativeBufferBucket?[] _nativeBuckets =
+        new NativeBufferBucket?[MaxNativeBucketShift - MinNativeBucketShift + 1];
     private int _retainedNativeBufferCount;
     private int _highNativeMemoryPressure;
 #if !NETSTANDARD2_0
@@ -6208,11 +6225,14 @@ internal sealed class ResponseBufferPool
 
     internal NativeResponseBuffer RentNative(int minimumLength)
     {
-        int capacity = RoundUpToPowerOfTwo(minimumLength);
-        NativeBufferBucket bucket = _nativeBuckets.GetOrAdd(
-            capacity,
-            static _ => new NativeBufferBucket());
-        if (bucket.TryRent(out nint pointer))
+        if (minimumLength > MaxNativeBucketCapacity)
+        {
+            return NativeResponseBuffer.Rent(this, Marshal.AllocHGlobal(minimumLength), minimumLength);
+        }
+
+        int capacity = GetNativeBucketCapacity(minimumLength);
+        NativeBufferBucket? bucket = Volatile.Read(ref _nativeBuckets[GetNativeBucketIndex(capacity)]);
+        if (bucket is not null && bucket.TryRent(out nint pointer))
         {
             Interlocked.Decrement(ref _retainedNativeBufferCount);
             return NativeResponseBuffer.Rent(this, pointer, capacity);
@@ -6226,7 +6246,7 @@ internal sealed class ResponseBufferPool
 #if !NETSTANDARD2_0
         RefreshNativeMemoryPressure();
 #endif
-        if (Volatile.Read(ref _highNativeMemoryPressure) != 0)
+        if (capacity > MaxNativeBucketCapacity || Volatile.Read(ref _highNativeMemoryPressure) != 0)
         {
             Marshal.FreeHGlobal(pointer);
             return;
@@ -6239,10 +6259,16 @@ internal sealed class ResponseBufferPool
             return;
         }
 
-        NativeBufferBucket bucket = _nativeBuckets.GetOrAdd(
-            capacity,
-            static _ => new NativeBufferBucket());
-        bucket.Return(pointer);
+        Debug.Assert(
+            capacity == GetNativeBucketCapacity(capacity),
+            "Native buffers up to the largest bucket have a bucket capacity.");
+        if (!GetOrCreateNativeBucket(GetNativeBucketIndex(capacity)).TryReturn(pointer))
+        {
+            // Unreachable while the retained count bounds every bucket; kept as a safe fallback.
+            Interlocked.Decrement(ref _retainedNativeBufferCount);
+            Marshal.FreeHGlobal(pointer);
+            return;
+        }
 
         // Pressure can begin after the first check but before this buffer is published.
         if (Volatile.Read(ref _highNativeMemoryPressure) != 0)
@@ -6254,9 +6280,12 @@ internal sealed class ResponseBufferPool
     internal int TrimNativeBuffers()
     {
         int released = 0;
-        foreach (NativeBufferBucket bucket in _nativeBuckets.Values)
+        foreach (NativeBufferBucket? bucket in _nativeBuckets)
         {
-            released += bucket.Trim();
+            if (bucket is not null)
+            {
+                released += bucket.Trim();
+            }
         }
 
         if (released > 0)
@@ -6310,41 +6339,76 @@ internal sealed class ResponseBufferPool
     }
 #endif
 
-    private static int RoundUpToPowerOfTwo(int value)
+    /// <summary>
+    /// Rounds a native request of at most <see cref="MaxNativeBucketCapacity"/> bytes up to its
+    /// bucket's power-of-two capacity, at least <see cref="MinNativeBucketCapacity"/>.
+    /// </summary>
+    internal static int GetNativeBucketCapacity(int minimumLength)
     {
-        if (value > 1 << 30)
-        {
-            return value;
-        }
-
-        uint rounded = (uint)(value - 1);
-        rounded |= rounded >> 1;
-        rounded |= rounded >> 2;
-        rounded |= rounded >> 4;
-        rounded |= rounded >> 8;
-        rounded |= rounded >> 16;
-        rounded++;
-        return (int)rounded;
+        Debug.Assert(minimumLength <= MaxNativeBucketCapacity);
+        return Math.Max(MinNativeBucketCapacity, (int)BitOperations.RoundUpToPowerOf2((uint)minimumLength));
     }
 
-    private sealed class NativeBufferBucket
+    private static int GetNativeBucketIndex(int capacity)
     {
-        private readonly ConcurrentStack<IntPtr> _buffers = new();
+        return BitOperations.Log2((uint)capacity) - MinNativeBucketShift;
+    }
 
-        internal bool TryRent(out IntPtr pointer)
+    private NativeBufferBucket GetOrCreateNativeBucket(int index)
+    {
+        return Volatile.Read(ref _nativeBuckets[index]) ?? CreateNativeBucket(index);
+    }
+
+    private NativeBufferBucket CreateNativeBucket(int index)
+    {
+        var created = new NativeBufferBucket(MaxRetainedNativeBuffers);
+        return Interlocked.CompareExchange(ref _nativeBuckets[index], created, null) ?? created;
+    }
+
+    /// <summary>
+    /// A bounded stack of retained native buffers of one capacity. Rent and return are O(1)
+    /// and allocation-free; the lock is held for a few instructions once per large frame.
+    /// </summary>
+    private sealed class NativeBufferBucket(int capacity)
+    {
+        private readonly nint[] _buffers = new nint[capacity];
+        private int _count;
+
+        internal bool TryRent(out nint pointer)
         {
-            return _buffers.TryPop(out pointer);
+            lock (_buffers)
+            {
+                if (_count == 0)
+                {
+                    pointer = 0;
+                    return false;
+                }
+
+                int index = --_count;
+                pointer = _buffers[index];
+                _buffers[index] = 0;
+                return true;
+            }
         }
 
-        internal void Return(IntPtr pointer)
+        internal bool TryReturn(nint pointer)
         {
-            _buffers.Push(pointer);
+            lock (_buffers)
+            {
+                if (_count == _buffers.Length)
+                {
+                    return false;
+                }
+
+                _buffers[_count++] = pointer;
+                return true;
+            }
         }
 
         internal int Trim()
         {
             int released = 0;
-            while (_buffers.TryPop(out nint pointer))
+            while (TryRent(out nint pointer))
             {
                 Marshal.FreeHGlobal(pointer);
                 released++;
@@ -6361,7 +6425,8 @@ internal sealed class ResponseBufferPool
 /// </summary>
 internal sealed unsafe class NativeResponseBuffer : MemoryManager<byte>
 {
-    private static readonly NativeResponseBufferPool s_pool = new();
+    private static readonly Reservoir.ObjectPool<NativeResponseBuffer, WrapperPoolPolicy> s_pool =
+        new(new WrapperPoolPolicy(), 256);
 
     private ResponseBufferPool? _pool;
     private IntPtr _pointer;
@@ -6423,14 +6488,23 @@ internal sealed unsafe class NativeResponseBuffer : MemoryManager<byte>
         s_pool.Return(this);
     }
 
-    private sealed class NativeResponseBufferPool() : ObjectPool<NativeResponseBuffer>(maxPoolSize: 256)
+    // Like PooledResponseMemory, this fixed-capacity wrapper pool needs no retained-count
+    // diagnostics or capacity ratcheting, so it uses Reservoir directly.
+    private readonly struct WrapperPoolPolicy
+        : Reservoir.IPooledObjectPolicy<NativeResponseBuffer>, Reservoir.INonThrowingResetPolicy
     {
-        protected override NativeResponseBuffer Create()
+        public NativeResponseBuffer Create()
         {
             return new();
         }
-        protected override void Reset(NativeResponseBuffer item)
+
+        public void Destroy(NativeResponseBuffer item)
         {
+        }
+
+        public bool TryReset(NativeResponseBuffer item)
+        {
+            return true;
         }
     }
 }

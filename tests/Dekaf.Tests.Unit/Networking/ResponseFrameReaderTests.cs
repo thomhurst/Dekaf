@@ -412,6 +412,55 @@ public sealed class ResponseFrameReaderTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ReadFrame_PartialHeaderAtBufferTail_IsCompactedBeforeTheNextReceive(bool bounded)
+    {
+        byte[] first = BuildFrame(correlationId: 1, payloadSize: 3_000);
+        byte[] second = BuildFrame(correlationId: 2, payloadSize: 20);
+        using var stream = new ScriptedReadStream([Concat(first, second[..2]), second[2..]]);
+        using ResponseFrameReader reader = ResponseFrameTestHelpers.CreateReader(stream);
+
+        await AssertPayloadAsync(await ReadAsync(reader, bounded), payloadSize: 3_000);
+        await AssertPayloadAsync(await ReadAsync(reader, bounded), payloadSize: 20);
+
+        // The second receive gets the whole buffer except the two buffered header bytes,
+        // not only the space left behind the first frame.
+        await Assert.That(stream.ReadLengths[1]).IsEqualTo(stream.ReadLengths[0] - 2);
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task ReadFrame_LargeFrameTailBelowThreshold_RestoresDefaultLowWaterMark(
+        CancellationToken cancellationToken)
+    {
+        SkipUnlessLowWaterMarkIsUsed();
+
+        // A small receive buffer keeps the raised mark below the 64 KiB threshold, so the
+        // mark is still raised when less than the threshold of the body remains.
+        (Socket client, Socket server) = await ConnectLoopbackAsync(cancellationToken, receiveBufferSize: 8 * 1024);
+        using Socket clientScope = client;
+        using Socket serverScope = server;
+        using var memoryPool = new PipeMemoryPool();
+        int received = 0;
+        using ResponseFrameReader reader = CreateSocketReader(client, memoryPool, read => Interlocked.Add(ref received, read));
+        const int PayloadSize = 1_000_000;
+        const int Withheld = 30_000;
+        byte[] frame = BuildFrame(correlationId: 1, PayloadSize);
+
+        Task<ResponseFrame> read = reader.ReadFrameAsync().AsTask();
+        await SendAllAsync(server, frame.AsMemory(0, frame.Length - Withheld), cancellationToken);
+
+        // A mark still raised for the tail would hold back the bytes already sent.
+        await WaitUntilAsync(() => Volatile.Read(ref received) == frame.Length - Withheld, cancellationToken);
+        await Assert.That(GetLowWaterMark(client)).IsEqualTo(1);
+        await Assert.That(read.IsCompleted).IsFalse();
+
+        await SendAllAsync(server, frame.AsMemory(frame.Length - Withheld), cancellationToken);
+        await AssertPayloadAsync(await read.WaitAsync(cancellationToken), PayloadSize);
+    }
+
+    [Test]
     public async Task ReadFrameAsync_TrailingPartialFrame_CompletesOnNextChunk()
     {
         byte[] first = BuildFrame(correlationId: 1, payloadSize: 20);
@@ -769,6 +818,9 @@ internal sealed class ScriptedReadStream(
 
     public Task ReadStarted => _readStarted.Task;
 
+    /// <summary>The destination length of every read, in order.</summary>
+    public List<int> ReadLengths { get; } = [];
+
     public bool IsDisposed => _disposed.Task.IsCompleted;
 
     public override bool CanRead => true;
@@ -790,6 +842,7 @@ internal sealed class ScriptedReadStream(
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         _readStarted.TrySetResult();
+        ReadLengths.Add(buffer.Length);
 
         if (_current is null || _currentOffset == _current.Length)
         {

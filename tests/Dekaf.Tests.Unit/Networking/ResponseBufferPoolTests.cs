@@ -136,6 +136,36 @@ public class ResponseBufferPoolTests
     }
 
     [Test]
+    public async Task NativePool_RentAndReturnOfRetainedBuffer_DoNotAllocate()
+    {
+        var pool = new ResponseBufferPool(1024 * 1024, managedArraysPerBucket: 1);
+        pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes).Return();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            pool.RentNative(ResponseBufferPool.NativeMemoryThresholdBytes).Return();
+        }
+
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        pool.TrimNativeBuffers();
+
+        await Assert.That(allocated).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(1, ResponseBufferPool.MinNativeBucketCapacity)]
+    [Arguments(ResponseBufferPool.NativeMemoryThresholdBytes, ResponseBufferPool.MinNativeBucketCapacity)]
+    [Arguments(ResponseBufferPool.MinNativeBucketCapacity, ResponseBufferPool.MinNativeBucketCapacity)]
+    [Arguments(ResponseBufferPool.MinNativeBucketCapacity + 1, ResponseBufferPool.MinNativeBucketCapacity * 2)]
+    [Arguments(ResponseBufferPool.MaxNativeBucketCapacity / 2 + 1, ResponseBufferPool.MaxNativeBucketCapacity)]
+    [Arguments(ResponseBufferPool.MaxNativeBucketCapacity, ResponseBufferPool.MaxNativeBucketCapacity)]
+    public async Task GetNativeBucketCapacity_RoundsUpToPowerOfTwoBucket(int minimumLength, int expected)
+    {
+        await Assert.That(ResponseBufferPool.GetNativeBucketCapacity(minimumLength)).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task NativePool_BoundsRetentionAcrossSizeBuckets()
     {
         var pool = new ResponseBufferPool(
