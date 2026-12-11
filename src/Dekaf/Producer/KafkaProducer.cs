@@ -77,6 +77,15 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     private readonly IAsyncSerializer<TValue>? _asyncValueSerializer;
     private readonly bool _hasAsyncSerializers;
     private readonly bool _producesRecordHeaders;
+
+    /// <summary>
+    /// Built-in key and value serdes whose output is exactly their input, so the produce paths can
+    /// copy the caller's bytes once, straight into the batch, instead of through the thread-local
+    /// serialization buffer first (issue #4913).
+    /// </summary>
+    private readonly DirectBytesSerde _keyDirectBytes;
+    private readonly DirectBytesSerde _valueDirectBytes;
+
     private readonly IPartitioner _partitioner;
     private readonly bool _usesCustomPartitioner;
     private readonly IUniformStickyPartitioner? _uniformStickyPartitioner;
@@ -726,6 +735,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         _valuePreparer = _valueSerializer as IAsyncSerializerPreparer<TValue>;
         _keyPreparationAdmission = _keySerializer as IAsyncSerializerPreparationAdmission<TKey>;
         _valuePreparationAdmission = _valueSerializer as IAsyncSerializerPreparationAdmission<TValue>;
+        _keyDirectBytes = GetDirectBytesSerde(_keySerializer);
+        _valueDirectBytes = GetDirectBytesSerde(_valueSerializer);
         _asyncKeySerializer = asyncKeySerializer;
         _asyncValueSerializer = asyncValueSerializer;
         _hasAsyncSerializers = asyncKeySerializer is not null || asyncValueSerializer is not null;
@@ -2538,25 +2549,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 }
                 else
                 {
-                    var keyWriter = new ReusableBufferWriter(ref cache.KeySerializationBuffer, DefaultKeyBufferSize);
-                    cache.SerializationContext.Topic = topic;
-                    cache.SerializationContext.Component = SerializationComponent.Key;
-                    cache.SerializationContext.Headers = headers;
-                    if (keyPreparationAdmission.IsPrepared)
-                    {
-                        _keyPreparationAdmission!.SerializePrepared(
-                            key!,
-                            ref keyWriter,
-                            cache.SerializationContext,
-                            in keyPreparationAdmission);
-                    }
-                    else
-                    {
-                        _keySerializer.Serialize(key!, ref keyWriter, cache.SerializationContext);
-                    }
-
-                    keySpan = keyWriter.WrittenSpan;
-                    keyWriter.UpdateBufferRef(ref cache.KeySerializationBuffer);
+                    keySpan = SerializeKeyToSpan(key!, topic, headers, cache, in keyPreparationAdmission);
                 }
             }
 
@@ -2567,25 +2560,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             ReadOnlySpan<byte> valueSpan = ReadOnlySpan<byte>.Empty;
             if (!valueIsNull)
             {
-                var valueWriter = new ReusableBufferWriter(ref cache.ValueSerializationBuffer, DefaultValueBufferSize);
-                cache.SerializationContext.Topic = topic;
-                cache.SerializationContext.Component = SerializationComponent.Value;
-                cache.SerializationContext.Headers = headers;
-                if (valuePreparationAdmission.IsPrepared)
-                {
-                    _valuePreparationAdmission!.SerializePrepared(
-                        value!,
-                        ref valueWriter,
-                        cache.SerializationContext,
-                        in valuePreparationAdmission);
-                }
-                else
-                {
-                    _valueSerializer.Serialize(value!, ref valueWriter, cache.SerializationContext);
-                }
-
-                valueSpan = valueWriter.WrittenSpan;
-                valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
+                valueSpan = SerializeValueToSpan(value!, topic, headers, cache, in valuePreparationAdmission);
             }
 
             int batchCompletionPartitionCount = GetUniformStickyPartitionCount(
@@ -7989,13 +7964,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         if (!keyIsNull)
         {
-            var keyWriter = new ReusableBufferWriter(ref cache.KeySerializationBuffer, DefaultKeyBufferSize);
-            cache.SerializationContext.Topic = topic;
-            cache.SerializationContext.Component = SerializationComponent.Key;
-            cache.SerializationContext.Headers = headers;
-            _keySerializer.Serialize(key!, ref keyWriter, cache.SerializationContext);
-            keyWriter.UpdateBufferRef(ref cache.KeySerializationBuffer);
-            keySpan = keyWriter.WrittenSpan;
+            keySpan = SerializeKeyToSpan(key!, topic, headers, cache, default);
         }
 
         bool valueIsNull = value is null;
@@ -8003,13 +7972,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         if (!valueIsNull)
         {
-            var valueWriter = new ReusableBufferWriter(ref cache.ValueSerializationBuffer, DefaultValueBufferSize);
-            cache.SerializationContext.Topic = topic;
-            cache.SerializationContext.Component = SerializationComponent.Value;
-            cache.SerializationContext.Headers = headers;
-            _valueSerializer.Serialize(value!, ref valueWriter, cache.SerializationContext);
-            valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
-            valueSpan = valueWriter.WrittenSpan;
+            valueSpan = SerializeValueToSpan(value!, topic, headers, cache, default);
         }
 
         int resolvedPartition = partition
@@ -8060,13 +8023,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             if (!keyIsNull)
             {
-                var keyWriter = new ReusableBufferWriter(ref cache.KeySerializationBuffer, DefaultKeyBufferSize);
-                cache.SerializationContext.Topic = topic;
-                cache.SerializationContext.Component = SerializationComponent.Key;
-                cache.SerializationContext.Headers = serializationHeaders;
-                _keySerializer.Serialize(key!, ref keyWriter, cache.SerializationContext);
-                keyWriter.UpdateBufferRef(ref cache.KeySerializationBuffer);
-                keySpan = keyWriter.WrittenSpan;
+                keySpan = SerializeKeyToSpan(key!, topic, serializationHeaders, cache, default);
             }
 
             bool valueIsNull = value is null;
@@ -8074,13 +8031,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
             if (!valueIsNull)
             {
-                var valueWriter = new ReusableBufferWriter(ref cache.ValueSerializationBuffer, DefaultValueBufferSize);
-                cache.SerializationContext.Topic = topic;
-                cache.SerializationContext.Component = SerializationComponent.Value;
-                cache.SerializationContext.Headers = serializationHeaders;
-                _valueSerializer.Serialize(value!, ref valueWriter, cache.SerializationContext);
-                valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
-                valueSpan = valueWriter.WrittenSpan;
+                valueSpan = SerializeValueToSpan(value!, topic, serializationHeaders, cache, default);
             }
 
             int resolvedPartition = partition
@@ -8164,25 +8115,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             ReadOnlySpan<byte> valueSpan = ReadOnlySpan<byte>.Empty;
             if (!valueIsNull)
             {
-                var valueWriter = new ReusableBufferWriter(ref cache.ValueSerializationBuffer, DefaultValueBufferSize);
-                cache.SerializationContext.Topic = topic;
-                cache.SerializationContext.Component = SerializationComponent.Value;
-                cache.SerializationContext.Headers = headers;
-                if (valuePreparationAdmission.IsPrepared)
-                {
-                    _valuePreparationAdmission!.SerializePrepared(
-                        value!,
-                        ref valueWriter,
-                        cache.SerializationContext,
-                        in valuePreparationAdmission);
-                }
-                else
-                {
-                    _valueSerializer.Serialize(value!, ref valueWriter, cache.SerializationContext);
-                }
-
-                valueSpan = valueWriter.WrittenSpan;
-                valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
+                valueSpan = SerializeValueToSpan(value!, topic, headers, cache, in valuePreparationAdmission);
             }
 
             long timestampMs = explicitTimestampMs ?? GetFastTimestampMs();
@@ -8263,25 +8196,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         if (!keyIsNull)
         {
-            var keyWriter = new ReusableBufferWriter(ref cache.KeySerializationBuffer, DefaultKeyBufferSize);
-            cache.SerializationContext.Topic = topic;
-            cache.SerializationContext.Component = SerializationComponent.Key;
-            cache.SerializationContext.Headers = headers;
-            if (keyPreparationAdmission.IsPrepared)
-            {
-                _keyPreparationAdmission!.SerializePrepared(
-                    key!,
-                    ref keyWriter,
-                    cache.SerializationContext,
-                    in keyPreparationAdmission);
-            }
-            else
-            {
-                _keySerializer.Serialize(key!, ref keyWriter, cache.SerializationContext);
-            }
-
-            keyWriter.UpdateBufferRef(ref cache.KeySerializationBuffer);
-            keySpan = keyWriter.WrittenSpan;
+            keySpan = SerializeKeyToSpan(key!, topic, headers, cache, in keyPreparationAdmission);
         }
 
         bool valueIsNull = value is null;
@@ -8289,25 +8204,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         if (!valueIsNull)
         {
-            var valueWriter = new ReusableBufferWriter(ref cache.ValueSerializationBuffer, DefaultValueBufferSize);
-            cache.SerializationContext.Topic = topic;
-            cache.SerializationContext.Component = SerializationComponent.Value;
-            cache.SerializationContext.Headers = headers;
-            if (valuePreparationAdmission.IsPrepared)
-            {
-                _valuePreparationAdmission!.SerializePrepared(
-                    value!,
-                    ref valueWriter,
-                    cache.SerializationContext,
-                    in valuePreparationAdmission);
-            }
-            else
-            {
-                _valueSerializer.Serialize(value!, ref valueWriter, cache.SerializationContext);
-            }
-
-            valueWriter.UpdateBufferRef(ref cache.ValueSerializationBuffer);
-            valueSpan = valueWriter.WrittenSpan;
+            valueSpan = SerializeValueToSpan(value!, topic, headers, cache, in valuePreparationAdmission);
         }
 
         int resolvedPartition = partition
@@ -8721,33 +8618,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Headers? headers,
         in SerializerPreparationAdmission preparationAdmission)
     {
-        ProducerThreadCache cache = GetOrCreateCache();
-
-        // Use thread-local buffer to avoid per-message allocation
-        var writer = new ReusableBufferWriter(ref cache.KeySerializationBuffer, DefaultKeyBufferSize);
-
-        // Reuse thread-local context by updating fields (zero-allocation)
-        cache.SerializationContext.Topic = topic;
-        cache.SerializationContext.Component = SerializationComponent.Key;
-        cache.SerializationContext.Headers = headers;
-        if (preparationAdmission.IsPrepared)
-        {
-            _keyPreparationAdmission!.SerializePrepared(
-                key,
-                ref writer,
-                cache.SerializationContext,
-                in preparationAdmission);
-        }
-        else
-        {
-            _keySerializer.Serialize(key, ref writer, cache.SerializationContext);
-        }
-
-        // Update buffer ref in case it grew during serialization
-        writer.UpdateBufferRef(ref cache.KeySerializationBuffer);
+        ReadOnlySpan<byte> serialized = SerializeKeyToSpan(
+            key, topic, headers, GetOrCreateCache(), in preparationAdmission);
 
         // Copy to right-sized pooled buffer for batch storage
-        return writer.ToPooledMemory();
+        return ReusableBufferWriter.CopyToPooledMemory(serialized);
     }
 
     /// <summary>
@@ -8767,12 +8642,71 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Headers? headers,
         in SerializerPreparationAdmission preparationAdmission)
     {
-        ProducerThreadCache cache = GetOrCreateCache();
+        ReadOnlySpan<byte> serialized = SerializeValueToSpan(
+            value, topic, headers, GetOrCreateCache(), in preparationAdmission);
 
-        // Use thread-local buffer to avoid per-message allocation
+        // Copy to right-sized pooled buffer for batch storage
+        return ReusableBufferWriter.CopyToPooledMemory(serialized);
+    }
+
+    /// <summary>
+    /// Serializes a key into this thread's reusable key buffer and returns the written bytes, or
+    /// returns the caller's bytes directly for the built-in <c>byte[]</c> and
+    /// <see cref="ReadOnlyMemory{T}"/> serdes, whose output is their input. Either span is valid
+    /// only until the next produce on this thread or until the caller changes its buffer, so every
+    /// caller copies it (into the batch arena or pooled memory) before the produce call returns.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ReadOnlySpan<byte> SerializeKeyToSpan(
+        TKey key,
+        string topic,
+        Headers? headers,
+        ProducerThreadCache cache,
+        scoped in SerializerPreparationAdmission preparationAdmission)
+    {
+        if (_keyDirectBytes != DirectBytesSerde.None)
+        {
+            return GetDirectBytes(_keyDirectBytes, key);
+        }
+
+        var writer = new ReusableBufferWriter(ref cache.KeySerializationBuffer, DefaultKeyBufferSize);
+        cache.SerializationContext.Topic = topic;
+        cache.SerializationContext.Component = SerializationComponent.Key;
+        cache.SerializationContext.Headers = headers;
+        if (preparationAdmission.IsPrepared)
+        {
+            _keyPreparationAdmission!.SerializePrepared(
+                key,
+                ref writer,
+                cache.SerializationContext,
+                in preparationAdmission);
+        }
+        else
+        {
+            _keySerializer.Serialize(key, ref writer, cache.SerializationContext);
+        }
+
+        writer.UpdateBufferRef(ref cache.KeySerializationBuffer);
+        return writer.WrittenSpan;
+    }
+
+    /// <summary>
+    /// Value counterpart of <see cref="SerializeKeyToSpan"/>, with the same lifetime rules.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ReadOnlySpan<byte> SerializeValueToSpan(
+        TValue value,
+        string topic,
+        Headers? headers,
+        ProducerThreadCache cache,
+        scoped in SerializerPreparationAdmission preparationAdmission)
+    {
+        if (_valueDirectBytes != DirectBytesSerde.None)
+        {
+            return GetDirectBytes(_valueDirectBytes, value);
+        }
+
         var writer = new ReusableBufferWriter(ref cache.ValueSerializationBuffer, DefaultValueBufferSize);
-
-        // Reuse thread-local context by updating fields (zero-allocation)
         cache.SerializationContext.Topic = topic;
         cache.SerializationContext.Component = SerializationComponent.Value;
         cache.SerializationContext.Headers = headers;
@@ -8789,11 +8723,32 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             _valueSerializer.Serialize(value, ref writer, cache.SerializationContext);
         }
 
-        // Update buffer ref in case it grew during serialization
         writer.UpdateBufferRef(ref cache.ValueSerializationBuffer);
+        return writer.WrittenSpan;
+    }
 
-        // Copy to right-sized pooled buffer for batch storage
-        return writer.ToPooledMemory();
+    /// <summary>
+    /// Returns the bytes a built-in pass-through serde would write for <paramref name="value"/>,
+    /// without copying them. <paramref name="kind"/> was derived from the exact serializer type in
+    /// the constructor, so <typeparamref name="T"/> is <c>byte[]</c> or
+    /// <see cref="ReadOnlyMemory{T}"/> of <see cref="byte"/> respectively. Callers pass non-null values only.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ReadOnlySpan<byte> GetDirectBytes<T>(DirectBytesSerde kind, T value)
+    {
+        return kind == DirectBytesSerde.ByteArray
+            ? Unsafe.As<T, byte[]>(ref value)
+            : Unsafe.As<T, ReadOnlyMemory<byte>>(ref value).Span;
+    }
+
+    private static DirectBytesSerde GetDirectBytesSerde(object serializer)
+    {
+        return serializer switch
+        {
+            ByteArraySerde => DirectBytesSerde.ByteArray,
+            RawBytesSerde => DirectBytesSerde.RawBytes,
+            _ => DirectBytesSerde.None,
+        };
     }
 
     /// <summary>
@@ -10108,18 +10063,28 @@ internal ref struct ReusableBufferWriter : IBufferWriter<byte>
     /// The reusable buffer remains available for the next serialization.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public PooledMemory ToPooledMemory()
+    public readonly PooledMemory ToPooledMemory()
     {
-        if (_written == 0)
+        return CopyToPooledMemory(WrittenSpan);
+    }
+
+    /// <summary>
+    /// Copies <paramref name="data"/> to a right-sized pooled buffer (empty data is an empty,
+    /// non-null value).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static PooledMemory CopyToPooledMemory(ReadOnlySpan<byte> data)
+    {
+        if (data.IsEmpty)
         {
             return new PooledMemory(null, 0, isNull: false);
         }
 
         // Rent exact-size buffer from ProducerDataPool to prevent cross-thread
         // TLS accumulation in ArrayPool<byte>.Shared (see ProducerDataPool docs).
-        byte[] pooledArray = ProducerDataPool.BytePool.Rent(_written);
-        _buffer.AsSpan(0, _written).CopyTo(pooledArray);
-        return new PooledMemory(pooledArray, _written);
+        byte[] pooledArray = ProducerDataPool.BytePool.Rent(data.Length);
+        data.CopyTo(pooledArray);
+        return new PooledMemory(pooledArray, data.Length);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -10355,4 +10320,14 @@ internal ref struct PooledBufferWriter : IBufferWriter<byte>
         _buffer = newBuffer;
         ProducerDataPool.BytePool.Return(oldBuffer, clearArray: false);
     }
+}
+
+/// <summary>
+/// A built-in serde whose serialized form is exactly its input bytes.
+/// </summary>
+internal enum DirectBytesSerde : byte
+{
+    None,
+    ByteArray,
+    RawBytes,
 }
