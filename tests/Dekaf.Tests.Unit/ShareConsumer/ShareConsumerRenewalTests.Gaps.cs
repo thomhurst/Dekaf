@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Reflection;
+using Dekaf.Errors;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Protocol.Records;
@@ -157,6 +158,97 @@ public sealed partial class ShareConsumerRenewalTests
             new AcknowledgementBatchData(batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes.ToArray())).ToList());
         await AssertGapTypes(types, mode == ShareAcknowledgementMode.Implicit ? AcknowledgeType.Accept : null,
             tail == GapResponseTail.None ? s_gapResponseGaps : s_truncatedResponseGaps, expectedDelivered);
+    }
+
+    // The poll window parses the batch at offset 4 up front, which finds the cut record at offset 5
+    // before offset 4 fails preparation. Offsets 5-6 still hold data, so they are not gaps.
+    [Test]
+    [Arguments(ShareAcknowledgementMode.Implicit)]
+    [Arguments(ShareAcknowledgementMode.Explicit)]
+    public async Task Poll_FailedPreparationBeforeTruncatedTail_DoesNotAcknowledgeTailAsGaps(
+        ShareAcknowledgementMode mode)
+    {
+        var connection = new CapturingConnection(ApiKey.ShareFetch, 2, includeShareAcknowledge: true)
+        {
+            ShareFetchResponses = new([CreateGapFetchResponse(GapResponseTail.TruncatedRecord), CreateFetchResponse(0, 100)]),
+            ShareAcknowledgeResponse = CreateAcknowledgeResponse((0, ErrorCode.None))
+        };
+        await using Fixture fixture = CreateFixture(connection, mode,
+            valueDeserializer: new FailedPreparationOnCallDeserializer(failOnCall: 3));
+        PrepareForPoll(fixture.Consumer);
+        EstablishSessions(fixture.Consumer, 1);
+        fixture.Consumer.Subscribe("topic");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        (List<long> delivered, RecordDeserializationException failure) = await PollUntilFailureAsync(fixture.Consumer, stop.Token);
+        await Assert.That(delivered).IsEquivalentTo([0L, 2L]);
+        await Assert.That(failure.Offset).IsEqualTo(4L);
+        fixture.Consumer.Acknowledge(failure, AcknowledgeType.Reject);
+
+        await using IAsyncEnumerator<ShareConsumeResult<string, string>> poll = fixture.Consumer.PollAsync(stop.Token).GetAsyncEnumerator();
+        await Assert.That(await poll.MoveNextAsync()).IsTrue();
+        await Assert.That(poll.Current.Offset).IsEqualTo(100L);
+        await Assert.That(connection.ShareFetchRequests.Count).IsEqualTo(2);
+        var types = new Dictionary<long, byte>();
+        foreach (ShareAcknowledgeRequest request in connection.ShareAcknowledgeRequests)
+        {
+            foreach (ShareAcknowledgeBatch batch in request.Topics[0].Partitions[0].AcknowledgementBatches)
+            {
+                AddExpandedTypes(types, batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes.ToArray());
+            }
+        }
+
+        if (connection.ShareFetchRequests[1].Topics[0].Partitions[0].AcknowledgementBatches is { } inline)
+        {
+            foreach (ShareFetchAcknowledgementBatch batch in inline)
+            {
+                AddExpandedTypes(types, batch.FirstOffset, batch.LastOffset, batch.AcknowledgeTypes.ToArray());
+            }
+        }
+
+        await Assert.That(types[1]).IsEqualTo((byte)AcknowledgeType.Gap);
+        await Assert.That(types[3]).IsEqualTo((byte)AcknowledgeType.Gap);
+        await Assert.That(types[4]).IsEqualTo((byte)AcknowledgeType.Reject);
+        await Assert.That(types.ContainsKey(5)).IsFalse();
+        await Assert.That(types.ContainsKey(6)).IsFalse();
+    }
+
+    private static void AddExpandedTypes(Dictionary<long, byte> types, long firstOffset, long lastOffset, byte[] acknowledgeTypes)
+    {
+        byte[] expanded = ExpandAcknowledgementTypes(firstOffset, lastOffset, acknowledgeTypes).ToArray();
+        for (int index = 0; index < expanded.Length; index++)
+        {
+            types[firstOffset + index] = expanded[index];
+        }
+    }
+
+    private sealed class FailedPreparationOnCallDeserializer(int failOnCall) : IDeserializer<string>, IAsyncDeserializerPreparer<string>
+    {
+        private int _calls;
+
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return Serializers.String.Deserialize(data, context);
+        }
+
+        public bool TryDeserialize(ReadOnlyMemory<byte> data, SerializationContext context, out string value)
+        {
+            if (++_calls == failOnCall)
+            {
+                value = string.Empty;
+                return false;
+            }
+
+            value = Deserialize(data, context);
+            return true;
+        }
+
+        public async ValueTask PrepareAsync(ReadOnlyMemory<byte> data, SerializationContext context,
+            CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            throw new FormatException("preparation failed");
+        }
     }
 
     [Test]

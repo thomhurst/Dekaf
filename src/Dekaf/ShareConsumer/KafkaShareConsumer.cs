@@ -2413,7 +2413,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
             RecordBatch batch = parserState.CurrentBatch;
             // Parse the records this window can deliver in one pass rather than one reader per record.
-            int parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (maxRecords - results.Count) - 1);
+            int parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (long)(maxRecords - results.Count) - 1);
             while (results.Count < maxRecords)
             {
                 if (parserState.RecordIndex >= parsedCount)
@@ -2424,7 +2424,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                         break;
                     }
 
-                    parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (maxRecords - results.Count) - 1);
+                    parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (long)(maxRecords - results.Count) - 1);
                     continue;
                 }
 
@@ -2671,7 +2671,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
 
                 RecordBatch batch = parserState.CurrentBatch;
                 // As in ParsePartitionRecordsCore: one parse pass per window of deliverable records.
-                int parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (maxRecords - results.Count) - 1);
+                int parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (long)(maxRecords - results.Count) - 1);
                 while (results.Count < maxRecords)
                 {
                     if (parserState.RecordIndex >= parsedCount)
@@ -2681,7 +2681,7 @@ internal sealed partial class KafkaShareConsumer<TKey, TValue> :
                             break;
                         }
 
-                        parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (maxRecords - results.Count) - 1);
+                        parsedCount = batch.ParseLazyRecordsUpTo(parserState.RecordIndex + (long)(maxRecords - results.Count) - 1);
                         continue;
                     }
 

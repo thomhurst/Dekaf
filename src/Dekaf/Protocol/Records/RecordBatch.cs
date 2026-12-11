@@ -942,9 +942,10 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
     /// Parses this lazy batch's records up to <paramref name="index"/>, clamped to the record count,
     /// with one reader for the whole run, and returns how many records are parsed. A truncated tail
     /// shortens <see cref="LazyRecordCount"/>, so the result can stop short of <paramref name="index"/>.
-    /// Corruption inside the run throws, as the indexer would on reaching that record.
+    /// Corruption inside the run throws, as the indexer would on reaching that record. The index is a
+    /// <see cref="long"/> so a window end computed from a large poll budget cannot overflow.
     /// </summary>
-    internal int ParseLazyRecordsUpTo(int index)
+    internal int ParseLazyRecordsUpTo(long index)
     {
         ThrowIfNotLazyRecordList();
         if (index >= _recordCount)
@@ -954,7 +955,7 @@ public sealed class RecordBatch : IReadOnlyList<Record>, IDisposable
 
         if (index >= _parsedRecordCount)
         {
-            EnsureLazyRecordsParsedUpTo(index);
+            EnsureLazyRecordsParsedUpTo((int)index);
         }
 
         return _parsedRecordCount;
