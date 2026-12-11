@@ -46,3 +46,10 @@ static Dekaf.Outbox.OutboxFairShare.Compute(int bucketCount, System.Collections.
 static Dekaf.Outbox.OutboxFairShare.ComputeAll(int bucketCount, System.Collections.Generic.List<string!>! activeRelayIds, System.Collections.Generic.IReadOnlyDictionary<string!, int>! heldBucketCounts) -> int[]!
 static Dekaf.Outbox.OutboxFairShare.StandbyRank(int bucketCount, System.Collections.Generic.List<string!>! activeRelayIds, string! relayId, System.Collections.Generic.IReadOnlyDictionary<string!, int>! heldBucketCounts) -> int
 static Dekaf.Outbox.OutboxMessage.CreateAsync<TKey, TValue>(string! topic, TKey? key, TValue? value, Dekaf.Serialization.ISerializer<TKey>! keySerializer, Dekaf.Serialization.ISerializer<TValue>! valueSerializer, Dekaf.Serialization.Headers? headers = null, int bucketCount = 8, int? partition = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Dekaf.Outbox.OutboxMessage!>
+Dekaf.Outbox.IOutboxBatchStore
+Dekaf.Outbox.IOutboxBatchStore.GetNextBatchWithContinuationAsync(int bucket, int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Dekaf.Outbox.OutboxBatch>
+Dekaf.Outbox.OutboxBatch
+Dekaf.Outbox.OutboxBatch.HasMore.get -> bool
+Dekaf.Outbox.OutboxBatch.Messages.get -> System.Collections.Generic.IReadOnlyList<Dekaf.Outbox.OutboxMessage!>!
+Dekaf.Outbox.OutboxBatch.OutboxBatch() -> void
+Dekaf.Outbox.OutboxBatch.OutboxBatch(System.Collections.Generic.IReadOnlyList<Dekaf.Outbox.OutboxMessage!>! messages, bool hasMore) -> void

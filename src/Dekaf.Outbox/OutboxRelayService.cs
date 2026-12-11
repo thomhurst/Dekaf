@@ -34,6 +34,7 @@ public sealed partial class OutboxRelayService : BackgroundService
     private readonly ILogger<OutboxRelayService> _logger;
     private readonly OutboxLeaseRequest _leaseRequest;
     private readonly IOutboxLeaseRenewalStore? _renewalStore;
+    private readonly IOutboxBatchStore? _batchStore;
     private readonly IOutboxLeaseOwnershipStore? _ownershipStore;
     private readonly IOutboxNotifier? _notifier;
 
@@ -120,6 +121,7 @@ public sealed partial class OutboxRelayService : BackgroundService
 
         _store = store;
         _ownershipStore = store as IOutboxLeaseOwnershipStore;
+        _batchStore = store as IOutboxBatchStore;
         _publisher = publisher;
         _options = options;
         _logger = logger;
@@ -598,6 +600,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                 // needs one suspension instead of a second pooled async operation.
                 int bucket = _pendingBuckets[bucketIndex];
                 bool recheckHead = false;
+                bool emptyReadRetried = false;
                 TimeSpan headRetryDue = TimeSpan.Zero;
                 if (_headRowFailures[bucket] > 0)
                 {
@@ -629,11 +632,41 @@ public sealed partial class OutboxRelayService : BackgroundService
                     // as long as the head row keeps failing. Only that row is retried until
                     // it goes through.
                     bool headOnly = _headRowFailures[bucket] > 0;
-                    IReadOnlyList<OutboxMessage> batch = await _store.GetNextBatchAsync(bucket, headOnly ? 1 : _options.BatchSize, cancellationToken)
-                        .ConfigureAwait(false);
+                    int maxCount = headOnly ? 1 : _options.BatchSize;
+                    IReadOnlyList<OutboxMessage> batch;
+                    bool hasMore;
+                    if (_batchStore is null)
+                    {
+                        batch = await _store.GetNextBatchAsync(bucket, maxCount, cancellationToken).ConfigureAwait(false);
+                        hasMore = batch.Count == maxCount;
+                    }
+                    else
+                    {
+                        OutboxBatch next = await _batchStore.GetNextBatchWithContinuationAsync(bucket, maxCount, cancellationToken)
+                            .ConfigureAwait(false);
+                        batch = next.Messages;
+                        hasMore = next.HasMore;
+                    }
+
                     _headRowRecheck[bucket] = false;
                     if (batch.Count == 0)
                     {
+                        if (hasMore)
+                        {
+                            // Rows are pending, but none could be returned in order yet: a
+                            // row was committing in front of everything the store read. That
+                            // commit is landing now, so read once more at once rather than idle
+                            // for a poll interval. A second empty read keeps the bucket ready.
+                            if (!emptyReadRetried)
+                            {
+                                emptyReadRetried = true;
+                                continue;
+                            }
+
+                            _pendingBuckets[retainedCount++] = bucket;
+                            break;
+                        }
+
                         _headRowFailures[bucket] = 0;
                         break;
                     }
@@ -894,7 +927,7 @@ public sealed partial class OutboxRelayService : BackgroundService
                     }
 
                     // A head row that went through has the rest of its bucket waiting behind it.
-                    if (headOnly || batch.Count == _options.BatchSize)
+                    if (headOnly || hasMore)
                     {
                         // With only one owned bucket there is no peer to starve. Avoid an
                         // extra cycle per batch, but still yield for fair-share acquisition.

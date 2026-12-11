@@ -73,6 +73,8 @@ The enqueue side is equally storage-agnostic: `OutboxMessage.Create(...)` serial
 
 Stores without an auto-increment primitive typically reserve a per-bucket sequence number with an atomic counter before the business transaction commits, as the [DynamoDB store](./dynamodb.md) does; sequence gaps from abandoned reservations are harmless — the ordering contract only needs monotonicity, not density.
 
+The relay treats a batch shorter than `BatchSize` as the end of the bucket and waits for a commit notification or the next `PollInterval` before reading it again. A store that can return a short batch while more rows are pending (a page size limit, an ordering check that cuts a batch short) implements the optional `IOutboxBatchStore`: its `GetNextBatchWithContinuationAsync` returns an `OutboxBatch` whose `HasMore` tells the relay to read the bucket again at once. Set `HasMore` even for an empty batch when the store has to read again before it can return anything in order.
+
 Semantics your implementation must preserve, in exchange for the relay's guarantees: rows are removed only via `MarkPublishedAsync` (never expired away — a TTL on the pending collection would convert at-least-once into loss), lease grants respect fair-share behavior across active relays (or at minimum never grant one bucket to two live relays), and out-of-range buckets should fail loudly rather than sit unclaimed.
 
 ## Stable ownership and graceful handover

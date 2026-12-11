@@ -267,21 +267,44 @@ public sealed class OutboxDynamoDbStoreTests(DynamoDbLocalContainer dynamoDb)
     }
 
     [Test]
-    public async Task GetNextBatch_HonoursMaxCount_AndReadsPastTheOneMegabytePage()
+    public async Task GetNextBatch_HonoursMaxCount_AndStopsAtTheOneMegabytePage()
     {
         using AmazonDynamoDBClient client = dynamoDb.CreateClient();
         DynamoDbOutboxOptions options = await DynamoDbLocalContainer.CreateTableAsync(client);
         var writer = new DynamoDbOutboxWriter(client, options);
         var store = new DynamoDbOutboxStore(client, options);
         byte[] value = new byte[300 * 1024];
+        var enqueued = new List<Guid>();
         for (int index = 0; index < 6; index++)
         {
-            await writer.EnqueueAsync(Message(1, value: value));
+            OutboxMessage message = Message(1, value: value);
+            enqueued.Add(message.MessageId);
+            await writer.EnqueueAsync(message);
         }
 
-        // Six 300 KB rows cannot fit one 1 MB query page.
-        await Assert.That((await store.GetNextBatchAsync(1, 5)).Count).IsEqualTo(5);
-        await Assert.That((await store.GetNextBatchAsync(1, 50)).Count).IsEqualTo(6);
+        OutboxBatch limited = await store.GetNextBatchWithContinuationAsync(1, 2);
+        await Assert.That(limited.Messages.Count).IsEqualTo(2);
+        await Assert.That(limited.HasMore).IsTrue();
+
+        // Six 300 KB rows cannot fit one 1 MB query page: a fetch returns one page and says
+        // more is pending, and fetching after each mark drains the bucket in order.
+        OutboxBatch page = await store.GetNextBatchWithContinuationAsync(1, 50);
+        await Assert.That(page.Messages.Count).IsLessThan(6);
+        await Assert.That(page.HasMore).IsTrue();
+
+        var drained = new List<Guid>();
+        int fetches = 0;
+        while (page.Messages.Count > 0)
+        {
+            drained.AddRange(page.Messages.Select(message => message.MessageId));
+            await store.MarkPublishedAsync(1, page.Messages);
+            page = await store.GetNextBatchWithContinuationAsync(1, 50);
+            fetches++;
+        }
+
+        await Assert.That(page.HasMore).IsFalse();
+        await Assert.That(fetches).IsGreaterThan(1);
+        await Assert.That(drained.SequenceEqual(enqueued)).IsTrue();
     }
 
     [Test]

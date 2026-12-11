@@ -560,6 +560,132 @@ public class OutboxRelayServiceTests
         await Assert.That(((SubclassedRow)marked[0]).NativeId).IsEqualTo("doc-1");
     }
 
+    [Test]
+    public async Task ShortBatch_WithHasMore_IsReadAgainWithoutWaitingForThePollInterval()
+    {
+        // The clock never moves, so only an immediate re-read can drain the rows behind the
+        // first page.
+        var time = new ManualTimeProvider();
+        using var notifier = new OutboxNotifier(time);
+        var store = new PagedStore(pageSize: 2, reportsMore: true);
+        store.Inner.Enqueue(Row(1), Row(2), Row(3), Row(4), Row(5));
+        var publisher = new FakePublisher();
+        using var relay = new OutboxRelayService(store, publisher, new OutboxRelayOptions { MaxPublishDuration = TimeSpan.FromSeconds(5) },
+            NullLogger<OutboxRelayService>.Instance, time, notifier);
+        await relay.StartAsync(CancellationToken.None);
+        try
+        {
+            await store.Inner.WaitForEmptyAsync(s_signalTimeout);
+            await Assert.That(publisher.PublishedIds.ToArray()).IsEquivalentTo(new long[] { 1, 2, 3, 4, 5 });
+        }
+        finally
+        {
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
+        }
+    }
+
+    [Test]
+    public async Task ShortBatch_WithoutHasMore_WaitsForThePollInterval()
+    {
+        var time = new ManualTimeProvider();
+        using var notifier = new OutboxNotifier(time);
+        var store = new PagedStore(pageSize: 2, reportsMore: false);
+        store.Inner.Enqueue(Row(1), Row(2), Row(3));
+        var options = new OutboxRelayOptions { MaxPublishDuration = TimeSpan.FromSeconds(5) };
+        using var relay = new OutboxRelayService(store, new FakePublisher(), options,
+            NullLogger<OutboxRelayService>.Instance, time, notifier);
+        await relay.StartAsync(CancellationToken.None);
+        try
+        {
+            // A short batch that reports nothing more ends the bucket's sweep until the next poll.
+            await time.WaitForTimerAsync(options.PollInterval);
+            await Assert.That(store.Inner.Rows(0).Count).IsEqualTo(1);
+            time.Advance(options.PollInterval);
+            await store.Inner.WaitForEmptyAsync(s_signalTimeout);
+        }
+        finally
+        {
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
+        }
+    }
+
+    [Test]
+    public async Task EmptyBatch_WithHasMore_IsReadAgainAtOnce()
+    {
+        var time = new ManualTimeProvider();
+        using var notifier = new OutboxNotifier(time);
+        // The first read is cut to nothing, as when a row commits in front of everything a
+        // read returned; the rows are still pending.
+        var store = new PagedStore(pageSize: 10, reportsMore: true) { EmptyReads = 1 };
+        store.Inner.Enqueue(Row(1), Row(2));
+        var publisher = new FakePublisher();
+        using var relay = new OutboxRelayService(store, publisher, new OutboxRelayOptions { MaxPublishDuration = TimeSpan.FromSeconds(5) },
+            NullLogger<OutboxRelayService>.Instance, time, notifier);
+        await relay.StartAsync(CancellationToken.None);
+        try
+        {
+            await store.Inner.WaitForEmptyAsync(s_signalTimeout);
+            await Assert.That(publisher.PublishedIds.ToArray()).IsEquivalentTo(new long[] { 1, 2 });
+        }
+        finally
+        {
+            await relay.StopAsync(CancellationToken.None).WaitAsync(s_signalTimeout);
+        }
+    }
+
+    /// <summary>
+    /// Returns at most <c>pageSize</c> rows per fetch, as a store bounded by a page size does.
+    /// </summary>
+    private sealed class PagedStore(int pageSize, bool reportsMore) : IOutboxStore, IOutboxBatchStore
+    {
+        public FakeStore Inner
+        {
+            get;
+        } = new();
+
+        public int EmptyReads
+        {
+            get; set;
+        }
+
+        public ValueTask<IReadOnlyList<int>> AcquireBucketLeasesAsync(
+            OutboxLeaseRequest request, CancellationToken cancellationToken = default)
+        {
+            return Inner.AcquireBucketLeasesAsync(request, cancellationToken);
+        }
+
+        public ValueTask<IReadOnlyList<int>> GetBucketsWithPendingAsync(
+            IReadOnlyList<int> buckets, CancellationToken cancellationToken = default)
+        {
+            return Inner.GetBucketsWithPendingAsync(buckets, cancellationToken);
+        }
+
+        public async ValueTask<IReadOnlyList<OutboxMessage>> GetNextBatchAsync(
+            int bucket, int maxCount, CancellationToken cancellationToken = default)
+        {
+            return (await GetNextBatchWithContinuationAsync(bucket, maxCount, cancellationToken)).Messages;
+        }
+
+        public async ValueTask<OutboxBatch> GetNextBatchWithContinuationAsync(
+            int bucket, int maxCount, CancellationToken cancellationToken = default)
+        {
+            if (EmptyReads > 0)
+            {
+                EmptyReads--;
+                return new OutboxBatch([], hasMore: true);
+            }
+
+            IReadOnlyList<OutboxMessage> batch = await Inner.GetNextBatchAsync(bucket, Math.Min(maxCount, pageSize), cancellationToken);
+            return new OutboxBatch(batch, reportsMore && Inner.Rows(bucket).Count > batch.Count);
+        }
+
+        public ValueTask MarkPublishedAsync(
+            int bucket, IReadOnlyList<OutboxMessage> publishedMessages, CancellationToken cancellationToken = default)
+        {
+            return Inner.MarkPublishedAsync(bucket, publishedMessages, cancellationToken);
+        }
+    }
+
     private sealed class SubclassedRow : OutboxMessage
     {
         public required string NativeId

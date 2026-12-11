@@ -48,3 +48,4 @@ static Dekaf.Outbox.DynamoDB.DynamoDbOutboxTable.CreateIfNotExistsAsync(Amazon.D
 static Dekaf.Outbox.DynamoDB.DynamoDbOutboxTable.CreateTableRequest(Dekaf.Outbox.DynamoDB.DynamoDbOutboxOptions! options) -> Amazon.DynamoDBv2.Model.CreateTableRequest!
 Dekaf.Outbox.DynamoDB.DekafBuilderDynamoDbOutboxExtensions
 static Dekaf.Outbox.DynamoDB.DekafBuilderDynamoDbOutboxExtensions.AddDynamoDbOutboxStore(this Dekaf.Extensions.DependencyInjection.DekafBuilder! builder, Dekaf.Outbox.DynamoDB.DynamoDbOutboxOptions! options, System.Func<System.IServiceProvider!, Amazon.DynamoDBv2.IAmazonDynamoDB!>? clientFactory = null) -> Dekaf.Extensions.DependencyInjection.DekafBuilder!
+Dekaf.Outbox.DynamoDB.DynamoDbOutboxStore.GetNextBatchWithContinuationAsync(int bucket, int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Dekaf.Outbox.OutboxBatch>
