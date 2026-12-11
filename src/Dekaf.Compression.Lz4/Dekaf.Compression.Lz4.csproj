@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Dekaf\Dekaf.csproj" />
     <PackageReference Include="K4os.Compression.LZ4.Streams" />
+    <PackageReference Include="System.IO.Hashing" />
   </ItemGroup>
 
 </Project>
