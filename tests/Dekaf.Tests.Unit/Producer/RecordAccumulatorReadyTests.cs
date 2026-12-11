@@ -1750,6 +1750,7 @@ public class RecordAccumulatorReadyTests
 
         // The batch is cleaned up after the report returns.
         await accumulator.FlushAsync(cancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        await WaitForPipelineExitAsync(accumulator, cancellationToken);
 
         // The purge does not report the batch again.
         await Assert.That(acknowledged).IsEquivalentTo([(new TopicPartition(Topic, 0), -1L, 1, (Exception?)failure)]);
@@ -1784,6 +1785,7 @@ public class RecordAccumulatorReadyTests
 
         await purged.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
         await accumulator.FlushAsync(cancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        await WaitForPipelineExitAsync(accumulator, cancellationToken);
 
         // The purge does not call the handler again.
         await Assert.That(failures).Count().IsEqualTo(1);
@@ -2115,6 +2117,7 @@ public class RecordAccumulatorReadyTests
             await failure.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
         }
 
+        await WaitForPipelineExitAsync(accumulator, cancellationToken);
         await Assert.That(handlerCalls).IsEqualTo(1);
         await Assert.That(accumulator.InFlightBatchCount).IsEqualTo(0);
         await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
@@ -2188,6 +2191,17 @@ public class RecordAccumulatorReadyTests
         var compressionCodecs = new CompressionCodecRegistry();
         compressionCodecs.Register(new ThrowingCompressionCodec(CompressionType.Gzip));
         return new RecordAccumulator(options, compressionCodecs);
+    }
+
+    /// <summary>
+    /// Waits until no batch is counted in flight. A failed batch leaves the in-flight list, which lets
+    /// a flush return, just before the count is decremented on the failing thread, so the count can
+    /// still read 1 when the flush returns.
+    /// </summary>
+    private static Task WaitForPipelineExitAsync(RecordAccumulator accumulator, CancellationToken cancellationToken)
+    {
+        return accumulator.WaitForInFlightBatchesAsync(cancellationToken).AsTask()
+            .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
     }
 
     private static async Task AppendWithHandlerAsync(
