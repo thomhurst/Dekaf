@@ -157,7 +157,9 @@ public class ProducerBytesSerdeHotPathBenchmarks
         var spinner = new SpinWait();
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (_accumulator.TryDrainBatch(out ReadyBatch? batch))
+            // Drain only published batches: the sealing thread publishes a batch after its last touch,
+            // and consuming the notifications keeps the ready-partition queue from growing.
+            if (_accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
             {
                 _accumulator.OnBatchExitsPipeline(batch);
                 _accumulator.ReleaseMemory(batch.DataSize);
