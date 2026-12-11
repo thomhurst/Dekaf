@@ -4,6 +4,7 @@ using Dekaf.Benchmarks.Infrastructure;
 using Dekaf.Consumer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Records;
+using Dekaf.Serialization;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
@@ -15,7 +16,10 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// <see cref="PendingFetchData.MoveNext"/> and <see cref="PendingFetchData.CurrentRecord"/>,
 /// then disposed so the slab returns to its pool. The measured body is that whole
 /// parse-attach-iterate-release lifecycle (record parsing dominates it); CRC verification and
-/// network I/O are excluded.
+/// network I/O are excluded. <see cref="ConsumeFetch"/> reads headerless records, so disposal
+/// rents and returns no header arrays; <see cref="ConsumeFetchWithHeaders"/> reads the same
+/// records with two headers each, which adds the interned header-key reads and the disposal
+/// pass that returns each record's rented header array.
 /// </summary>
 [MemoryDiagnoser]
 [ThroughputJob]
@@ -26,9 +30,32 @@ public class ParsedRecordSlabLifecycleBenchmarks
 
     private readonly RecordBatch[] _batches = new RecordBatch[1];
     private WireBuffer _wire = null!;
+    private WireBuffer _wireWithHeaders = null!;
 
     [GlobalSetup]
     public void Setup()
+    {
+        _wire = WriteBatch(headers: null);
+        _wireWithHeaders = WriteBatch(
+        [
+            new Header("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"u8.ToArray()),
+            new Header("content-type", "application/json"u8.ToArray())
+        ]);
+    }
+
+    [Benchmark]
+    public long ConsumeFetch()
+    {
+        return Consume(_wire);
+    }
+
+    [Benchmark]
+    public long ConsumeFetchWithHeaders()
+    {
+        return Consume(_wireWithHeaders);
+    }
+
+    private static WireBuffer WriteBatch(Header[]? headers)
     {
         var records = new Record[RecordCount];
         for (int i = 0; i < records.Length; i++)
@@ -40,7 +67,9 @@ public class ParsedRecordSlabLifecycleBenchmarks
                 OffsetDelta = i,
                 TimestampDelta = i,
                 Key = BitConverter.GetBytes((long)i),
-                Value = value
+                Value = value,
+                Headers = headers,
+                HeaderCount = headers?.Length ?? 0
             };
         }
 
@@ -54,16 +83,15 @@ public class ParsedRecordSlabLifecycleBenchmarks
         };
         var writer = new ArrayBufferWriter<byte>();
         batch.Write(writer);
-        _wire = new WireBuffer(writer.WrittenSpan.ToArray());
+        return new WireBuffer(writer.WrittenSpan.ToArray());
     }
 
-    [Benchmark]
-    public long ConsumeFetch()
+    private long Consume(WireBuffer wire)
     {
         // Same zero-copy parsing context as KafkaConnection.ParseFetchResponse: records slice the
         // pooled frame instead of copying into a rented byte[].
-        using ResponseParsingContext.ParsingScope scope = ResponseParsingContext.SetPooledMemory(_wire);
-        var reader = new KafkaProtocolReader(_wire.Memory);
+        using ResponseParsingContext.ParsingScope scope = ResponseParsingContext.SetPooledMemory(wire);
+        var reader = new KafkaProtocolReader(wire.Memory);
         _batches[0] = RecordBatch.Read(ref reader);
 
         using var pending = PendingFetchData.Create("bench-topic", 0, _batches);
