@@ -1,15 +1,24 @@
 using BenchmarkDotNet.Attributes;
 using Dekaf.Internal;
 using Dekaf.Networking;
+using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Protocol.Records;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
-/// Guards zero-copy single-batch Produce framing across legacy and flexible versions.
-/// The ArrayPool-backed metadata buffer is warmed and returned on every invocation.
+/// Guards zero-copy single-batch Produce framing across legacy and flexible versions, and the
+/// pooled pre-serialization buffer that requests without a size hint start from.
+/// The ArrayPool-backed buffers are warmed and returned on every invocation.
 /// </summary>
+/// <remarks>
+/// The pre-serialization cases rent the default initial capacity the connection uses and write a
+/// request header and Fetch body into it, as the connection's generic request path does. The small
+/// request fits the initial rental; the boundary request (200 partitions, about 4.8 KiB legacy and
+/// 6.6 KiB flexible) is larger than 4 KiB and smaller than 8 KiB, so it shows any growth and copy
+/// that a smaller initial rental adds.
+/// </remarks>
 [MemoryDiagnoser]
 [ShortRunJob]
 public class ProduceRequestSegmentationBenchmarks
@@ -17,6 +26,8 @@ public class ProduceRequestSegmentationBenchmarks
     private readonly KafkaConnection _connection = new("localhost", 9092, "benchmark-client");
     private readonly RecordBatch _batch;
     private readonly ProduceRequest _request;
+    private readonly FetchRequest _smallFetchRequest = CreateFetchRequest(partitionCount: 1);
+    private readonly FetchRequest _boundaryFetchRequest = CreateFetchRequest(partitionCount: 200);
 
     public ProduceRequestSegmentationBenchmarks()
     {
@@ -81,5 +92,82 @@ public class ProduceRequestSegmentationBenchmarks
 
         DekafPools.SerializationBuffers.Return(metadataArray, clearArray: false);
         return checked(prefixLength + (int)encodedRecords.Length + suffixLength);
+    }
+
+    [Benchmark]
+    public int PreSerializeSmallRequest()
+    {
+        return PreSerialize(_smallFetchRequest, minimumLength: 0, maximumLength: KafkaConnection.DefaultPreSerializeInitialCapacity);
+    }
+
+    [Benchmark]
+    public int PreSerializeBoundaryRequest()
+    {
+        return PreSerialize(_boundaryFetchRequest, minimumLength: 4096, maximumLength: 8192 - 4);
+    }
+
+    private int PreSerialize(FetchRequest request, int minimumLength, int maximumLength)
+    {
+        // Legacy and flexible Fetch versions, matching the Produce Version split.
+        short fetchVersion = Version < 9 ? (short)6 : (short)16;
+        int totalLength;
+        using (var buffer = RentedBufferWriter.Rent(KafkaConnection.DefaultPreSerializeInitialCapacity, 4))
+        {
+            var writer = new KafkaProtocolWriter(buffer);
+            var header = new RequestHeader
+            {
+                ApiKey = ApiKey.Fetch,
+                ApiVersion = fetchVersion,
+                CorrelationId = 123,
+                ClientId = "benchmark-client",
+                HeaderVersion = FetchRequest.GetRequestHeaderVersion(fetchVersion)
+            };
+            header.Write(ref writer);
+            request.Write(ref writer, fetchVersion);
+            (byte[] array, totalLength) = buffer.DetachBuffer();
+            DekafPools.SerializationBuffers.Return(array, clearArray: false);
+        }
+
+        if (totalLength < minimumLength || totalLength > maximumLength)
+        {
+            throw new InvalidOperationException($"Fetch request of {totalLength} bytes is outside its case's size range.");
+        }
+
+        return totalLength;
+    }
+
+    private static FetchRequest CreateFetchRequest(int partitionCount)
+    {
+        var partitions = new FetchRequestPartition[partitionCount];
+        for (int i = 0; i < partitions.Length; i++)
+        {
+            partitions[i] = new FetchRequestPartition
+            {
+                Partition = i,
+                CurrentLeaderEpoch = 7,
+                FetchOffset = 42,
+                LastFetchedEpoch = 7,
+                PartitionMaxBytes = 1_048_576
+            };
+        }
+
+        return new FetchRequest
+        {
+            MaxWaitMs = 500,
+            MinBytes = 1,
+            MaxBytes = 52_428_800,
+            SessionId = 42,
+            SessionEpoch = 1,
+            Topics =
+            [
+                new FetchRequestTopic
+                {
+                    Topic = "benchmark-topic",
+                    TopicId = new Guid("00112233-4455-6677-8899-aabbccddeeff"),
+                    Partitions = partitions
+                }
+            ],
+            RackId = string.Empty
+        };
     }
 }
