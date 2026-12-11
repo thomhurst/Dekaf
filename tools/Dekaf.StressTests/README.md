@@ -7,7 +7,7 @@ For the manual EF outbox workload, see [idle and active outbox coverage](Outbox.
 `hosted-share` is an explicit manual scenario. It runs an idempotent live producer and two instances of the same hosted share service under distinct DI keys in one Kafka share group. The `hosted-share-1b` workflow lane is excluded from both `lane=all` and `full_run=true`; the existing full matrix remains 12 jobs.
 
 ```powershell
-dotnet run -c Release --project tools/Dekaf.StressTests -- --scenario hosted-share --client dekaf --duration 5 --producer-warmup-seconds 180
+dotnet run -c Release --project tools/Dekaf.StressTests -- --scenario hosted-share --client dekaf --duration 5 --producer-warmup-seconds 60
 ```
 
 The scenario requires Kafka with share groups enabled. Its single-broker Testcontainers environment configures the share coordinator automatically. When using `KAFKA_BOOTSTRAP_SERVERS`, configure the external broker yourself. The scenario requires one broker, one producer connection, no compression, and messages of at least 16 bytes. It changes only its unique group's `share.auto.offset.reset` to `earliest`.

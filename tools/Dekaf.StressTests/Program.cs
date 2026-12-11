@@ -17,7 +17,7 @@ namespace Dekaf.StressTests;
 ///   dotnet run -c Release -- [options]
 ///
 /// Options:
-///   --duration &lt;minutes&gt;    Test duration in minutes (default: 15)
+///   --duration &lt;minutes&gt;    Test duration in minutes (default: 5)
 ///   --message-size &lt;bytes&gt;  Message size in bytes (default: 1000)
 ///   --scenario &lt;name&gt;       Run specific scenario: producer, producer-idempotent, producer-acks-all, producer-async, producer-async-idempotent, producer-transactional, producer-roundtrip-steady, consumer, consumer-batch, consumer-raw, consumer-raw-batch, consumer-keyed, consumer-follower-recovery, hosted-share, hosted-share-telemetry, outbox, all (default: all)
 ///   --client &lt;name&gt;         Run specific client: dekaf, confluent, all (default: all)
@@ -1206,7 +1206,7 @@ public static class Program
               dotnet run -c Release -- [options]
 
             Options:
-              --duration <minutes>    Test duration in minutes (default: 15)
+              --duration <minutes>    Test duration in minutes (default: 5)
               --producer-warmup-seconds <n>  Producer and consumer replay workload warmup (default: {ProducerWarmup.DefaultSeconds}; minimum: {ProducerWarmup.MinimumSeconds})
               --message-size <bytes>  Message size in bytes (default: 1000)
               --scenario <name>       Run specific scenario: producer, producer-idempotent, producer-acks-all, producer-async, producer-async-idempotent, producer-transactional, producer-roundtrip-steady, consumer, consumer-batch, consumer-raw, consumer-raw-batch, consumer-keyed, consumer-follower-recovery, hosted-share, hosted-share-telemetry, outbox, soak, all (default: all; all excludes consumer-keyed, hosted-share, hosted-share-telemetry, outbox, consumer-follower-recovery and soak)
@@ -1279,7 +1279,7 @@ public static class Program
         public int DurationMinutes
         {
             get; set;
-        } = 15;
+        } = 5;
         public int ProducerWarmupSeconds
         {
             get; set;

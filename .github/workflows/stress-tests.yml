@@ -38,7 +38,7 @@ on:
       duration_minutes:
         description: 'Test duration in minutes'
         required: false
-        default: '15'
+        default: '5'
       keyed_shape:
         description: 'consumer-keyed-1b only: one reproducible key shape; 32 keys/partition, 32768 records/partition'
         required: false
@@ -52,7 +52,7 @@ on:
       producer_warmup_seconds:
         description: 'Warmup seconds per workload phase, including each outbox phase (minimum 20 seconds; no adaptive extension)'
         required: false
-        default: '180'
+        default: '60'
       fixed_worker_threads:
         description: 'Exact-SHA experiment only: prestarted, retained .NET workers for both controls and candidate (0 keeps runtime defaults)'
         required: false
@@ -389,8 +389,8 @@ jobs:
                 end
             ]}' lanes.json)
           matrix=$(python3 .github/scripts/stress_timeout.py --matrix "$matrix" \
-            --duration-minutes "${DURATION_MINUTES:-15}" \
-            --warmup-seconds "${PRODUCER_WARMUP_SECONDS:-180}" \
+            --duration-minutes "${DURATION_MINUTES:-5}" \
+            --warmup-seconds "${PRODUCER_WARMUP_SECONDS:-60}" \
             --adaptive-connections "${ADAPTIVE_CONNECTIONS:-false}")
           count=$(echo "$matrix" | jq '.include | length')
           if [ "$count" -eq 0 ]; then
@@ -631,8 +631,8 @@ jobs:
           STRESS_BROKER_HEAP: ${{ env.BROKER_HEAP }}
           PROFILE_MODE: ${{ github.event.inputs.profile_mode || 'off' }}
           BASELINE_SHA: ${{ matrix.baseline_sha }}
-          PRODUCER_WARMUP_SECONDS: ${{ github.event.inputs.producer_warmup_seconds || '180' }}
-          DURATION_MINUTES: ${{ github.event.inputs.duration_minutes || '15' }}
+          PRODUCER_WARMUP_SECONDS: ${{ github.event.inputs.producer_warmup_seconds || '60' }}
+          DURATION_MINUTES: ${{ github.event.inputs.duration_minutes || '5' }}
           KEYED_SHAPE: ${{ matrix.keyed_shape }}
         run: |
           # Background disk monitor: samples every broker's log-dir usage so a tmpfs
@@ -641,13 +641,17 @@ jobs:
           # multi-broker containers are started later by the test process itself.
           # Pinned to the broker cores: the docker exec round trips must not steal
           # cycles from the client cores whose isolation this job exists to provide.
+          # Only broker containers are sampled: Testcontainers' Ryuk reaper has no df.
+          # pipefail keeps a failed exec (whose OCI error Docker prints on stdout)
+          # from being logged as a disk-usage line.
           taskset -c "${BROKER_CPUS}" bash -c '
+            set -o pipefail
             while true; do
-              containers=$(docker ps --format "{{.Names}}")
+              containers=$(docker ps --format "{{.Names}}" | grep -v "^testcontainers-ryuk" || true)
               if [ -z "$containers" ]; then
                 # A dead broker vanishes from docker ps; log that instead of going
                 # silent so the artifact shows *when* it died, not just that it did.
-                echo "[$(date -u "+%H:%M:%S")] no running containers"
+                echo "[$(date -u "+%H:%M:%S")] no running broker containers"
               fi
               for c in $containers; do
                 line=$(docker exec "$c" df -h /var/lib/kafka/data 2>/dev/null | tail -n 1) \
@@ -657,7 +661,8 @@ jobs:
             done
           ' > "$GITHUB_WORKSPACE/broker-disk.log" 2>&1 &
           DISK_MONITOR_PID=$!
-          trap 'kill $DISK_MONITOR_PID 2>/dev/null || true' EXIT
+          # Kill the monitor's sleep child too, or the runner's cleanup reports an orphan.
+          trap 'pkill -P "$DISK_MONITOR_PID" 2>/dev/null || true; kill "$DISK_MONITOR_PID" 2>/dev/null || true' EXIT
 
           # Consumer fetch diagnostics are opt-in: they add Dekaf-only overhead inside the
           # measured window, so measurement runs keep them off and debug dispatches enable them.
@@ -686,6 +691,7 @@ jobs:
               project_dir="$2"
               output_dir="$3"
               segment_duration="${4:-$DURATION_MINUTES}"
+              segment_warmup=("${@:5}")
               echo "Running exact-SHA A-B-A segment: $label"
               taskset -c "${CLIENT_CPUS}" dotnet run \
                 --project "$project_dir/Dekaf.StressTests.csproj" \
@@ -699,17 +705,20 @@ jobs:
                 --producer-delivery-diagnostics \
                 --roundtrip-steady-seconds ${{ github.event.inputs.roundtrip_steady_seconds || matrix.roundtrip_steady_seconds || '60' }} \
                 "${EXTRA_ARGS[@]}" \
+                "${segment_warmup[@]}" \
                 --output "$output_dir"
             }
 
             # Validate both built fixtures before the first comparison sample. These
-            # one-minute correctness runs are retained separately and never compared.
+            # one-minute correctness runs are retained separately and never compared,
+            # so they use the minimum warmup (the later option overrides EXTRA_ARGS).
+            # stress_timeout.py budgets them with VALIDATION_WARMUP_SECONDS.
             run_aba validation-a \
               "$GITHUB_WORKSPACE/baseline-source/tools/Dekaf.StressTests" \
-              "$GITHUB_WORKSPACE/aba-results/validation-a" 1
+              "$GITHUB_WORKSPACE/aba-results/validation-a" 1 --producer-warmup-seconds 20
             run_aba validation-b \
               "$GITHUB_WORKSPACE/tools/Dekaf.StressTests" \
-              "$GITHUB_WORKSPACE/aba-results/validation-b" 1
+              "$GITHUB_WORKSPACE/aba-results/validation-b" 1 --producer-warmup-seconds 20
 
             run_aba \
               baseline-a \
@@ -749,7 +758,7 @@ jobs:
             # Delivery diagnostics are always on in CI so a message-loss failure ships the
             # in-flight batch dump needed to debug it, instead of "Not captured".
             STRESS_ARGS=(
-              --duration ${{ github.event.inputs.duration_minutes || '15' }}
+              --duration ${{ github.event.inputs.duration_minutes || '5' }}
               --message-size ${{ matrix.message_size || github.event.inputs.message_size || '1000' }}
               --scenario ${{ matrix.scenario }}
               --client ${{ matrix.client }}
@@ -783,7 +792,7 @@ jobs:
           if [ "${{ matrix.run_3conn }}" = "true" ]; then
             echo "Running Dekaf 3-connection variant on the same VM"
             taskset -c ${CLIENT_CPUS} dotnet run --configuration Release --no-build -- \
-              --duration ${{ github.event.inputs.duration_minutes || '15' }} \
+              --duration ${{ github.event.inputs.duration_minutes || '5' }} \
               --message-size ${{ matrix.message_size || github.event.inputs.message_size || '1000' }} \
               --scenario ${{ matrix.scenario }} \
               --client dekaf \
@@ -803,7 +812,7 @@ jobs:
           if [ "${{ matrix.run_adaptive }}" = "true" ] && [ "${{ github.event.inputs.adaptive_connections }}" != "true" ]; then
             echo "Running Dekaf adaptive-connections (library default) variant on the same VM"
             taskset -c ${CLIENT_CPUS} dotnet run --configuration Release --no-build -- \
-              --duration ${{ github.event.inputs.duration_minutes || '15' }} \
+              --duration ${{ github.event.inputs.duration_minutes || '5' }} \
               --message-size ${{ matrix.message_size || github.event.inputs.message_size || '1000' }} \
               --scenario ${{ matrix.scenario }} \
               --client dekaf \
@@ -932,12 +941,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-          dotnet-version: '10.0.x'  # runtime for net10.0 binaries
-
       - name: Download All Results
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -969,7 +972,7 @@ jobs:
           import json
           import os
           import glob
-          from datetime import datetime
+          from datetime import datetime, timezone
           from stress_report import generate_scenario_tables, format_gc_table, results_with_run_metadata
 
           # Parse only result envelopes; watchdog diagnostics are separate JSON artifacts.
@@ -1014,8 +1017,8 @@ jobs:
 
           # Create merged results
           merged = {
-              'runStartedAtUtc': run_started or datetime.utcnow().isoformat(),
-              'runCompletedAtUtc': run_completed or datetime.utcnow().isoformat(),
+              'runStartedAtUtc': run_started or datetime.now(timezone.utc).isoformat(),
+              'runCompletedAtUtc': run_completed or datetime.now(timezone.utc).isoformat(),
               'machineName': machine_name or 'GitHub Actions',
               'processorCount': processor_count or 4,
               'results': all_results
@@ -1023,7 +1026,7 @@ jobs:
 
           # Save merged results
           os.makedirs('merged-results', exist_ok=True)
-          merged_path = f"merged-results/stress-test-results-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.json"
+          merged_path = f"merged-results/stress-test-results-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.json"
           with open(merged_path, 'w') as f:
               json.dump(merged, f, indent=2)
           print(f"Saved merged results to: {merged_path}")

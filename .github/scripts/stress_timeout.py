@@ -4,6 +4,10 @@ import argparse
 import json
 import math
 
+# The workflow runs both exact-SHA correctness preflights with this minimum warmup
+# (`--producer-warmup-seconds 20` on validation-a/validation-b); they are never compared.
+VALIDATION_WARMUP_SECONDS = 20
+
 
 def budget(matrix, duration_minutes, warmup_seconds, adaptive_connections=False):
     if not math.isfinite(duration_minutes) or duration_minutes <= 0 or warmup_seconds < 20:
@@ -14,10 +18,11 @@ def budget(matrix, duration_minutes, warmup_seconds, adaptive_connections=False)
     setup_minutes = 15
     for lane in matrix["include"]:
         # Outbox measures idle and active phases, each with its own full warmup.
-        warmup_minutes = warmup_seconds / 60 * (2 if lane.get("scenario") == "outbox" else 1)
+        warmup_phases = 2 if lane.get("scenario") == "outbox" else 1
+        warmup_minutes = warmup_seconds / 60 * warmup_phases
         if lane.get("baseline_sha"):
             segments = 4 if lane.get("aba_second_candidate") else 3
-            validation = 2 * (1 + warmup_minutes + drain_minutes)
+            validation = 2 * (1 + VALIDATION_WARMUP_SECONDS / 60 * warmup_phases + drain_minutes)
         elif lane.get("scenario") in (
             "producer", "producer-idempotent", "producer-acks-all",
             "producer-async", "producer-async-idempotent",
