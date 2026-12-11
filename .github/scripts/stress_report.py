@@ -586,6 +586,16 @@ def host_cpu_label(result):
     return f"{model} (L3 {result.get('hostL3CacheSize') or 'unknown'})"
 
 
+def recorded_cpus_differ(results):
+    """True when rows record different host CPUs: different models, or one model with
+    different known L3 sizes. A missing model or L3 size is unknown, not different."""
+    models = {r.get('hostCpuModel') for r in results if r.get('hostCpuModel')}
+    if len(models) > 1:
+        return True
+    l3_sizes = {r.get('hostL3CacheSize') for r in results if r.get('hostCpuModel') and r.get('hostL3CacheSize')}
+    return len(l3_sizes) > 1
+
+
 def format_throughput_table(results, title, include_ratio=False):
     """Generate a markdown throughput table for a single scenario group.
 
@@ -607,8 +617,9 @@ def format_throughput_table(results, title, include_ratio=False):
     mixed_hosts = len(hosts) > 1
     # A row without CPU metadata (an older result or a failed probe) makes the hosts
     # unknown, not different; only distinct recorded CPUs prove a hardware difference.
-    different_cpus = len(hosts - {None}) > 1
-    missing_cpu_metadata = mixed_hosts and None in hosts
+    different_cpus = recorded_cpus_differ(results)
+    missing_cpu_metadata = mixed_hosts and any(
+        not r.get('hostCpuModel') or not r.get('hostL3CacheSize') for r in results)
     header = "| Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |"
     divider = "|--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|"
     if include_ratio:
@@ -664,7 +675,7 @@ def format_throughput_table(results, title, include_ratio=False):
                      "only with the Confluent control from its own job and VM.*")
         lines.append("")
     if missing_cpu_metadata:
-        lines.append("*⚠️ Some rows do not record their host CPU (`unknown`), so these rows may not share hardware. "
+        lines.append("*⚠️ Some rows do not fully record their host CPU (`unknown`), so these rows may not share hardware. "
                      "Comparison Ratio compares each row only with the Confluent control from its own job and VM.*")
         lines.append("")
 
@@ -1519,13 +1530,13 @@ def generate_scenario_tables(results, include_ratio=False):
 
 _METHODOLOGY_BULLETS = [
     "- **Real Kafka**: Tests run against actual Apache Kafka instances",
-    "- **CPU Isolation**: Brokers are pinned to dedicated cores and the client under test to one hardware thread on each of its own cores, with the SMT siblings idle, so the client — not the broker — is the measured bottleneck and its CPU time never includes contention with a sibling thread; Docker's daemons run on the broker cores",
+    "- **CPU Isolation**: Brokers are pinned to dedicated cores and the client under test to one hardware thread on each of its own cores, with the SMT siblings outside both the client and broker CPU sets, so the client — not the broker — is the measured bottleneck and no two client or broker threads share a client core; Docker's daemons run on the broker cores",
     "- **Host Networking**: every broker runs on the host network, so no bridge or Docker port proxy sits between client and broker",
     "- **RAM-backed Broker Logs**: Kafka log dirs are mounted on tmpfs so disk I/O never caps broker ingestion",
     "- **Delivered Throughput**: producer tables report broker-confirmed throughput, measured as the end-offset delta across all partitions — not the client-side append rate, which can run far ahead of what the broker ever accepts",
     "- **Median Interval Throughput**: table order and comparison ratios use median sampled client-side msg/s when available, which is less sensitive to short late-run stalls than the whole-run mean",
     "- **Same-VM Pairing**: comparable Dekaf and Confluent scenarios run sequentially inside one job/VM; the fire-and-forget, idempotent and acks=all producer lanes and the 1-broker consumer lane run twice in opposite client orders and publish a geometric-mean aggregate, while other paired lanes alternate order by workflow run number",
-    "- **Instrumentation Parity**: paired Dekaf/Confluent samples run Dekaf without its delivery diagnostics, whose per-batch tracing Confluent has no counterpart for; Dekaf-only runs keep them",
+    "- **Instrumentation Parity**: paired Dekaf/Confluent samples run Dekaf without its delivery diagnostics, whose per-batch tracing Confluent has no counterpart for; Dekaf-only runs (manual single-client dispatches, variants, A-B-A, profiling and the outbox lane) keep them",
     "- **Backpressure Parity**: both producers are bounded to the same 512 MB local buffer (Dekaf BufferMemory, librdkafka queue.buffering.max) and block on a full buffer, so neither client can absorb an unbounded backlog into RAM",
     "- **Consumer Loop Replay**: Consumer tests re-read a pre-seeded topic (seek to beginning when drained) instead of racing a live feeder, so the consumer itself is measured; table headings report the 16KB seed batch size because it amplifies per-batch costs relative to well-batched workloads",
     "- **Delivery Latency Sampling**: 1 in 1000 produced messages is awaited end-to-end to record true broker round-trip latency",

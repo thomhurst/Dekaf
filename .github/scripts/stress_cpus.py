@@ -7,7 +7,7 @@ thread of a physical core lands on the same side, so the brokers and the client
 under test never share a core through SMT siblings, whatever order the kernel
 numbers them in. The client takes the highest-numbered physical cores; the
 brokers get the rest. With `--client-threads-per-core 1` the client runs on one
-thread of each of its cores and the siblings stay idle: two client threads on
+thread of each of its cores and the siblings stay out of both sets: two client threads on
 one core slow each other down, which the client's CPU time would count as work.
 """
 

@@ -531,7 +531,7 @@ jobs:
       - name: Assign broker and client cores
         run: |
           # The client gets one hardware thread on each of four physical cores and
-          # their SMT siblings stay idle: two client threads sharing a core slow each
+          # their SMT siblings stay out of both CPU sets: two client threads sharing a core slow each
           # other down, and the client's CPU time would count that contention as work.
           # Four threads keep the client's ProcessorCount; the brokers get both threads
           # of every other core. Splitting by the reported core of each CPU keeps
@@ -545,7 +545,7 @@ jobs:
             echo "CLIENT_CPUS=$CLIENT_CPUS"
             echo "STRESS_BROKER_CPUSET=$BROKER_CPUS"
           } >> "$GITHUB_ENV"
-          echo "**CPU split:** brokers \`$BROKER_CPUS\`, client \`$CLIENT_CPUS\`, idle client-core siblings \`${IDLE_CPUS:-none}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "**CPU split:** brokers \`$BROKER_CPUS\`, client \`$CLIENT_CPUS\`, unassigned client-core siblings \`${IDLE_CPUS:-none}\`" >> "$GITHUB_STEP_SUMMARY"
 
           # Docker's daemons are not the code under test. Pin them, and everything
           # they start later (container shims, docker-proxy, docker exec), to the
@@ -849,8 +849,8 @@ jobs:
 
             # Paired samples run without Dekaf's delivery diagnostics: their per-batch
             # tracing is Dekaf-only work that Confluent never does, so it would bias the
-            # comparison. Dekaf-only runs (variants, A-B-A, profiling, the outbox lane)
-            # keep them, so a message-loss failure there still ships the in-flight batch dump.
+            # comparison. Dekaf-only runs (manual single-client dispatches, variants,
+            # A-B-A, profiling, the outbox lane) keep them, so a message-loss failure there still ships the in-flight batch dump.
             STRESS_ARGS=(
               --duration ${{ github.event.inputs.duration_minutes || '5' }}
               --message-size ${{ matrix.message_size || github.event.inputs.message_size || '1000' }}
@@ -862,8 +862,9 @@ jobs:
               --output ./results
             )
             STRESS_ARGS+=("${EXTRA_ARGS[@]}")
-            # The outbox lane has no Confluent run, and its scenario requires the diagnostics.
-            if [ "$PROFILE_MODE" != "off" ] || [ "${{ matrix.scenario }}" = "outbox" ]; then
+            # Only paired (client=all) samples skip the diagnostics. The outbox lane has no
+            # Confluent run, and its scenario requires them.
+            if [ "$PROFILE_MODE" != "off" ] || [ "${{ matrix.client }}" = "dekaf" ] || [ "${{ matrix.scenario }}" = "outbox" ]; then
               STRESS_ARGS+=(--producer-delivery-diagnostics)
             fi
 

@@ -548,13 +548,21 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
             startTasks.Add(container.StartAsync());
         }
 
+        // Bootstrap servers = all external ports
+        string bootstrapServers = string.Join(",",
+            Enumerable.Range(1, brokerCount).Select(id => $"localhost:{MultiBrokerClientPort(id)}"));
+
         try
         {
             await Task.WhenAll(startTasks).ConfigureAwait(false);
+
+            Console.WriteLine($"KRaft cluster started at {bootstrapServers}");
+            await WaitForKafkaAsync(bootstrapServers, maxAttempts: 60).ConfigureAwait(false);
         }
         catch
         {
-            // Clean up already-started containers and network on partial startup failure
+            // Clean up already-started containers and network on a startup or readiness failure:
+            // the caller gets no environment to dispose.
             foreach (IContainer c in containers)
             {
                 try
@@ -576,13 +584,6 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
             throw;
         }
-
-        // Bootstrap servers = all external ports
-        string bootstrapServers = string.Join(",",
-            Enumerable.Range(1, brokerCount).Select(id => $"localhost:{MultiBrokerClientPort(id)}"));
-
-        Console.WriteLine($"KRaft cluster started at {bootstrapServers}");
-        await WaitForKafkaAsync(bootstrapServers, maxAttempts: 60).ConfigureAwait(false);
 
         return new KafkaEnvironment(bootstrapServers, containers, network)
         {
@@ -723,10 +724,12 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
             "--if-exists"
         ]).ConfigureAwait(false);
 
+        // --if-exists already makes the benign case exit 0, so any other exit is a real
+        // failure, which the admin-client path would also throw.
         if (result.ExitCode != 0)
         {
-            Console.WriteLine($"Warning: Topic deletion returned exit code {result.ExitCode}: {result.Stderr}");
-            return;
+            throw new InvalidOperationException(
+                $"kafka-topics --delete for {topic} exited with code {result.ExitCode}: {result.Stderr}");
         }
 
         Console.WriteLine($"Deleted topic: {topic}");
@@ -794,10 +797,12 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
         ExecResult result = await container.ExecAsync(command).ConfigureAwait(false);
 
+        // --if-not-exists already makes the benign case exit 0, so any other exit is a real
+        // failure, which the admin-client path would also throw.
         if (result.ExitCode != 0)
         {
-            Console.WriteLine($"Warning: Topic creation returned exit code {result.ExitCode}: {result.Stderr}");
-            return;
+            throw new InvalidOperationException(
+                $"kafka-topics --create for {topic} exited with code {result.ExitCode}: {result.Stderr}");
         }
 
         Console.WriteLine($"Created topic: {topic} (partitions={partitions}, replication={replicationFactor})");
