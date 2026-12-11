@@ -933,10 +933,11 @@ public class ProducerPoolMemoryBoundTests
             FillCompleteAndReturn(pool, readyPool, batch);
         }
 
-        int pooledBefore = pool.ApproximateCount;
+        int pooledBefore = pool.RetainedCount;
 
         pool.SetRetentionLimit(2);
-        int pooledAfterLowering = pool.ApproximateCount;
+        int pooledAfterLowering = pool.RetainedCount;
+        long missesBeforeRent = pool.Misses;
         var rented = Enumerable.Range(0, 5)
             .Select(_ => pool.Rent(new TopicPartition("pool-memory-bound", 0), partitionCount: 1))
             .ToList();
@@ -947,7 +948,9 @@ public class ProducerPoolMemoryBoundTests
 
         await Assert.That(pooledBefore).IsEqualTo(8);
         await Assert.That(pooledAfterLowering).IsEqualTo(0);
-        await Assert.That(pool.ApproximateCount).IsEqualTo(2);
+        // Lowering the limit released the storage too: every following rent had to create a batch.
+        await Assert.That(pool.Misses - missesBeforeRent).IsEqualTo(5);
+        await Assert.That(pool.RetainedCount).IsEqualTo(2);
         await Assert.That(pool.RetentionLimit).IsEqualTo(2);
     }
 
@@ -966,7 +969,7 @@ public class ProducerPoolMemoryBoundTests
         }
 
         await Assert.That(pool.MaxPoolSize).IsGreaterThanOrEqualTo(6);
-        await Assert.That(pool.ApproximateCount).IsEqualTo(6);
+        await Assert.That(pool.RetainedCount).IsEqualTo(6);
     }
 
     [Test]
@@ -1068,7 +1071,6 @@ public class ProducerPoolMemoryBoundTests
             TaskScheduler.Default)));
 
         await Assert.That(pool.RetainedCount).IsEqualTo(1);
-        await Assert.That(pool.ApproximateCount).IsEqualTo(1);
     }
 
     [Test]
@@ -1094,7 +1096,7 @@ public class ProducerPoolMemoryBoundTests
         await Assert.That(afterReturns).IsEqualTo(4);
         await Assert.That(afterRent).IsEqualTo(3);
         await Assert.That(afterLowering).IsEqualTo(0);
-        await Assert.That(pool.ApproximateCount).IsEqualTo(0);
+        await Assert.That(pool.RetainedCount).IsEqualTo(0);
     }
 
     [Test]
@@ -1203,7 +1205,6 @@ public class ProducerPoolMemoryBoundTests
         pool.SetRetentionLimit(2);
 
         await Assert.That(pool.RetainedCount).IsLessThanOrEqualTo(2);
-        await Assert.That(pool.ApproximateCount).IsLessThanOrEqualTo(2);
         await Assert.That(pool.RetainedCount).IsGreaterThanOrEqualTo(0);
     }
 
@@ -1485,7 +1486,6 @@ public class ProducerPoolMemoryBoundTests
         pool.PreWarm(16);
 
         await Assert.That(pool.RetainedCount).IsEqualTo(2);
-        await Assert.That(pool.ApproximateCount).IsEqualTo(2);
     }
 
     [Test]
@@ -1497,7 +1497,6 @@ public class ProducerPoolMemoryBoundTests
         pool.SetRetentionLimit(1);
 
         await Assert.That(pool.RetainedCount).IsEqualTo(0);
-        await Assert.That(pool.ApproximateCount).IsEqualTo(0);
     }
 
     [Test]
@@ -1515,7 +1514,6 @@ public class ProducerPoolMemoryBoundTests
         await Assert.That(() => pool.Return(batch)).Throws<InvalidOperationException>();
 
         await Assert.That(pool.RetainedCount).IsEqualTo(0);
-        await Assert.That(pool.ApproximateCount).IsEqualTo(0);
         await Assert.That(budget.UnackedBytes).IsEqualTo(0);
         await Assert.That(batch.HasAppendBufferForTest).IsFalse();
 
@@ -1562,7 +1560,7 @@ public class ProducerPoolMemoryBoundTests
         using var threads = ReturningThreads.Start(ThreadCount, () => RentFillAndReturn(pool, readyPool));
         threads.WaitUntilAllReturned(cancellationToken);
 
-        await Assert.That(pool.ApproximateCount).IsLessThanOrEqualTo(MaxPoolSize);
+        await Assert.That(pool.RetainedCount).IsLessThanOrEqualTo(MaxPoolSize);
     }
 
     [Test]
@@ -1643,7 +1641,7 @@ public class ProducerPoolMemoryBoundTests
 
             await Assert.That(created.Count).IsEqualTo(WorkerCount * CyclesPerWorker);
             await Assert.That(alive).IsLessThanOrEqualTo(MaxPoolSize);
-            await Assert.That(pool.ApproximateCount).IsLessThanOrEqualTo(MaxPoolSize);
+            await Assert.That(pool.RetainedCount).IsLessThanOrEqualTo(MaxPoolSize);
         }
 
         GC.KeepAlive(pool);
