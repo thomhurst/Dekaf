@@ -72,7 +72,9 @@ internal sealed class AcknowledgementTracker
     /// </summary>
     internal void TrackDeliveredRecords(TopicPartition tp, long firstOffset, long lastOffset, TopicInfo? acquisitionTopic = null)
     {
-        TrackDeliveredRecord(new AcquiredPartition(tp, acquisitionTopic), firstOffset, lastOffset);
+        // Bypasses the last-delivery cache, which stays valid: until the next flush, a key maps to the
+        // same instance. Keeping this path cache-free lets a short-lived tracker stay stack-allocated.
+        GetOrAddPartition(tp, acquisitionTopic).TrackRange(firstOffset, lastOffset, ImplicitDelivery);
     }
 
     /// <summary>
