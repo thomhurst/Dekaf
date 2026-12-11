@@ -7658,13 +7658,25 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         short expectedVersion,
         out IResponseMemoryPool? responseMemoryPool)
     {
-        if (Volatile.Read(ref _state) != CreateState(expectedVersion, StatePending))
+        int pendingState = CreateState(expectedVersion, StatePending);
+        if (Volatile.Read(ref _state) != pendingState)
         {
             responseMemoryPool = null;
             return false;
         }
 
-        responseMemoryPool = _responseMemoryPool;
+        // A cancellation can complete, remove and reset this request between the state check
+        // and the pool read, and Reset clears the pool. Re-check the state after the pool read:
+        // the request leaves pendingState (full fence) before Reset clears the pool, so a null
+        // pool read from a reset request always fails this check and is never mistaken for an
+        // unbounded request.
+        responseMemoryPool = Volatile.Read(ref _responseMemoryPool);
+        if (Volatile.Read(ref _state) != pendingState)
+        {
+            responseMemoryPool = null;
+            return false;
+        }
+
         return true;
     }
 
