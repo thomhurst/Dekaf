@@ -254,4 +254,84 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : KafkaIntegrationTest
         await Assert.That(messages.Select(static m => m.Value).Distinct().Count())
             .IsEqualTo((RecordsPerTransaction * TransactionCount) + 1);
     }
+
+    /// <summary>
+    /// Each transaction starts producing as soon as the previous EndTxn returns, while the
+    /// coordinator may still be writing that transaction's markers. Under transaction version 2 the
+    /// producer holds the first produce until the coordinator reports the previous transaction
+    /// complete (#5072); under version 1 it enrolls each partition with AddPartitionsToTxn. Either
+    /// way, read_committed sees every committed record once and no aborted record.
+    /// </summary>
+    [Test]
+    public async Task BackToBackPipelinedTransactions_DeliverExactlyTheCommittedRecords()
+    {
+        const int Partitions = 4;
+        const int Transactions = 12;
+        const int RecordsPerTransaction = 20;
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: Partitions);
+        string txnId = $"txn-v2-back-to-back-{Guid.NewGuid():N}";
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId(txnId)
+            .WithAcks(Acks.All)
+            .WithLinger(TimeSpan.FromMilliseconds(5))
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        await producer.InitTransactionsAsync();
+
+        var committedKeys = new HashSet<string>();
+        var abortedKeys = new HashSet<string>();
+        var deliveries = new ValueTask<RecordMetadata>[RecordsPerTransaction];
+        for (int transaction = 0; transaction < Transactions; transaction++)
+        {
+            bool commit = transaction % 4 != 3;
+            await using ITransaction<string, string> txn = producer.BeginTransaction();
+            for (int record = 0; record < RecordsPerTransaction; record++)
+            {
+                string key = $"{(commit ? "committed" : "aborted")}-{transaction}-{record}";
+                (commit ? committedKeys : abortedKeys).Add(key);
+                deliveries[record] = txn.ProduceAsync(new ProducerMessage<string, string>
+                {
+                    Topic = topic,
+                    Key = key,
+                    Value = key,
+                    Partition = record % Partitions
+                }, CancellationToken.None);
+            }
+
+            foreach (ValueTask<RecordMetadata> delivery in deliveries)
+            {
+                await delivery;
+            }
+
+            if (commit)
+            {
+                await txn.CommitAsync();
+            }
+            else
+            {
+                await txn.AbortAsync();
+            }
+        }
+
+        await using Consumer.IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"txn-v2-back-to-back-consumer-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(Consumer.AutoOffsetReset.Earliest)
+            .WithIsolationLevel(IsolationLevel.ReadCommitted)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        consumer.Subscribe(topic);
+
+        List<Consumer.ConsumeResult<string, string>> messages = await ConsumeMessagesAsync(consumer, committedKeys.Count);
+        string[] consumedKeys = messages.Select(message => message.Key!).ToArray();
+
+        await Assert.That(consumedKeys).Count().IsEqualTo(committedKeys.Count);
+        await Assert.That(consumedKeys.Distinct().Count()).IsEqualTo(committedKeys.Count);
+        await Assert.That(consumedKeys.Count(abortedKeys.Contains)).IsEqualTo(0);
+        await Assert.That(consumedKeys.All(committedKeys.Contains)).IsTrue();
+    }
 }

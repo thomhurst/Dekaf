@@ -1370,8 +1370,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 SingleReader = true,
                 SingleWriter = false
             });
+        // The event wakes a loop waiting on the channel. A loop holding enrollment-pending
+        // carry-over waits on the response signal instead (up to 100 ms), so signal it too, as
+        // WakeForTransactionAbort does. Once per enrollment, never per message.
         _transactionEnrollmentCompleted = error =>
+        {
             _eventChannel.Writer.TryWrite(SendLoopEvent.TransactionEnrollmentReady(error));
+            _anyResponseCompleted.Signal();
+        };
 
         _maxInFlight = options.MaxInFlightRequestsPerConnection;
         _isIdempotent = options.EnableIdempotence;

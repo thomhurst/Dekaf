@@ -2845,6 +2845,48 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         }
     }
 
+    /// <summary>
+    /// A loop that holds enrollment-pending carry-over with no request in flight waits on the
+    /// response signal (up to 100 ms), not on the event channel. Enrollment completion must signal
+    /// it too, or the parked batch waits out that poll after its partition is ready (#5072).
+    /// </summary>
+    [Test]
+    [Timeout(30_000)]
+    public async Task TransactionEnrollmentCompleted_SignalsTheCarryOverWait(CancellationToken cancellationToken)
+    {
+        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
+        ProducerOptions options = CreateOptions(transactionalId: "test-transaction");
+        var accumulator = new RecordAccumulator(options);
+        BrokerSender sender = CreateSender(
+            connectionPool,
+            options,
+            accumulator,
+            (_, _, _, _, _) =>
+            {
+            },
+            isTransactional: true);
+
+        try
+        {
+            var enrollmentCompleted = (Action<Exception?>)typeof(BrokerSender)
+                .GetField("_transactionEnrollmentCompleted", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(sender)!;
+            var carryOverWait = (Dekaf.Internal.AsyncAutoResetSignal)typeof(BrokerSender)
+                .GetField("_anyResponseCompleted", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(sender)!;
+
+            enrollmentCompleted(null);
+
+            // An idle loop waits on the channel, so the signal is still set for this check.
+            await Assert.That(await carryOverWait.WaitAsync(0).AsTask().WaitAsync(cancellationToken)).IsTrue();
+        }
+        finally
+        {
+            await sender.DisposeAsync();
+            await accumulator.DisposeAsync();
+        }
+    }
+
     [Test]
     [Timeout(30_000)]
     public async Task SendLoop_TransactionEnrollmentFailure_FailsAffectedBatch(

@@ -330,6 +330,19 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     private bool _partitionEnrollmentActive;
     private long _partitionEnrollmentGeneration;
     private readonly Func<IReadOnlyList<TopicPartition>, CancellationToken, ValueTask> _addPartitionsToTransaction;
+    // True from a TV2 EndTxn until the coordinator reports that transaction complete. Until then the
+    // coordinator answers CONCURRENT_TRANSACTIONS to the next transaction's implicit enrollment, and
+    // the partition leader only retries that after add.partitions.to.txn.retry.backoff.ms (20 ms by
+    // default), so the first produce of the next transaction waits here instead (#5072). Written and
+    // read under _partitionsInTransactionLock.
+    private bool _awaitingPreviousTransactionCompletion;
+    // Identifies the newest completion wait; an older poll that a later EndTxn superseded stops.
+    private long _previousTransactionCompletionGeneration;
+    // Set once the coordinator refuses DescribeTransactions (an ACL without Describe on the
+    // transactional ID, or no support for the API): later transactions skip the wait.
+    private volatile bool _previousTransactionCompletionPollingDisabled;
+    // Returns true once the coordinator no longer reports the ended transaction as completing.
+    private readonly Func<CancellationToken, ValueTask<bool>> _isPreviousTransactionComplete;
     internal volatile bool _currentTransactionUsesTV2;
     private short _currentTransactionFeatureVersion;
 
@@ -585,7 +598,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Func<IReadOnlyList<TopicPartition>, CancellationToken, ValueTask>? addPartitionsToTransaction = null,
         IAsyncSerializer<TKey>? asyncKeySerializer = null,
         IAsyncSerializer<TValue>? asyncValueSerializer = null,
-        Func<long>? transactionTimestampProvider = null)
+        Func<long>? transactionTimestampProvider = null,
+        Func<CancellationToken, ValueTask<bool>>? isPreviousTransactionComplete = null)
         : this(
             options,
             keySerializer,
@@ -598,7 +612,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             addPartitionsToTransaction,
             asyncKeySerializer,
             asyncValueSerializer,
-            transactionTimestampProvider)
+            transactionTimestampProvider,
+            isPreviousTransactionComplete)
     {
     }
 
@@ -715,7 +730,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         Func<IReadOnlyList<TopicPartition>, CancellationToken, ValueTask>? addPartitionsToTransaction = null,
         IAsyncSerializer<TKey>? asyncKeySerializer = null,
         IAsyncSerializer<TValue>? asyncValueSerializer = null,
-        Func<long>? transactionTimestampProvider = null)
+        Func<long>? transactionTimestampProvider = null,
+        Func<CancellationToken, ValueTask<bool>>? isPreviousTransactionComplete = null)
     {
         ExponentialRetryBackoff.Validate(options.RetryBackoffMs, options.RetryBackoffMaxMs);
         ProducerOptions.ValidateRetries(options.EnableIdempotence, options.Retries);
@@ -723,6 +739,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         _options = options;
         _compressionCodecs = compressionCodecs;
         _addPartitionsToTransaction = addPartitionsToTransaction ?? AddPartitionsToTransactionAsync;
+        _isPreviousTransactionComplete = isPreviousTransactionComplete ?? IsPreviousTransactionCompleteAsync;
         _transactionTimestampProvider = transactionTimestampProvider;
         // When an async serializer is configured for a component, its sync slot is forced to the
         // throwing placeholder here — by construction, not by builder convention — so a direct
@@ -5539,6 +5556,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                         _accumulator.ResetSequenceNumbers();
                     }
 
+                    if (_currentTransactionUsesTV2)
+                    {
+                        StartPreviousTransactionCompletionWait();
+                    }
+
                     return;
                 }
 
@@ -6753,10 +6775,24 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         lock (_partitionsInTransactionLock)
         {
+            bool usesImplicitEnrollment = _currentTransactionUsesTV2;
+            if (usesImplicitEnrollment && _awaitingPreviousTransactionCompletion)
+            {
+                // The previous transaction's markers are still being written. Hold these batches
+                // until the completion poll reports it complete (one field read per coalesced send).
+                // Nothing is written, so the transaction still has no broker state.
+                for (int i = 0; i < count; i++)
+                {
+                    enrollmentPendingPartitions.Add(batches[i].TopicPartition);
+                }
+
+                _partitionEnrollmentWaiters.Add(enrollmentCompleted);
+                return TransactionPartitionEnrollmentResult.Pending;
+            }
+
             // Before any request is written, so an unanswered one still counts. Per coalesced send.
             _transactionHasNoBrokerState = false;
 
-            bool usesImplicitEnrollment = _currentTransactionUsesTV2;
             if (usesImplicitEnrollment)
             {
                 for (int i = 0; i < count; i++)
@@ -6822,6 +6858,130 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         return TransactionPartitionEnrollmentResult.Pending;
+    }
+
+    /// <summary>
+    /// Holds the next transaction's first produce until the coordinator has finished the transaction
+    /// that EndTxn just ended. Under TV2, EndTxn returns once the coordinator has logged
+    /// PrepareCommit or PrepareAbort; it then writes the markers and logs the completion. A partition
+    /// leader that verifies the next transaction's partitions before then gets
+    /// CONCURRENT_TRANSACTIONS and retries only after add.partitions.to.txn.retry.backoff.ms. The
+    /// coordinator also logs that completion from its marker thread, which leaves the replication
+    /// wakeup queued until another request reaches the broker, so without traffic it can take tens of
+    /// milliseconds. Each DescribeTransactions poll is such a request, so polling both observes and
+    /// speeds up the completion. Costs one to a few small coordinator requests per transaction.
+    /// </summary>
+    internal void StartPreviousTransactionCompletionWait()
+    {
+        if (_previousTransactionCompletionPollingDisabled)
+        {
+            return;
+        }
+
+        long generation;
+        lock (_partitionsInTransactionLock)
+        {
+            generation = ++_previousTransactionCompletionGeneration;
+            _awaitingPreviousTransactionCompletion = true;
+        }
+
+        TrackPartitionEnrollmentTask(WaitForPreviousTransactionCompletionAsync(generation));
+    }
+
+    private async Task WaitForPreviousTransactionCompletionAsync(long generation)
+    {
+        // Wait at most one request timeout: a produce sent after that meets the same broker-side
+        // retry it would have met without the wait.
+        long deadline = Stopwatch.GetTimestamp()
+            + (long)(_options.RequestTimeoutMs * (double)Stopwatch.Frequency / 1000d);
+        try
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                if (Volatile.Read(ref _previousTransactionCompletionGeneration) != generation
+                    || await _isPreviousTransactionComplete(_senderCts.Token).ConfigureAwait(false)
+                    || Stopwatch.GetTimestamp() >= deadline)
+                {
+                    break;
+                }
+
+                int delayMs = PreviousTransactionCompletionPollDelayMs(attempt);
+                if (delayMs > 0)
+                {
+                    await Task.Delay(delayMs, _senderCts.Token).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            // The wait only saves time; the produce it releases still gets the broker's own retry.
+            if (exception is BrokerVersionException)
+            {
+                _previousTransactionCompletionPollingDisabled = true;
+            }
+
+            LogPreviousTransactionCompletionPollFailed(exception, _options.TransactionalId);
+        }
+
+        Action<Exception?>[] waiters;
+        lock (_partitionsInTransactionLock)
+        {
+            if (generation != _previousTransactionCompletionGeneration)
+            {
+                return;
+            }
+
+            _awaitingPreviousTransactionCompletion = false;
+            waiters = [.. _partitionEnrollmentWaiters];
+            _partitionEnrollmentWaiters.Clear();
+        }
+
+        NotifyPartitionEnrollmentWaiters(waiters, null);
+    }
+
+    /// <summary>
+    /// The coordinator usually finishes within a millisecond or two, so the first polls follow each
+    /// other directly; later ones back off to 8 ms, under the broker's 20 ms retry interval.
+    /// </summary>
+    internal static int PreviousTransactionCompletionPollDelayMs(int attempt)
+    {
+        const int ImmediatePolls = 2;
+        const int MaxDelayMs = 8;
+        return attempt < ImmediatePolls
+            ? 0
+            : Math.Min(MaxDelayMs, 1 << Math.Min(attempt - ImmediatePolls, 3));
+    }
+
+    private async ValueTask<bool> IsPreviousTransactionCompleteAsync(CancellationToken cancellationToken)
+    {
+        DescribeTransactionsResponse response = await SendWithConnectionLeaseAsync<DescribeTransactionsRequest, DescribeTransactionsResponse>(
+                _transactionCoordinatorId,
+                new DescribeTransactionsRequest { TransactionalIds = [_options.TransactionalId!] },
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (response.TransactionStates.Count != 1)
+        {
+            return true;
+        }
+
+        DescribeTransactionsResponseState state = response.TransactionStates[0];
+        if (state.ErrorCode != ErrorCode.None)
+        {
+            if (state.ErrorCode == ErrorCode.TransactionalIdAuthorizationFailed)
+            {
+                _previousTransactionCompletionPollingDisabled = true;
+            }
+
+            return true;
+        }
+
+        return !IsCompletingTransactionState(state.TransactionState);
+    }
+
+    /// <summary>The coordinator's names for the states between EndTxn and the completion record.</summary>
+    internal static bool IsCompletingTransactionState(string transactionState)
+    {
+        return transactionState is "PrepareCommit" or "PrepareAbort";
     }
 
     private async Task EnrollPendingTransactionPartitionsAsync(long enrollmentGeneration)
@@ -9800,6 +9960,9 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "AddPartitionsToTxn transport failure (attempt {Attempt}), retrying in {Delay}ms")]
     private partial void LogAddPartitionsToTxnTransportRetry(int attempt, int delay);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Polling the coordinator for the previous transaction's completion failed for {TransactionalId}; the next produce proceeds without waiting")]
+    private partial void LogPreviousTransactionCompletionPollFailed(Exception exception, string? transactionalId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "EndTxn retriable error ({ErrorCode}, attempt {Attempt}), retrying in {Delay}ms")]
     private partial void LogEndTxnRetriableError(ErrorCode errorCode, int attempt, int delay);
