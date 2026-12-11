@@ -49,7 +49,6 @@ public class BrokerSenderResponseScanBenchmarks
     private ReadyBatchPool _readyBatchPool = null!;
     private TopicPartition[] _answeredPartitions = null!;
     private PipelinedResponse<ProduceResponse> _answered;
-    private readonly RecordBatch _recordBatch = new() { Records = Array.Empty<Record>() };
 
     [Params(1, 8)]
     public int PendingCount
@@ -190,10 +189,14 @@ public class BrokerSenderResponseScanBenchmarks
         int[] generations = ArrayPool<int>.Shared.Rent(count);
         for (int i = 0; i < count; i++)
         {
+            // Delivery returns each record batch to its pool, so every batch gets its own rental,
+            // as the accumulator's do; a shared instance would skip that return after the first call.
+            var recordBatch = RecordBatch.RentFromPool();
+            recordBatch.Records = Array.Empty<Record>();
             ReadyBatch batch = _readyBatchPool.Rent();
             batch.Initialize(
                 _answeredPartitions[i],
-                _recordBatch,
+                recordBatch,
                 completionSourcesArray: null,
                 completionSourcesCount: 0,
                 recordCount: 0,
