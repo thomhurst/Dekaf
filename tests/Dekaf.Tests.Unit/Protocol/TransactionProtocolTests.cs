@@ -597,8 +597,120 @@ public sealed class TransactionProtocolTests
     public async Task AddOffsetsToTxnRequest_VersionConstants()
     {
         await Assert.That(AddOffsetsToTxnRequest.ApiKey).IsEqualTo(ApiKey.AddOffsetsToTxn);
-        await Assert.That(AddOffsetsToTxnRequest.LowestSupportedVersion).IsEqualTo((short)3);
+        await Assert.That(AddOffsetsToTxnRequest.LowestSupportedVersion).IsEqualTo((short)0);
         await Assert.That(AddOffsetsToTxnRequest.HighestSupportedVersion).IsEqualTo((short)4);
+        await Assert.That(AddOffsetsToTxnResponse.LowestSupportedVersion).IsEqualTo((short)0);
+        await Assert.That(AddOffsetsToTxnResponse.HighestSupportedVersion).IsEqualTo((short)4);
+    }
+
+    [Test]
+    [Arguments((short)0, false, (short)1, (short)0)]
+    [Arguments((short)1, false, (short)1, (short)0)]
+    [Arguments((short)2, false, (short)1, (short)0)]
+    [Arguments((short)3, true, (short)2, (short)1)]
+    [Arguments((short)4, true, (short)2, (short)1)]
+    public async Task AddOffsetsToTxnRequest_HeaderVersions(
+        short version,
+        bool flexible,
+        short requestHeaderVersion,
+        short responseHeaderVersion)
+    {
+        await Assert.That(AddOffsetsToTxnRequest.IsFlexibleVersion(version)).IsEqualTo(flexible);
+        await Assert.That(KafkaMessageMetadata<AddOffsetsToTxnRequest, AddOffsetsToTxnResponse>.GetRequestHeaderVersion(version))
+            .IsEqualTo(requestHeaderVersion);
+        await Assert.That(KafkaMessageMetadata<AddOffsetsToTxnRequest, AddOffsetsToTxnResponse>.GetResponseHeaderVersion(version))
+            .IsEqualTo(responseHeaderVersion);
+    }
+
+    [Test]
+    [Arguments((short)0)]
+    [Arguments((short)1)]
+    [Arguments((short)2)]
+    public async Task AddOffsetsToTxnRequest_NonFlexible_WritesLegacyStringsWithoutTaggedFields(short version)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+
+        var request = new AddOffsetsToTxnRequest
+        {
+            TransactionalId = "txn",
+            ProducerId = 42,
+            ProducerEpoch = 3,
+            GroupId = "group"
+        };
+        request.Write(ref writer, version);
+
+        byte[] expected =
+        [
+            0x00, 0x03, (byte)'t', (byte)'x', (byte)'n',
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A,
+            0x00, 0x03,
+            0x00, 0x05, (byte)'g', (byte)'r', (byte)'o', (byte)'u', (byte)'p'
+        ];
+        await Assert.That(buffer.WrittenSpan.ToArray()).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    [Arguments((short)3)]
+    [Arguments((short)4)]
+    public async Task AddOffsetsToTxnRequest_Flexible_WritesCompactStringsAndTaggedFields(short version)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+
+        var request = new AddOffsetsToTxnRequest
+        {
+            TransactionalId = "txn",
+            ProducerId = 42,
+            ProducerEpoch = 3,
+            GroupId = "group"
+        };
+        request.Write(ref writer, version);
+
+        byte[] expected =
+        [
+            0x04, (byte)'t', (byte)'x', (byte)'n',
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2A,
+            0x00, 0x03,
+            0x06, (byte)'g', (byte)'r', (byte)'o', (byte)'u', (byte)'p',
+            0x00
+        ];
+        await Assert.That(buffer.WrittenSpan.ToArray()).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    [Arguments((short)0)]
+    [Arguments((short)1)]
+    [Arguments((short)2)]
+    public async Task AddOffsetsToTxnResponse_NonFlexible_ReadsWithoutTaggedFields(short version)
+    {
+        // A trailing byte after the error code must stay unread: non-flexible responses have no tagged fields.
+        byte[] data = [0x00, 0x00, 0x00, 0x0A, 0x00, 0x2F, 0x7F];
+        (AddOffsetsToTxnResponse response, long consumed) = ReadAddOffsetsToTxnResponse(data, version);
+
+        await Assert.That(response.ThrottleTimeMs).IsEqualTo(10);
+        await Assert.That(response.ErrorCode).IsEqualTo(ErrorCode.InvalidProducerEpoch);
+        await Assert.That(consumed).IsEqualTo(6L);
+    }
+
+    [Test]
+    [Arguments((short)3)]
+    [Arguments((short)4)]
+    public async Task AddOffsetsToTxnResponse_Flexible_SkipsTaggedFields(short version)
+    {
+        byte[] data = [0x00, 0x00, 0x00, 0x0A, 0x00, 0x2F, 0x00];
+        (AddOffsetsToTxnResponse response, long consumed) = ReadAddOffsetsToTxnResponse(data, version);
+
+        await Assert.That(response.ThrottleTimeMs).IsEqualTo(10);
+        await Assert.That(response.ErrorCode).IsEqualTo(ErrorCode.InvalidProducerEpoch);
+        await Assert.That(consumed).IsEqualTo(7L);
+    }
+
+    private static (AddOffsetsToTxnResponse Response, long Consumed) ReadAddOffsetsToTxnResponse(byte[] data, short version)
+    {
+        var reader = new KafkaProtocolReader(data);
+        var response = (AddOffsetsToTxnResponse)AddOffsetsToTxnResponse.Read(ref reader, version);
+        return (response, reader.Consumed);
     }
 
     [Test]

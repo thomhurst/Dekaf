@@ -1,5 +1,6 @@
 using Dekaf.Admin;
 using Dekaf.Errors;
+using Dekaf.Producer;
 using Dekaf.Protocol;
 
 namespace Dekaf.Tests.Integration;
@@ -33,5 +34,48 @@ public sealed class RedpandaCompatibilityTests(RedpandaTestContainer redpanda)
         GroupListing listed = groups.Single(listing => listing.GroupId == group);
         await Assert.That(listed.ProtocolType).IsEqualTo(string.Empty);
         await Assert.That(listed.GroupType).IsNull();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task SendOffsetsToTransaction_BeforeAddOffsetsToTxnV2_CommitsOrAbortsOffsets(bool commit, CancellationToken cancellationToken)
+    {
+        // Redpanda offers AddOffsetsToTxn v0-1 only, so this takes the non-flexible encoding
+        // that a Kafka 4.x broker (v2-4) never negotiates.
+        string topic = $"redpanda-txn-offsets-{Guid.NewGuid():N}";
+        string group = $"redpanda-txn-group-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
+            .WithBootstrapServers(redpanda.BootstrapServers)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .Build();
+        await admin.CreateTopicsAsync([new NewTopic { Name = topic }], cancellationToken: cancellationToken);
+        var before = new TopicPartitionOffset(topic, 0, 1);
+        var after = new TopicPartitionOffset(topic, 0, 7);
+        await admin.AlterConsumerGroupOffsetsAsync(group, [before], cancellationToken);
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(redpanda.BootstrapServers)
+            .WithTransactionalId($"redpanda-txn-{Guid.NewGuid():N}")
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        await producer.InitTransactionsAsync(cancellationToken);
+        await using (ITransaction<string, string> transaction = producer.BeginTransaction())
+        {
+            await transaction.ProduceAsync(topic, "key", "value", cancellationToken);
+            await transaction.SendOffsetsToTransactionAsync([after], group, cancellationToken);
+
+            if (commit)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+            else
+            {
+                await transaction.AbortAsync(cancellationToken);
+            }
+        }
+
+        IReadOnlyDictionary<TopicPartition, long> committed = await admin.ListConsumerGroupOffsetsAsync(group, cancellationToken);
+        await Assert.That(committed[new TopicPartition(topic, 0)]).IsEqualTo(commit ? after.Offset : before.Offset);
     }
 }

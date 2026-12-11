@@ -40,11 +40,11 @@ public sealed class TransactionalLogBudgetTests
             ProgressWatchdog = watchdog,
             RetentionFreeMaxLogBytes = 1_000_000
         };
-        const long transactionLogBytes = 100_000;
+        const long TransactionLogBytes = 100_000;
 
-        await Assert.That(TransactionalProducerStressTest.HasReachedLogBudget(options, 0, transactionLogBytes)).IsFalse();
-        await Assert.That(TransactionalProducerStressTest.HasReachedLogBudget(options, 9, transactionLogBytes)).IsFalse();
-        await Assert.That(TransactionalProducerStressTest.HasReachedLogBudget(options, 10, transactionLogBytes)).IsTrue();
+        await Assert.That(TransactionalProducerStressTest.HasReachedLogBudget(options, 0, TransactionLogBytes)).IsFalse();
+        await Assert.That(TransactionalProducerStressTest.HasReachedLogBudget(options, 9, TransactionLogBytes)).IsFalse();
+        await Assert.That(TransactionalProducerStressTest.HasReachedLogBudget(options, 10, TransactionLogBytes)).IsTrue();
     }
 
     [Test]
@@ -63,9 +63,9 @@ public sealed class TransactionalLogBudgetTests
             ProgressWatchdog = watchdog,
             RetentionFreeMaxLogBytes = 1_000_000
         };
-        const long transactionLogBytes = 100_000;
+        const long TransactionLogBytes = 100_000;
 
-        await Assert.That(TransactionalProducerStressTest.LogBudgetEnd(options, 9, transactionLogBytes, TimeSpan.FromMinutes(5))).IsFalse();
-        await Assert.That(TransactionalProducerStressTest.LogBudgetEnd(options, 10, transactionLogBytes, TimeSpan.FromSeconds(219))).IsTrue();
+        await Assert.That(TransactionalProducerStressTest.LogBudgetEnd(options, 9, TransactionLogBytes, TimeSpan.FromMinutes(5))).IsFalse();
+        await Assert.That(TransactionalProducerStressTest.LogBudgetEnd(options, 10, TransactionLogBytes, TimeSpan.FromSeconds(219))).IsTrue();
     }
 }

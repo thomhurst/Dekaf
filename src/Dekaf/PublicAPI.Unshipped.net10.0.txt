@@ -1127,3 +1127,6 @@ Dekaf.Consumer.ConsumerOptions.MaxDecompressedBatchBytes.init -> void
 Dekaf.ShareConsumer.ShareConsumerOptions.MaxDecompressedBatchBytes.get -> int
 Dekaf.ShareConsumer.ShareConsumerOptions.MaxDecompressedBatchBytes.init -> void
 Dekaf.Errors.ConsumeException.SkipOffset.get -> Dekaf.TopicPartitionOffset?
+static Dekaf.Protocol.Messages.AddOffsetsToTxnRequest.GetRequestHeaderVersion(short version) -> short
+static Dekaf.Protocol.Messages.AddOffsetsToTxnRequest.GetResponseHeaderVersion(short version) -> short
+static Dekaf.Protocol.Messages.AddOffsetsToTxnRequest.IsFlexibleVersion(short version) -> bool
