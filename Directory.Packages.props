@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <DekafPackageVersion Condition="'$(DekafPackageVersion)' == ''">1.33.0</DekafPackageVersion>
+    <DekafPackageVersion Condition="'$(DekafPackageVersion)' == ''">1.34.0</DekafPackageVersion>
     <PackageValidationBaselineVersion Condition="'$(PackageValidationBaselineVersion)' == ''">$(DekafPackageVersion)</PackageValidationBaselineVersion>
   </PropertyGroup>
 
@@ -63,7 +63,7 @@
     <PackageVersion Include="TUnit.Logging.Microsoft" Version="1.91.0" />
     <PackageVersion Include="Verify.TUnit" Version="33.9.0" />
     <PackageVersion Include="ZstdSharp.Port" Version="0.9.1" />
-    <PackageVersion Include="ZoneTree" Version="2.2.0" />
+    <PackageVersion Include="ZoneTree" Version="2.2.1" />
   </ItemGroup>
 
   <!--
