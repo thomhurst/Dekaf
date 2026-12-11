@@ -172,12 +172,15 @@ public sealed class KafkaConsumerPrefetchMemorySignalTests
 
         SemaphoreSlim semaphore = GetPrefetchMemoryAvailable(consumer);
         MethodInfo releasePrefetchedBytes = GetConsumerMethod("ReleasePrefetchedBytes");
+        // Take the initial permit so the releases have to signal for the final count to be 1.
+        bool permitTaken = semaphore.Wait(0);
 
         for (int i = 0; i < 3; i++)
         {
             releasePrefetchedBytes.Invoke(consumer, [178L]);
         }
 
+        await Assert.That(permitTaken).IsTrue();
         await Assert.That(semaphore.CurrentCount).IsEqualTo(1);
     }
 
@@ -213,6 +216,9 @@ public sealed class KafkaConsumerPrefetchMemorySignalTests
         long afterPublish = (long)prefetchedBytes.GetValue(consumer)!;
         long firstTracked = items[0].PrefetchedBytes;
         long secondTracked = items[1].PrefetchedBytes;
+        // Take the initial permit so the drain has to signal for the final count to be 1.
+        SemaphoreSlim memoryAvailable = GetPrefetchMemoryAvailable(consumer);
+        bool permitTaken = memoryAvailable.Wait(0);
 
         bool drained = (bool)GetConsumerMethod("DrainPrefetchBuffer").Invoke(consumer, [])!;
         long afterDrain = (long)prefetchedBytes.GetValue(consumer)!;
@@ -229,7 +235,8 @@ public sealed class KafkaConsumerPrefetchMemorySignalTests
         await Assert.That(drained).IsTrue();
         await Assert.That(queued).IsEqualTo(2);
         await Assert.That(afterDrain).IsEqualTo(0L);
-        await Assert.That(GetPrefetchMemoryAvailable(consumer).CurrentCount).IsEqualTo(1);
+        await Assert.That(permitTaken).IsTrue();
+        await Assert.That(memoryAvailable.CurrentCount).IsEqualTo(1);
     }
 
     private static SemaphoreSlim GetPrefetchMemoryAvailable(KafkaConsumer<string, string> consumer)
