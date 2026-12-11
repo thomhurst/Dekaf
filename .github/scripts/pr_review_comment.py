@@ -88,7 +88,7 @@ def verify_receipt(receipt, repo, pr):
 RETRY_DELAYS = (5, 10, 15)
 
 # gh reports HTTP failures as "HTTP 504: ..." and network failures with Go's error text.
-TRANSIENT_FAILURE = re.compile(r'\bHTTP 5\d\d\b|connection reset|connection refused|broken pipe|unexpected EOF'
+TRANSIENT_FAILURE = re.compile(r'\bHTTP 5\d\d\b|connection reset|connection refused|broken pipe|\bEOF\b'
                                r'|timeout|timed out|temporary failure|no such host', re.IGNORECASE)
 
 
@@ -145,6 +145,7 @@ def post_comment(repo, pr, body):
         except subprocess.CalledProcessError as lookup_error:
             if not is_transient(lookup_error):
                 raise
+            error = lookup_error
             # Posting again before the lookup succeeds could duplicate the comment.
             may_post = False
             continue

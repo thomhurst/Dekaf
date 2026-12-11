@@ -26,12 +26,13 @@ class ReviewPostingTests(unittest.TestCase):
         self.comment = self.folder / 'comment.json'
         self.calls = self.folder / 'calls'
         gh = self.folder / 'gh'
-        # FAKE_GH_<KIND>_FAILURES fails the first calls of that kind with FAKE_GH_STDERR.
+        # FAKE_GH_<KIND>_FAILURES fails the first calls of that kind with FAKE_GH_<KIND>_STDERR,
+        # or FAKE_GH_STDERR when that is unset.
         # FAKE_GH_POST_LANDS creates the comment even when its post fails.
         gh.write_text(f'#!{sys.executable}\n' + '''import json, os, sys
 from pathlib import Path
-def fail(code):
-    sys.stderr.write(os.environ.get('FAKE_GH_STDERR', ''))
+def fail(code, kind=''):
+    sys.stderr.write(os.environ.get(f'FAKE_GH_{kind.upper()}_STDERR', os.environ.get('FAKE_GH_STDERR', '')))
     sys.exit(code)
 def failing(kind):
     calls = Path(os.environ['FAKE_GH_CALLS'] + '.' + kind)
@@ -43,7 +44,7 @@ if os.environ['FAKE_GH_EXIT'] != '0':
 comment = Path(os.environ['FAKE_COMMENT'])
 if sys.argv[1] == 'api':
     if failing('api'):
-        fail(1)
+        fail(1, 'api')
     if sys.argv[2] == 'repos/example/repo/pulls/42':
         print(json.dumps({'head': {'sha': os.environ['FAKE_HEAD_SHA']}}))
     elif sys.argv[2] == 'repos/example/repo/issues/comments/123':
@@ -56,14 +57,14 @@ if sys.argv[1] == 'api':
 else:
     post_fails = failing('post')
     if post_fails and os.environ.get('FAKE_GH_POST_LANDS') != '1':
-        fail(1)
+        fail(1, 'post')
     Path(os.environ['FAKE_GH_ARGUMENTS']).write_text('\\n'.join(sys.argv[1:]) + '\\n')
     comment.write_text(json.dumps({
         'body': sys.argv[-1], 'user': {'login': os.environ.get('FAKE_GH_AUTHOR', 'github-actions[bot]')},
         'created_at': '2026-09-10T00:01:00Z',
         'issue_url': 'https://api.github.com/repos/example/repo/issues/42'}))
     if post_fails:
-        fail(1)
+        fail(1, 'post')
     print(os.environ['FAKE_GH_URL'])
 ''')
         gh.chmod(0o755)
@@ -274,7 +275,8 @@ else:
     GATEWAY_TIMEOUT = 'HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)\n'
 
     def test_transient_post_failure_is_retried(self):
-        for stderr in (self.GATEWAY_TIMEOUT, 'Post "https://api.github.com/graphql": read: connection reset by peer'):
+        for stderr in (self.GATEWAY_TIMEOUT, 'Post "https://api.github.com/graphql": read: connection reset by peer',
+                       'Post "https://api.github.com/graphql": EOF', 'Post "https://api.github.com/graphql": unexpected EOF'):
             with self.subTest(stderr=stderr):
                 self.comment.unlink(missing_ok=True)
                 Path(f'{self.calls}.post').unlink(missing_ok=True)
@@ -323,6 +325,17 @@ else:
         self.assertEqual(result.returncode, 1)
         self.assertIn('review posting failed: `gh pr comment` exited with 1: HTTP 504: 504 Gateway Timeout', result.stderr)
         self.assertEqual(self.calls_of('post'), 3)
+        self.assertEqual(self.calls_of('api'), 3)
+        self.assertFalse(self.receipt.exists())
+
+    def test_exhausted_lookups_fail_with_the_last_lookup_error(self):
+        self.env.update(FAKE_GH_POST_FAILURES='99', FAKE_GH_API_FAILURES='99', FAKE_GH_POST_STDERR='net/http: timeout',
+                        FAKE_GH_API_STDERR='gh: Bad Gateway (HTTP 502)')
+        result = self.post('Reviewed.')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('exited with 1: gh: Bad Gateway (HTTP 502)', result.stderr)
+        self.assertNotIn('net/http: timeout', result.stderr)
+        self.assertEqual(self.calls_of('post'), 1)
         self.assertEqual(self.calls_of('api'), 3)
         self.assertFalse(self.receipt.exists())
 
