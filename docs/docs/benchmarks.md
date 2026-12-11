@@ -8,7 +8,7 @@ import ComparisonChart, {ComparisonChartGrid} from '@site/src/components/Compari
 
 How Dekaf compares to Confluent.Kafka, measured with BenchmarkDotNet on GitHub Actions and refreshed on demand from main.
 
-**Last Updated:** 2026-12-11 17:30 UTC
+**Last Updated:** 2026-12-11 21:48 UTC
 
 ## At a glance
 
@@ -27,7 +27,7 @@ The `linger=0` scenario is the matched client comparison. The `linger=5 ms` scen
   metric="Latest run · representative high-load case"
   description="Measured time per benchmark operation; shorter bars are better."
   better="lower"
-  items={[{"label": "Produce — serial awaited (linger=0)", "note": "1000 B", "dekaf": 120.9, "confluent": 161.6, "dekafDisplay": "120.90 μs (1.3× faster)", "confluentDisplay": "161.60 μs"}, {"label": "Produce — serial awaited (linger=5 ms)", "note": "1000 B", "dekaf": 122.2, "confluent": 5304.4, "dekafDisplay": "122.20 μs (43× faster)", "confluentDisplay": "5.30 ms"}, {"label": "Produce — batches (acks=all, idempotent)", "note": "1000 B · batch 1000", "dekaf": 9678.09, "confluent": 7609.06, "dekafDisplay": "9.68 ms (1.3× slower)", "confluentDisplay": "7.61 ms"}, {"label": "Produce — fire-and-forget (acks=all, idempotent)", "note": "1000 B · batch 1000", "dekaf": 3373.86, "confluent": 6196.45, "dekafDisplay": "3.37 ms (1.8× faster)", "confluentDisplay": "6.20 ms"}, {"label": "Consume — drain a topic", "note": "1000 B · 1000 messages", "dekaf": 253.8, "confluent": 522.78, "dekafDisplay": "253.80 μs (2.1× faster)", "confluentDisplay": "522.78 μs"}, {"label": "Consume — poll a single message", "note": "1000 B", "dekaf": 0.4875, "confluent": 2.735, "dekafDisplay": "487.5 ns (5.6× faster)", "confluentDisplay": "2.73 μs"}]}
+  items={[{"label": "Produce — serial awaited (linger=0)", "note": "1000 B", "dekaf": 275.1, "confluent": 316.1, "dekafDisplay": "275.10 μs (1.1× faster)", "confluentDisplay": "316.10 μs"}, {"label": "Produce — serial awaited (linger=5 ms)", "note": "1000 B", "dekaf": 278.8, "confluent": 5472.4, "dekafDisplay": "278.80 μs (20× faster)", "confluentDisplay": "5.47 ms"}, {"label": "Produce — batches (acks=all, idempotent)", "note": "1000 B · batch 1000", "dekaf": 11950.9, "confluent": 11651.1, "dekafDisplay": "11.95 ms (1.0× slower)", "confluentDisplay": "11.65 ms"}, {"label": "Produce — fire-and-forget (acks=all, idempotent)", "note": "1000 B · batch 1000", "dekaf": 7917.0, "confluent": 10686.9, "dekafDisplay": "7.92 ms (1.3× faster)", "confluentDisplay": "10.69 ms"}, {"label": "Consume — drain a topic", "note": "1000 B · 1000 messages", "dekaf": 822.1, "confluent": 943.83, "dekafDisplay": "822.10 μs (1.1× faster)", "confluentDisplay": "943.83 μs"}, {"label": "Consume — poll a single message", "note": "1000 B", "dekaf": 0.767, "confluent": 3.2161, "dekafDisplay": "767.0 ns (4.2× faster)", "confluentDisplay": "3.22 μs"}]}
 />
 
 <ComparisonChart
@@ -35,19 +35,19 @@ The `linger=0` scenario is the matched client comparison. The `linger=5 ms` scen
   metric="Latest run · bytes per operation"
   description="Managed heap bytes allocated per operation; shorter bars are better."
   better="lower"
-  items={[{"label": "Produce — serial awaited (linger=0)", "note": "1000 B", "dekaf": 288.0, "confluent": 1976.0, "dekafDisplay": "288 B (6.9× less)", "confluentDisplay": "1.93 KB"}, {"label": "Produce — serial awaited (linger=5 ms)", "note": "1000 B", "dekaf": 285.0, "confluent": 1992.0, "dekafDisplay": "285 B (7.0× less)", "confluentDisplay": "1.95 KB"}, {"label": "Produce — batches (acks=all, idempotent)", "note": "1000 B · batch 1000", "dekaf": 50332.0, "confluent": 1944424.0, "dekafDisplay": "49.15 KB (39× less)", "confluentDisplay": "1.85 MB"}, {"label": "Produce — fire-and-forget (acks=all, idempotent)", "note": "1000 B · batch 1000", "dekaf": 2598.0, "confluent": 1205998.0, "dekafDisplay": "2.54 KB (464× less)", "confluentDisplay": "1.15 MB"}, {"label": "Consume — drain a topic", "note": "1000 B · 1000 messages", "dekaf": 2064814.08, "confluent": 2465392.64, "dekafDisplay": "1.97 MB (1.2× less)", "confluentDisplay": "2.35 MB"}, {"label": "Consume — poll a single message", "note": "1000 B", "dekaf": 2071.0, "confluent": 2454.0, "dekafDisplay": "2.02 KB (1.2× less)", "confluentDisplay": "2.40 KB"}]}
+  items={[{"label": "Produce — serial awaited (linger=0)", "note": "1000 B", "dekaf": 288.0, "confluent": 1977.0, "dekafDisplay": "288 B (6.9× less)", "confluentDisplay": "1.93 KB"}, {"label": "Produce — serial awaited (linger=5 ms)", "note": "1000 B", "dekaf": 288.0, "confluent": 1992.0, "dekafDisplay": "288 B (6.9× less)", "confluentDisplay": "1.95 KB"}, {"label": "Produce — batches (acks=all, idempotent)", "note": "1000 B · batch 1000", "dekaf": 50507.0, "confluent": 1944700.0, "dekafDisplay": "49.32 KB (39× less)", "confluentDisplay": "1.85 MB"}, {"label": "Produce — fire-and-forget (acks=all, idempotent)", "note": "1000 B · batch 1000", "dekaf": 547.0, "confluent": 1213239.0, "dekafDisplay": "547 B (2218× less)", "confluentDisplay": "1.16 MB"}, {"label": "Consume — drain a topic", "note": "1000 B · 1000 messages", "dekaf": 2064988.16, "confluent": 2465392.64, "dekafDisplay": "1.97 MB (1.2× less)", "confluentDisplay": "2.35 MB"}, {"label": "Consume — poll a single message", "note": "1000 B", "dekaf": 2071.0, "confluent": 2454.0, "dekafDisplay": "2.02 KB (1.2× less)", "confluentDisplay": "2.40 KB"}]}
 />
 
 </ComparisonChartGrid>
 
 | Scenario | Speed vs Confluent | Memory vs Confluent | Confidence |
 |---|---|---|---|
-| Produce — serial awaited (linger=0) | 1.3× faster | 4.8× less | ⚠ Noisy |
-| Produce — serial awaited (linger=5 ms) | 43×–47× faster | 5.1× less | ⚠ Noisy |
-| Produce — batches (acks=all, idempotent) | 1.3× slower to 2.4× faster | 25× less | ⚠ Noisy |
-| Produce — fire-and-forget (acks=all, idempotent) | 1.2× slower to 1.8× faster | 1000× less | ⚠ Noisy |
-| Consume — drain a topic | 1.5× slower to 1.3× faster | 1.6× less | ⚠ Noisy |
-| Consume — poll a single message | 3.8×–9.9× faster | 1.6× less | ⚠ Noisy |
+| Produce — serial awaited (linger=0) | 1.2× faster | 4.8× less | Stable |
+| Produce — serial awaited (linger=5 ms) | 27×–28× faster | 5.0× less | ⚠ Noisy |
+| Produce — batches (acks=all, idempotent) | on par to 2.3× faster | 25× less | Stable |
+| Produce — fire-and-forget (acks=all, idempotent) | on par to 1.5× faster | zero allocations | Mixed |
+| Consume — drain a topic | 1.4× slower to 1.3× faster | 1.6× less | ⚠ Noisy |
+| Consume — poll a single message | 3.8×–10× faster | 1.6× less | ⚠ Noisy |
 
 "On par" means within ±20% — differences that small are runner noise. A range means the result depends on message or batch size; the per-parameter tables below have the detail.
 
@@ -62,96 +62,96 @@ Rows with run spread above 30% are marked low-confidence. Run spread is `(maximu
 
 | Benchmark | Parameters | Runs | Median Ratio | Ratio Range | Run Spread | Confidence |
 |---|---|---:|---:|---:|---:|---|
-| ConsumerBenchmarks.ConsumeAll | MessageCount: 100, MessageSize: 100 | 10 | 1.12 | 0.43–1.27 | 75% | ⚠ Low |
-| ConsumerBenchmarks.ConsumeAll | MessageCount: 100, MessageSize: 1000 | 10 | 1.24 | 0.63–1.35 | 58% | ⚠ Low |
-| ConsumerBenchmarks.ConsumeAll | MessageCount: 1000, MessageSize: 100 | 10 | 0.77 | 0.35–0.98 | 83% | ⚠ Low |
-| ConsumerBenchmarks.ConsumeAll | MessageCount: 1000, MessageSize: 1000 | 10 | 1.49 | 0.48–2.31 | 123% | ⚠ Low |
-| ConsumerPollBenchmarks.PollSingle | PollsPerIteration: 400000, MessageSize: 100 | 10 | 0.10 | 0.04–0.11 | 76% | ⚠ Low |
-| ConsumerPollBenchmarks.PollSingle | PollsPerIteration: 400000, MessageSize: 1000 | 10 | 0.27 | 0.15–0.70 | 207% | ⚠ Low |
-| ProducerBenchmarks.FireAndForgetAllIdempotent | MessageSize: 100, BatchSize: 100 | 1 | 1.20 | 1.20–1.20 | 0% | ⚠ Insufficient history |
-| ProducerBenchmarks.FireAndForgetAllIdempotent | MessageSize: 100, BatchSize: 1000 | 1 | 1.24 | 1.24–1.24 | 0% | ⚠ Insufficient history |
-| ProducerBenchmarks.FireAndForgetAllIdempotent | MessageSize: 1000, BatchSize: 100 | 1 | 0.97 | 0.97–0.97 | 0% | ⚠ Insufficient history |
-| ProducerBenchmarks.FireAndForgetAllIdempotent | MessageSize: 1000, BatchSize: 1000 | 1 | 0.55 | 0.55–0.55 | 0% | ⚠ Insufficient history |
-| ProducerBenchmarks.ProduceBatchAllIdempotent | MessageSize: 100, BatchSize: 100 | 1 | 0.46 | 0.46–0.46 | 0% | ⚠ Insufficient history |
-| ProducerBenchmarks.ProduceBatchAllIdempotent | MessageSize: 100, BatchSize: 1000 | 1 | 0.50 | 0.50–0.50 | 0% | ⚠ Insufficient history |
-| ProducerBenchmarks.ProduceBatchAllIdempotent | MessageSize: 1000, BatchSize: 100 | 1 | 0.41 | 0.41–0.41 | 0% | ⚠ Insufficient history |
-| ProducerBenchmarks.ProduceBatchAllIdempotent | MessageSize: 1000, BatchSize: 1000 | 1 | 1.33 | 1.33–1.33 | 0% | ⚠ Insufficient history |
-| ProducerSingleBenchmarks.ProduceSingleLinger5 | MessageSize: 100 | 1 | 0.02 | 0.02–0.02 | 0% | ⚠ Insufficient history |
-| ProducerSingleBenchmarks.ProduceSingleLinger5 | MessageSize: 1000 | 1 | 0.02 | 0.02–0.02 | 0% | ⚠ Insufficient history |
-| ProducerSingleBenchmarks.ProduceSingleNoLinger | MessageSize: 100 | 1 | 0.74 | 0.74–0.74 | 0% | ⚠ Insufficient history |
-| ProducerSingleBenchmarks.ProduceSingleNoLinger | MessageSize: 1000 | 1 | 0.75 | 0.75–0.75 | 0% | ⚠ Insufficient history |
+| ConsumerBenchmarks.ConsumeAll | MessageCount: 100, MessageSize: 100 | 10 | 1.07 | 0.33–1.27 | 88% | ⚠ Low |
+| ConsumerBenchmarks.ConsumeAll | MessageCount: 100, MessageSize: 1000 | 10 | 1.22 | 0.42–1.35 | 76% | ⚠ Low |
+| ConsumerBenchmarks.ConsumeAll | MessageCount: 1000, MessageSize: 100 | 10 | 0.77 | 0.23–0.98 | 98% | ⚠ Low |
+| ConsumerBenchmarks.ConsumeAll | MessageCount: 1000, MessageSize: 1000 | 10 | 1.39 | 0.48–2.31 | 132% | ⚠ Low |
+| ConsumerPollBenchmarks.PollSingle | PollsPerIteration: 400000, MessageSize: 100 | 10 | 0.10 | 0.04–0.11 | 77% | ⚠ Low |
+| ConsumerPollBenchmarks.PollSingle | PollsPerIteration: 400000, MessageSize: 1000 | 10 | 0.26 | 0.15–0.70 | 209% | ⚠ Low |
+| ProducerBenchmarks.FireAndForgetAllIdempotent | MessageSize: 100, BatchSize: 100 | 2 | 1.02 | 0.84–1.20 | 36% | ⚠ Low |
+| ProducerBenchmarks.FireAndForgetAllIdempotent | MessageSize: 100, BatchSize: 1000 | 2 | 1.03 | 0.82–1.24 | 40% | ⚠ Low |
+| ProducerBenchmarks.FireAndForgetAllIdempotent | MessageSize: 1000, BatchSize: 100 | 2 | 0.86 | 0.76–0.97 | 25% | Stable |
+| ProducerBenchmarks.FireAndForgetAllIdempotent | MessageSize: 1000, BatchSize: 1000 | 2 | 0.65 | 0.55–0.74 | 29% | Stable |
+| ProducerBenchmarks.ProduceBatchAllIdempotent | MessageSize: 100, BatchSize: 100 | 2 | 0.44 | 0.42–0.46 | 7% | Stable |
+| ProducerBenchmarks.ProduceBatchAllIdempotent | MessageSize: 100, BatchSize: 1000 | 2 | 0.49 | 0.48–0.50 | 5% | Stable |
+| ProducerBenchmarks.ProduceBatchAllIdempotent | MessageSize: 1000, BatchSize: 100 | 2 | 0.43 | 0.41–0.44 | 6% | Stable |
+| ProducerBenchmarks.ProduceBatchAllIdempotent | MessageSize: 1000, BatchSize: 1000 | 2 | 1.19 | 1.05–1.33 | 24% | Stable |
+| ProducerSingleBenchmarks.ProduceSingleLinger5 | MessageSize: 100 | 2 | 0.04 | 0.02–0.05 | 81% | ⚠ Low |
+| ProducerSingleBenchmarks.ProduceSingleLinger5 | MessageSize: 1000 | 2 | 0.04 | 0.02–0.05 | 75% | ⚠ Low |
+| ProducerSingleBenchmarks.ProduceSingleNoLinger | MessageSize: 100 | 2 | 0.81 | 0.74–0.87 | 16% | Stable |
+| ProducerSingleBenchmarks.ProduceSingleNoLinger | MessageSize: 1000 | 2 | 0.81 | 0.75–0.87 | 15% | Stable |
 
 </details>
 
 <details>
 <summary>Latest run — producer benchmarks</summary>
 
-| Method                               | Categories    | MessageSize | BatchSize | Mean        | Error        | StdDev     | Ratio | RatioSD | Gen0     | Gen1    | Allocated | Alloc Ratio | Confidence |
-|------------------------------------- |-------------- |------------ |---------- |------------:|-------------:|-----------:|------:|--------:|---------:|--------:|----------:|------------:|---|
-| **Confluent_ProduceBatchAllIdempotent**  | **BatchProduce**  | **100**         | **100**       | **5,594.91 μs** |    **82.320 μs** |  **48.988 μs** |  **1.00** |    **0.00** |        **-** |       **-** |  **105064 B** |        **1.00** | Stable |
-| Dekaf_ProduceBatchAllIdempotent      | BatchProduce  | 100         | 100       | 2,553.02 μs |    39.827 μs |  20.830 μs |  0.46 |    0.01 |        - |       - |    5146 B |        0.05 | Stable |
-|                                      |               |             |           |             |              |            |       |         |          |         |           |             | — |
-| **Confluent_ProduceBatchAllIdempotent**  | **BatchProduce**  | **100**         | **1000**      | **6,511.73 μs** |    **31.859 μs** |  **16.663 μs** |  **1.00** |    **0.00** |  **62.5000** | **31.2500** | **1048355 B** |        **1.00** | Stable |
-| Dekaf_ProduceBatchAllIdempotent      | BatchProduce  | 100         | 1000      | 3,296.99 μs |    80.488 μs |  47.897 μs |  0.51 |    0.01 |        - |       - |   49377 B |        0.05 | Stable |
-|                                      |               |             |           |             |              |            |       |         |          |         |           |             | — |
-| **Confluent_ProduceBatchAllIdempotent**  | **BatchProduce**  | **1000**        | **100**       | **5,925.96 μs** |    **34.245 μs** |  **22.651 μs** |  **1.00** |    **0.00** |   **7.8125** |       **-** |  **194675 B** |        **1.00** | Stable |
-| Dekaf_ProduceBatchAllIdempotent      | BatchProduce  | 1000        | 100       | 2,441.98 μs |    54.204 μs |  32.256 μs |  0.41 |    0.01 |        - |       - |    6018 B |        0.03 | Stable |
-|                                      |               |             |           |             |              |            |       |         |          |         |           |             | — |
-| **Confluent_ProduceBatchAllIdempotent**  | **BatchProduce**  | **1000**        | **1000**      | **7,609.06 μs** | **1,407.678 μs** | **837.687 μs** |  **1.00** |    **0.00** | **109.3750** | **46.8750** | **1944424 B** |        **1.00** | Stable |
-| Dekaf_ProduceBatchAllIdempotent      | BatchProduce  | 1000        | 1000      | 9,678.09 μs |   435.614 μs | 227.834 μs |  1.28 |    0.12 |        - |       - |   50332 B |        0.03 | Stable |
-|                                      |               |             |           |             |              |            |       |         |          |         |           |             | — |
-| **Confluent_FireAndForgetAllIdempotent** | **FireAndForget** | **100**         | **100**       |    **67.32 μs** |     **4.080 μs** |   **2.699 μs** |  **1.00** |    **0.00** |   **1.7090** |       **-** |   **30400 B** |       **1.000** | Stable |
-| Dekaf_FireAndForgetAllIdempotent     | FireAndForget | 100         | 100       |    81.12 μs |     4.061 μs |   2.417 μs |  1.21 |    0.06 |        - |       - |      11 B |       0.000 | Stable |
-|                                      |               |             |           |             |              |            |       |         |          |         |           |             | — |
-| **Confluent_FireAndForgetAllIdempotent** | **FireAndForget** | **100**         | **1000**      |   **656.72 μs** |    **27.833 μs** |  **14.557 μs** |  **1.00** |    **0.00** |  **17.5781** |       **-** |  **304000 B** |       **1.000** | Stable |
-| Dekaf_FireAndForgetAllIdempotent     | FireAndForget | 100         | 1000      |   850.01 μs |   144.083 μs |  85.742 μs |  1.29 |    0.13 |        - |       - |     119 B |       0.000 | Stable |
-|                                      |               |             |           |             |              |            |       |         |          |         |           |             | — |
-| **Confluent_FireAndForgetAllIdempotent** | **FireAndForget** | **1000**        | **100**       |   **527.41 μs** |    **38.835 μs** |  **20.312 μs** |  **1.00** |    **0.00** |   **7.0801** |       **-** |  **121056 B** |       **1.000** | Stable |
-| Dekaf_FireAndForgetAllIdempotent     | FireAndForget | 1000        | 100       |   535.30 μs |   164.230 μs | 108.628 μs |  1.02 |    0.20 |        - |       - |     316 B |       0.003 | Stable |
-|                                      |               |             |           |             |              |            |       |         |          |         |           |             | — |
-| **Confluent_FireAndForgetAllIdempotent** | **FireAndForget** | **1000**        | **1000**      | **6,196.45 μs** | **1,338.620 μs** | **885.414 μs** |  **1.00** |    **0.00** |  **70.3125** |       **-** | **1205998 B** |       **1.000** | Stable |
-| Dekaf_FireAndForgetAllIdempotent     | FireAndForget | 1000        | 1000      | 3,373.86 μs |   774.755 μs | 405.212 μs |  0.55 |    0.10 |        - |       - |    2598 B |       0.002 | Stable |
+| Method                               | Categories    | MessageSize | BatchSize | Mean        | Error     | StdDev    | Ratio | RatioSD | Gen0     | Gen1    | Allocated | Alloc Ratio | Confidence |
+|------------------------------------- |-------------- |------------ |---------- |------------:|----------:|----------:|------:|--------:|---------:|--------:|----------:|------------:|---|
+| **Confluent_ProduceBatchAllIdempotent**  | **BatchProduce**  | **100**         | **100**       |  **6,161.8 μs** |  **65.81 μs** |  **39.16 μs** |  **1.00** |    **0.00** |        **-** |       **-** |  **105065 B** |        **1.00** | Stable |
+| Dekaf_ProduceBatchAllIdempotent      | BatchProduce  | 100         | 100       |  2,627.0 μs |  27.57 μs |  16.41 μs |  0.43 |    0.00 |        - |       - |    5146 B |        0.05 | Stable |
+|                                      |               |             |           |             |           |           |       |         |          |         |           |             | — |
+| **Confluent_ProduceBatchAllIdempotent**  | **BatchProduce**  | **100**         | **1000**      |  **7,570.5 μs** |  **94.18 μs** |  **56.04 μs** |  **1.00** |    **0.00** |  **62.5000** | **31.2500** | **1048355 B** |        **1.00** | Stable |
+| Dekaf_ProduceBatchAllIdempotent      | BatchProduce  | 100         | 1000      |  3,638.3 μs |  43.34 μs |  22.67 μs |  0.48 |    0.00 |        - |       - |   49407 B |        0.05 | Stable |
+|                                      |               |             |           |             |           |           |       |         |          |         |           |             | — |
+| **Confluent_ProduceBatchAllIdempotent**  | **BatchProduce**  | **1000**        | **100**       |  **6,326.8 μs** |  **58.00 μs** |  **38.37 μs** |  **1.00** |    **0.00** |   **7.8125** |       **-** |  **194676 B** |        **1.00** | Stable |
+| Dekaf_ProduceBatchAllIdempotent      | BatchProduce  | 1000        | 100       |  2,764.1 μs |  83.41 μs |  55.17 μs |  0.44 |    0.01 |        - |       - |    6217 B |        0.03 | Stable |
+|                                      |               |             |           |             |           |           |       |         |          |         |           |             | — |
+| **Confluent_ProduceBatchAllIdempotent**  | **BatchProduce**  | **1000**        | **1000**      | **11,651.1 μs** | **343.18 μs** | **226.99 μs** |  **1.00** |    **0.00** | **109.3750** | **46.8750** | **1944700 B** |        **1.00** | Stable |
+| Dekaf_ProduceBatchAllIdempotent      | BatchProduce  | 1000        | 1000      | 11,950.9 μs | 559.45 μs | 370.04 μs |  1.03 |    0.04 |        - |       - |   50507 B |        0.03 | Stable |
+|                                      |               |             |           |             |           |           |       |         |          |         |           |             | — |
+| **Confluent_FireAndForgetAllIdempotent** | **FireAndForget** | **100**         | **100**       |    **128.5 μs** |   **1.40 μs** |   **0.83 μs** |  **1.00** |    **0.00** |   **1.7090** |       **-** |   **30400 B** |       **1.000** | Stable |
+| Dekaf_FireAndForgetAllIdempotent     | FireAndForget | 100         | 100       |    111.3 μs |  10.31 μs |   6.82 μs |  0.87 |    0.05 |        - |       - |      12 B |       0.000 | Stable |
+|                                      |               |             |           |             |           |           |       |         |          |         |           |             | — |
+| **Confluent_FireAndForgetAllIdempotent** | **FireAndForget** | **100**         | **1000**      |  **1,284.2 μs** |  **12.25 μs** |   **7.29 μs** |  **1.00** |    **0.00** |  **17.5781** |       **-** |  **304000 B** |       **1.000** | Stable |
+| Dekaf_FireAndForgetAllIdempotent     | FireAndForget | 100         | 1000      |  1,036.1 μs |  78.64 μs |  52.02 μs |  0.81 |    0.04 |        - |       - |     121 B |       0.000 | Stable |
+|                                      |               |             |           |             |           |           |       |         |          |         |           |             | — |
+| **Confluent_FireAndForgetAllIdempotent** | **FireAndForget** | **1000**        | **100**       |  **1,076.9 μs** |  **27.81 μs** |  **18.40 μs** |  **1.00** |    **0.00** |   **7.0801** |       **-** |  **121381 B** |       **1.000** | Stable |
+| Dekaf_FireAndForgetAllIdempotent     | FireAndForget | 1000        | 100       |    802.9 μs |  31.79 μs |  21.03 μs |  0.75 |    0.02 |        - |       - |     105 B |       0.001 | Stable |
+|                                      |               |             |           |             |           |           |       |         |          |         |           |             | — |
+| **Confluent_FireAndForgetAllIdempotent** | **FireAndForget** | **1000**        | **1000**      | **10,686.9 μs** | **166.95 μs** |  **87.32 μs** |  **1.00** |    **0.00** |  **70.3125** |       **-** | **1213239 B** |       **1.000** | Stable |
+| Dekaf_FireAndForgetAllIdempotent     | FireAndForget | 1000        | 1000      |  7,917.0 μs | 402.65 μs | 266.33 μs |  0.74 |    0.02 |        - |       - |     547 B |       0.000 | Stable |
 
-| Method                          | Categories            | MessageSize | Mean       | Error     | StdDev    | Ratio | RatioSD | Allocated | Alloc Ratio | Confidence |
-|-------------------------------- |---------------------- |------------ |-----------:|----------:|----------:|------:|--------:|----------:|------------:|---|
-| **Confluent_ProduceSingleLinger5**  | **SingleProduceLinger5**  | **100**         | **5,539.3 μs** | **402.77 μs** | **239.68 μs** |  **1.00** |    **0.00** |    **1096 B** |        **1.00** | Stable |
-| Dekaf_ProduceSingleLinger5      | SingleProduceLinger5  | 100         |   119.4 μs |   2.93 μs |   1.94 μs |  0.02 |    0.00 |     277 B |        0.25 | Stable |
-|                                 |                       |             |            |           |           |       |         |           |             | — |
-| **Confluent_ProduceSingleLinger5**  | **SingleProduceLinger5**  | **1000**        | **5,304.4 μs** |  **27.16 μs** |  **17.96 μs** |  **1.00** |    **0.00** |    **1992 B** |        **1.00** | Stable |
-| Dekaf_ProduceSingleLinger5      | SingleProduceLinger5  | 1000        |   122.2 μs |   1.55 μs |   1.03 μs |  0.02 |    0.00 |     285 B |        0.14 | Stable |
-|                                 |                       |             |            |           |           |       |         |           |             | — |
-| **Confluent_ProduceSingleNoLinger** | **SingleProduceNoLinger** | **100**         |   **158.6 μs** |   **7.37 μs** |   **4.88 μs** |  **1.00** |    **0.00** |    **1080 B** |        **1.00** | Stable |
-| Dekaf_ProduceSingleNoLinger     | SingleProduceNoLinger | 100         |   116.7 μs |   1.88 μs |   1.25 μs |  0.74 |    0.02 |     288 B |        0.27 | Stable |
-|                                 |                       |             |            |           |           |       |         |           |             | — |
-| **Confluent_ProduceSingleNoLinger** | **SingleProduceNoLinger** | **1000**        |   **161.6 μs** |   **6.95 μs** |   **4.59 μs** |  **1.00** |    **0.00** |    **1976 B** |        **1.00** | Stable |
-| Dekaf_ProduceSingleNoLinger     | SingleProduceNoLinger | 1000        |   120.9 μs |   2.93 μs |   1.94 μs |  0.75 |    0.02 |     288 B |        0.15 | Stable |
+| Method                          | Categories            | MessageSize | Mean       | Error    | StdDev   | Ratio | Allocated | Alloc Ratio |
+|-------------------------------- |---------------------- |------------ |-----------:|---------:|---------:|------:|----------:|------------:|
+| **Confluent_ProduceSingleLinger5**  | **SingleProduceLinger5**  | **100**         | **5,473.5 μs** | **22.86 μs** | **15.12 μs** |  **1.00** |    **1096 B** |        **1.00** |
+| Dekaf_ProduceSingleLinger5      | SingleProduceLinger5  | 100         |   275.2 μs |  1.37 μs |  0.72 μs |  0.05 |     288 B |        0.26 |
+|                                 |                       |             |            |          |          |       |           |             |
+| **Confluent_ProduceSingleLinger5**  | **SingleProduceLinger5**  | **1000**        | **5,472.4 μs** | **14.49 μs** |  **8.62 μs** |  **1.00** |    **1992 B** |        **1.00** |
+| Dekaf_ProduceSingleLinger5      | SingleProduceLinger5  | 1000        |   278.8 μs |  1.81 μs |  1.20 μs |  0.05 |     288 B |        0.14 |
+|                                 |                       |             |            |          |          |       |           |             |
+| **Confluent_ProduceSingleNoLinger** | **SingleProduceNoLinger** | **100**         |   **310.0 μs** |  **2.70 μs** |  **1.61 μs** |  **1.00** |    **1081 B** |        **1.00** |
+| Dekaf_ProduceSingleNoLinger     | SingleProduceNoLinger | 100         |   271.0 μs |  2.59 μs |  1.71 μs |  0.87 |     288 B |        0.27 |
+|                                 |                       |             |            |          |          |       |           |             |
+| **Confluent_ProduceSingleNoLinger** | **SingleProduceNoLinger** | **1000**        |   **316.1 μs** |  **4.45 μs** |  **2.33 μs** |  **1.00** |    **1977 B** |        **1.00** |
+| Dekaf_ProduceSingleNoLinger     | SingleProduceNoLinger | 1000        |   275.1 μs |  3.23 μs |  2.14 μs |  0.87 |     288 B |        0.15 |
 
 </details>
 
 <details>
 <summary>Latest run — consumer benchmarks</summary>
 
-| Method               | MessageCount | MessageSize | Mean      | Error     | StdDev    | Ratio | RatioSD | Allocated  | Alloc Ratio | Confidence |
-|--------------------- |------------- |------------ |----------:|----------:|----------:|------:|--------:|-----------:|------------:|---|
-| **Confluent_ConsumeAll** | **100**          | **100**         |  **55.19 μs** | **10.101 μs** |  **4.485 μs** |  **1.00** |    **0.00** |    **66.2 KB** |        **1.00** | Stable |
-| Dekaf_ConsumeAll     | 100          | 100         |  23.60 μs |  2.717 μs |  1.206 μs |  0.43 |    0.04 |   26.58 KB |        0.40 | Stable |
-|                      |              |             |           |           |           |       |         |            |             | — |
-| **Confluent_ConsumeAll** | **100**          | **1000**        |  **62.47 μs** |  **3.471 μs** |  **1.541 μs** |  **1.00** |    **0.00** |  **241.98 KB** |        **1.00** | Stable |
-| Dekaf_ConsumeAll     | 100          | 1000        |  39.15 μs |  2.280 μs |  1.013 μs |  0.63 |    0.02 |  202.36 KB |        0.84 | Stable |
-|                      |              |             |           |           |           |       |         |            |             | — |
-| **Confluent_ConsumeAll** | **1000**         | **100**         | **430.01 μs** | **17.633 μs** |  **7.829 μs** |  **1.00** |    **0.00** |   **649.8 KB** |        **1.00** | Stable |
-| Dekaf_ConsumeAll     | 1000         | 100         | 150.35 μs |  4.322 μs |  1.919 μs |  0.35 |    0.01 |  258.61 KB |        0.40 | Stable |
-|                      |              |             |           |           |           |       |         |            |             | — |
-| **Confluent_ConsumeAll** | **1000**         | **1000**        | **522.78 μs** | **23.317 μs** | **12.195 μs** |  **1.00** |    **0.00** | **2407.61 KB** |        **1.00** | Stable |
-| Dekaf_ConsumeAll     | 1000         | 1000        | 253.80 μs | 12.088 μs |  5.367 μs |  0.49 |    0.01 | 2016.42 KB |        0.84 | Stable |
+| Method               | MessageCount | MessageSize | Mean      | Error      | StdDev     | Ratio | RatioSD | Allocated  | Alloc Ratio | Confidence |
+|--------------------- |------------- |------------ |----------:|-----------:|-----------:|------:|--------:|-----------:|------------:|---|
+| **Confluent_ConsumeAll** | **100**          | **100**         | **101.21 μs** |  **25.789 μs** |  **11.451 μs** |  **1.00** |    **0.00** |    **66.2 KB** |        **1.00** | Stable |
+| Dekaf_ConsumeAll     | 100          | 100         |  32.02 μs |   7.141 μs |   3.171 μs |  0.32 |    0.04 |   26.75 KB |        0.40 | Stable |
+|                      |              |             |           |            |            |       |         |            |             | — |
+| **Confluent_ConsumeAll** | **100**          | **1000**        | **124.02 μs** |  **20.740 μs** |  **10.847 μs** |  **1.00** |    **0.00** |  **241.98 KB** |        **1.00** | Stable |
+| Dekaf_ConsumeAll     | 100          | 1000        |  54.85 μs |  14.922 μs |   7.805 μs |  0.45 |    0.07 |  202.53 KB |        0.84 | Stable |
+|                      |              |             |           |            |            |       |         |            |             | — |
+| **Confluent_ConsumeAll** | **1000**         | **100**         | **749.98 μs** |  **35.562 μs** |  **15.790 μs** |  **1.00** |    **0.00** |   **649.8 KB** |        **1.00** | Stable |
+| Dekaf_ConsumeAll     | 1000         | 100         | 178.61 μs |  17.797 μs |   7.902 μs |  0.24 |    0.01 |  258.78 KB |        0.40 | Stable |
+|                      |              |             |           |            |            |       |         |            |             | — |
+| **Confluent_ConsumeAll** | **1000**         | **1000**        | **943.83 μs** |  **15.251 μs** |   **6.772 μs** |  **1.00** |    **0.00** | **2407.61 KB** |        **1.00** | Stable |
+| Dekaf_ConsumeAll     | 1000         | 1000        | 822.10 μs | 949.815 μs | 496.772 μs |  0.87 |    0.50 | 2016.59 KB |        0.84 | ⚠ Low |
 
-| Method               | PollsPerIteration | MessageSize | Mean       | Error       | StdDev      | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio | Confidence |
-|--------------------- |------------------ |------------ |-----------:|------------:|------------:|------:|--------:|-------:|-------:|----------:|------------:|---|
-| **Confluent_PollSingle** | **400000**            | **100**         | **5,466.5 ns** |    **76.87 ns** |    **50.84 ns** |  **1.00** |    **0.00** | **0.0375** |      **-** |     **654 B** |        **1.00** | Stable |
-| Dekaf_PollSingle     | 400000            | 100         |   200.7 ns |     9.47 ns |     5.63 ns |  0.04 |    0.00 | 0.0150 |      - |     270 B |        0.41 | Stable |
-|                      |                   |             |            |             |             |       |         |        |        |           |             | — |
-| **Confluent_PollSingle** | **400000**            | **1000**        | **2,735.0 ns** | **1,776.92 ns** | **1,057.42 ns** |  **1.00** |    **0.00** | **0.1450** |      **-** |    **2454 B** |        **1.00** | Stable |
-| Dekaf_PollSingle     | 400000            | 1000        |   487.5 ns |    36.25 ns |    21.57 ns |  0.24 |    0.17 | 0.1225 | 0.0025 |    2071 B |        0.84 | Stable |
+| Method               | PollsPerIteration | MessageSize | Mean       | Error       | StdDev    | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio | Confidence |
+|--------------------- |------------------ |------------ |-----------:|------------:|----------:|------:|--------:|-------:|----------:|------------:|---|
+| **Confluent_PollSingle** | **400000**            | **100**         | **5,817.4 ns** |   **106.41 ns** |  **70.38 ns** |  **1.00** |    **0.00** | **0.0375** |     **654 B** |        **1.00** | Stable |
+| Dekaf_PollSingle     | 400000            | 100         |   340.1 ns |     5.93 ns |   3.53 ns |  0.06 |    0.00 | 0.0150 |     270 B |        0.41 | Stable |
+|                      |                   |             |            |             |           |       |         |        |           |             | — |
+| **Confluent_PollSingle** | **400000**            | **1000**        | **3,216.1 ns** | **1,499.50 ns** | **991.83 ns** |  **1.00** |    **0.00** | **0.1450** |    **2454 B** |        **1.00** | Stable |
+| Dekaf_PollSingle     | 400000            | 1000        |   767.0 ns |    54.06 ns |  35.76 ns |  0.28 |    0.15 | 0.1225 |    2071 B |        0.84 | Stable |
 
 </details>
 
@@ -160,71 +160,71 @@ Rows with run spread above 30% are marked low-confidence. Run spread is `(maximu
 
 Wire protocol serialization/deserialization. **Allocated = `-` means zero heap allocations** — the goal of Dekaf's design.
 
-| Method                     | Mean      | Error     | StdDev   | Gen0   | Allocated |
-|--------------------------- |----------:|----------:|---------:|-------:|----------:|
-| ReadDescribeGroupsV5       | 350.79 ns | 23.343 ns | 3.612 ns | 0.0730 |    1224 B |
-| WriteFindCoordinatorV6     |  17.82 ns |  0.698 ns | 0.181 ns |      - |         - |
-| WriteDescribeGroupsV6      |  34.07 ns |  0.309 ns | 0.080 ns |      - |         - |
-| WriteListConfigResourcesV1 |  15.49 ns |  0.115 ns | 0.018 ns |      - |         - |
-
-| Method       | Version | Mean     | Error    | StdDev  | Allocated |
-|------------- |-------- |---------:|---------:|--------:|----------:|
-| **WriteRequest** | **0**       | **998.2 ns** | **11.35 ns** | **1.76 ns** |         **-** |
-| **WriteRequest** | **1**       | **997.7 ns** | **10.91 ns** | **1.69 ns** |         **-** |
+| Method                     | Mean      | Error    | StdDev   | Gen0   | Allocated |
+|--------------------------- |----------:|---------:|---------:|-------:|----------:|
+| ReadDescribeGroupsV5       | 334.78 ns | 3.908 ns | 1.015 ns | 0.0730 |    1224 B |
+| WriteFindCoordinatorV6     |  17.52 ns | 0.137 ns | 0.021 ns |      - |         - |
+| WriteDescribeGroupsV6      |  34.40 ns | 0.317 ns | 0.049 ns |      - |         - |
+| WriteListConfigResourcesV1 |  15.48 ns | 0.117 ns | 0.018 ns |      - |         - |
 
 | Method       | Version | Mean     | Error     | StdDev    | Allocated |
 |------------- |-------- |---------:|----------:|----------:|----------:|
-| **WriteRequest** | **8**       | **2.408 μs** | **0.0100 μs** | **0.0015 μs** |         **-** |
-| **WriteRequest** | **9**       | **2.428 μs** | **0.0179 μs** | **0.0028 μs** |         **-** |
-| **WriteRequest** | **10**      | **2.454 μs** | **0.0248 μs** | **0.0064 μs** |         **-** |
-| **WriteRequest** | **11**      | **2.437 μs** | **0.0909 μs** | **0.0236 μs** |         **-** |
+| **WriteRequest** | **0**       | **1.451 μs** | **0.0600 μs** | **0.0156 μs** |         **-** |
+| **WriteRequest** | **1**       | **1.445 μs** | **0.0069 μs** | **0.0011 μs** |         **-** |
+
+| Method       | Version | Mean     | Error     | StdDev    | Allocated |
+|------------- |-------- |---------:|----------:|----------:|----------:|
+| **WriteRequest** | **8**       | **1.744 μs** | **0.0166 μs** | **0.0026 μs** |         **-** |
+| **WriteRequest** | **9**       | **1.723 μs** | **0.0020 μs** | **0.0003 μs** |         **-** |
+| **WriteRequest** | **10**      | **1.730 μs** | **0.0152 μs** | **0.0023 μs** |         **-** |
+| **WriteRequest** | **11**      | **1.734 μs** | **0.0148 μs** | **0.0038 μs** |         **-** |
 
 | Method                   | Version | Mean     | Error    | StdDev   | Allocated |
 |------------------------- |-------- |---------:|---------:|---------:|----------:|
-| **WriteOffsetCommitRequest** | **9**       | **88.57 ns** | **1.321 ns** | **0.204 ns** |         **-** |
-| WriteOffsetFetchRequest  | 9       | 82.19 ns | 1.287 ns | 0.199 ns |         - |
-| **WriteOffsetCommitRequest** | **10**      | **87.11 ns** | **2.266 ns** | **0.589 ns** |         **-** |
-| WriteOffsetFetchRequest  | 10      | 80.04 ns | 1.123 ns | 0.174 ns |         - |
+| **WriteOffsetCommitRequest** | **9**       | **71.18 ns** | **1.533 ns** | **0.398 ns** |         **-** |
+| WriteOffsetFetchRequest  | 9       | 74.65 ns | 0.235 ns | 0.036 ns |         - |
+| **WriteOffsetCommitRequest** | **10**      | **77.13 ns** | **0.912 ns** | **0.237 ns** |         **-** |
+| WriteOffsetFetchRequest  | 10      | 70.46 ns | 1.669 ns | 0.433 ns |         - |
 
-| Method                                                       | Mean          | Error        | StdDev       | Gen0    | Gen1   | Allocated |
-|------------------------------------------------------------- |--------------:|-------------:|-------------:|--------:|-------:|----------:|
-| &#39;Write 1000 Int32s&#39;                                          |   1,162.63 ns |     2.286 ns |     1.512 ns |       - |      - |         - |
-| &#39;Write 100 Strings (100 chars)&#39;                              |     948.76 ns |     3.565 ns |     2.122 ns |       - |      - |         - |
-| &#39;Write 100 Strings (300 chars)&#39;                              |   1,387.10 ns |    10.051 ns |     6.648 ns |       - |      - |         - |
-| &#39;Write 100 String spans (300 chars)&#39;                         |   1,362.28 ns |     9.577 ns |     6.335 ns |       - |      - |         - |
-| &#39;Write 100 CompactStrings&#39;                                   |     960.04 ns |     8.889 ns |     5.880 ns |       - |      - |         - |
-| &#39;Write 100 CompactStrings (300 chars)&#39;                       |   2,227.69 ns |    20.455 ns |    13.530 ns |       - |      - |         - |
-| &#39;Write 100 CompactString spans (300 chars)&#39;                  |   2,226.30 ns |    13.909 ns |     9.200 ns |       - |      - |         - |
-| &#39;Write 1000 VarInts&#39;                                         |   1,875.28 ns |     7.589 ns |     5.019 ns |       - |      - |         - |
-| &#39;Read 1000 Int32s&#39;                                           |     579.24 ns |     1.984 ns |     1.181 ns |       - |      - |         - |
-| &#39;Read 1000 VarInts&#39;                                          |   1,382.84 ns |     3.358 ns |     1.998 ns |       - |      - |         - |
-| &#39;Write RecordBatch (10 records)&#39;                             |     313.57 ns |     1.752 ns |     1.043 ns |       - |      - |         - |
-| &#39;Write RecordBatch pre-serialized (10 records)&#39;              |     323.08 ns |     1.170 ns |     0.696 ns |       - |      - |         - |
-| &#39;Read RecordBatch (10 records)&#39;                              |      92.90 ns |     0.221 ns |     0.146 ns |       - |      - |         - |
-| &#39;Read Gzip RecordBatch (10 records)&#39;                         |     862.57 ns |     6.349 ns |     3.778 ns |  0.0010 |      - |     144 B |
-| &#39;Read + Iterate RecordBatch (10 records)&#39;                    |     494.32 ns |     0.465 ns |     0.243 ns |       - |      - |         - |
-| &#39;Read + Iterate RecordBatch (1000 records, 1 KB)&#39;            |  78,065.91 ns |   153.179 ns |   101.319 ns |       - |      - |         - |
-| &#39;Read + Iterate RecordBatch (1000 records, 1 KB, 2 headers)&#39; | 338,965.83 ns | 6,300.415 ns | 4,167.335 ns |  6.8359 | 3.4180 |  578344 B |
-| &#39;Read Records, memory-backed reader (1000 records, 1 KB)&#39;    |  22,306.32 ns |    52.490 ns |    34.719 ns |       - |      - |         - |
-| &#39;Read Records, span-backed reader (1000 records, 1 KB)&#39;      | 128,835.14 ns | 6,836.405 ns | 4,068.235 ns | 12.6953 |      - | 1064000 B |
+| Method                                                       | Mean         | Error       | StdDev      | Gen0    | Gen1    | Allocated |
+|------------------------------------------------------------- |-------------:|------------:|------------:|--------:|--------:|----------:|
+| &#39;Write 1000 Int32s&#39;                                          |   1,608.7 ns |     3.99 ns |     2.37 ns |       - |       - |         - |
+| &#39;Write 100 Strings (100 chars)&#39;                              |   1,425.7 ns |     9.47 ns |     4.95 ns |       - |       - |         - |
+| &#39;Write 100 Strings (300 chars)&#39;                              |   1,966.0 ns |     9.91 ns |     5.90 ns |       - |       - |         - |
+| &#39;Write 100 String spans (300 chars)&#39;                         |   1,945.6 ns |    18.20 ns |    12.04 ns |       - |       - |         - |
+| &#39;Write 100 CompactStrings&#39;                                   |   1,309.8 ns |     4.06 ns |     2.12 ns |       - |       - |         - |
+| &#39;Write 100 CompactStrings (300 chars)&#39;                       |   3,535.8 ns |     9.14 ns |     6.04 ns |       - |       - |         - |
+| &#39;Write 100 CompactString spans (300 chars)&#39;                  |   3,542.3 ns |     7.61 ns |     4.53 ns |       - |       - |         - |
+| &#39;Write 1000 VarInts&#39;                                         |   2,834.4 ns |     4.29 ns |     2.84 ns |       - |       - |         - |
+| &#39;Read 1000 Int32s&#39;                                           |     944.7 ns |     2.50 ns |     1.65 ns |       - |       - |         - |
+| &#39;Read 1000 VarInts&#39;                                          |   1,820.0 ns |     6.39 ns |     3.80 ns |       - |       - |         - |
+| &#39;Write RecordBatch (10 records)&#39;                             |     608.7 ns |     1.41 ns |     0.93 ns |       - |       - |         - |
+| &#39;Write RecordBatch pre-serialized (10 records)&#39;              |     567.7 ns |     1.03 ns |     0.62 ns |       - |       - |         - |
+| &#39;Read RecordBatch (10 records)&#39;                              |     115.5 ns |     0.44 ns |     0.29 ns |       - |       - |         - |
+| &#39;Read Gzip RecordBatch (10 records)&#39;                         |   1,311.2 ns |     4.64 ns |     3.07 ns |  0.0076 |       - |     144 B |
+| &#39;Read + Iterate RecordBatch (10 records)&#39;                    |     919.8 ns |     6.39 ns |     3.80 ns |       - |       - |         - |
+| &#39;Read + Iterate RecordBatch (1000 records, 1 KB)&#39;            | 126,187.1 ns |   465.51 ns |   307.91 ns |       - |       - |         - |
+| &#39;Read + Iterate RecordBatch (1000 records, 1 KB, 2 headers)&#39; | 364,252.1 ns | 5,128.35 ns | 3,392.08 ns | 34.1797 | 23.9258 |  578344 B |
+| &#39;Read Records, memory-backed reader (1000 records, 1 KB)&#39;    |  57,718.8 ns |   991.63 ns |   655.90 ns |       - |       - |         - |
+| &#39;Read Records, span-backed reader (1000 records, 1 KB)&#39;      | 125,186.9 ns | 2,545.91 ns | 1,331.56 ns | 63.5986 |       - | 1064000 B |
 
-| Method                                        | Mean       | Error    | StdDev   | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
-|---------------------------------------------- |-----------:|---------:|---------:|------:|--------:|-------:|----------:|------------:|
-| ReadDescribeResponseV0                        |   963.9 ns | 50.17 ns | 13.03 ns |  1.00 |    0.00 | 0.1020 |   1.67 KB |        1.00 |
-| ReadDescribeResponseV1                        |   943.4 ns | 23.69 ns |  3.67 ns |  0.98 |    0.01 | 0.1040 |   1.71 KB |        1.02 |
-| ReadDescribeResponseV1WithTopologyDescription | 1,411.1 ns | 19.52 ns |  5.07 ns |  1.46 |    0.02 | 0.1621 |   2.66 KB |        1.59 |
+| Method                                        | Mean       | Error    | StdDev  | Ratio | Gen0   | Allocated | Alloc Ratio |
+|---------------------------------------------- |-----------:|---------:|--------:|------:|-------:|----------:|------------:|
+| ReadDescribeResponseV0                        |   797.6 ns | 16.32 ns | 4.24 ns |  1.00 | 0.0200 |   1.67 KB |        1.00 |
+| ReadDescribeResponseV1                        |   817.3 ns |  8.67 ns | 2.25 ns |  1.02 | 0.0200 |   1.71 KB |        1.02 |
+| ReadDescribeResponseV1WithTopologyDescription | 1,291.5 ns | 35.92 ns | 9.33 ns |  1.62 | 0.0324 |   2.66 KB |        1.59 |
 
 | Method                             | Mean       | Error     | StdDev    | Gen0   | Allocated |
 |----------------------------------- |-----------:|----------:|----------:|-------:|----------:|
-| WriteStreamsGroupHeartbeatV0       | 161.182 ns | 2.2276 ns | 0.3447 ns |      - |         - |
-| GetCachedSteadyStateHeartbeat      |   3.607 ns | 0.0436 ns | 0.0067 ns |      - |         - |
-| ReadSteadyStateHeartbeatResponseV0 |  48.966 ns | 2.2650 ns | 0.3505 ns | 0.0095 |     160 B |
-| ReadSteadyStateHeartbeatResponseV1 |  50.322 ns | 0.8228 ns | 0.2137 ns | 0.0095 |     160 B |
+| WriteStreamsGroupHeartbeatV0       | 160.839 ns | 0.1058 ns | 0.0164 ns |      - |         - |
+| GetCachedSteadyStateHeartbeat      |   3.609 ns | 0.0118 ns | 0.0031 ns |      - |         - |
+| ReadSteadyStateHeartbeatResponseV0 |  47.430 ns | 1.0662 ns | 0.1650 ns | 0.0095 |     160 B |
+| ReadSteadyStateHeartbeatResponseV1 |  47.546 ns | 0.3754 ns | 0.0975 ns | 0.0095 |     160 B |
 
-| Method                                  | Mean       | Error     | StdDev    | Gen0   | Allocated |
-|---------------------------------------- |-----------:|----------:|----------:|-------:|----------:|
-| WriteTopologyDescriptionUpdateV0        | 233.969 ns | 2.9196 ns | 0.4518 ns |      - |         - |
-| ReadTopologyDescriptionUpdateResponseV0 |   6.724 ns | 0.5194 ns | 0.0804 ns | 0.0019 |      32 B |
+| Method                                  | Mean      | Error    | StdDev   | Gen0   | Allocated |
+|---------------------------------------- |----------:|---------:|---------:|-------:|----------:|
+| WriteTopologyDescriptionUpdateV0        | 328.95 ns | 3.859 ns | 1.002 ns |      - |         - |
+| ReadTopologyDescriptionUpdateResponseV0 |  10.98 ns | 0.481 ns | 0.074 ns | 0.0019 |      32 B |
 
 </details>
 
@@ -233,86 +233,86 @@ Wire protocol serialization/deserialization. **Allocated = `-` means zero heap a
 
 | Method                                                         | Job        | InvocationCount | UnrollFactor | Mean         | Error      | StdDev     | Median       | Max          | Ratio | RatioSD | Allocated | Alloc Ratio |
 |--------------------------------------------------------------- |----------- |---------------- |------------- |-------------:|-----------:|-----------:|-------------:|-------------:|------:|--------:|----------:|------------:|
-| &#39;Prepare stable generic Avro schema&#39;                           | DefaultJob | Default         | 16           |     6.400 ns |  0.0279 ns |  0.0247 ns |     6.402 ns |     6.441 ns |  1.00 |    0.00 |         - |          NA |
-| &#39;Prepare equivalent generic Avro schema instance&#39;              | DefaultJob | Default         | 16           |    96.862 ns |  0.6145 ns |  0.5131 ns |    96.657 ns |    97.870 ns | 15.13 |    0.10 |         - |          NA |
-| &#39;Prepare generic Avro schema beyond strong cache&#39;              | DefaultJob | Default         | 16           |    17.231 ns |  0.0516 ns |  0.0458 ns |    17.241 ns |    17.313 ns |  2.69 |    0.01 |         - |          NA |
-| &#39;Serialize prepared int-only generic Avro record&#39;              | DefaultJob | Default         | 16           |    25.695 ns |  0.1457 ns |  0.1216 ns |    25.634 ns |    25.978 ns |  4.01 |    0.02 |         - |          NA |
-| &#39;Serialize prepared int + string generic Avro record&#39;          | DefaultJob | Default         | 16           |    58.911 ns |  0.2655 ns |  0.2354 ns |    58.834 ns |    59.503 ns |  9.20 |    0.05 |         - |          NA |
-| &#39;Serialize rule-free record with inline validation enabled&#39;    | DefaultJob | Default         | 16           |    42.618 ns |  0.2821 ns |  0.2500 ns |    42.561 ns |    43.145 ns |  6.66 |    0.05 |         - |          NA |
-| &#39;Serialize rule-free record with validation and rule executor&#39; | DefaultJob | Default         | 16           |    83.870 ns |  0.3212 ns |  0.2682 ns |    83.822 ns |    84.343 ns | 13.10 |    0.06 |         - |          NA |
-| &#39;Serialize nullable-int array generic Avro record&#39;             | DefaultJob | Default         | 16           |    82.783 ns |  0.4011 ns |  0.3349 ns |    82.639 ns |    83.534 ns | 12.93 |    0.07 |         - |          NA |
-| &#39;Serialize nullable-int Collection&lt;T&gt; generic Avro record&#39;     | DefaultJob | Default         | 16           |    97.509 ns |  0.0979 ns |  0.0868 ns |    97.489 ns |    97.714 ns | 15.24 |    0.06 |         - |          NA |
-| &#39;Serialize scalar-union generic Avro record&#39;                   | DefaultJob | Default         | 16           |    39.933 ns |  0.1303 ns |  0.1155 ns |    39.891 ns |    40.204 ns |  6.24 |    0.03 |         - |          NA |
-| &#39;Serialize nullable-string non-generic collection&#39;             | DefaultJob | Default         | 16           |   118.249 ns |  0.9408 ns |  0.8800 ns |   117.845 ns |   119.907 ns | 18.48 |    0.15 |         - |          NA |
-| &#39;Serialize dictionary-map generic Avro record&#39;                 | DefaultJob | Default         | 16           |   106.609 ns |  0.5437 ns |  0.4820 ns |   106.388 ns |   107.787 ns | 16.66 |    0.10 |         - |          NA |
-| &#39;Serialize conditional-logical union fallback&#39;                 | DefaultJob | Default         | 16           |    56.704 ns |  0.0745 ns |  0.0661 ns |    56.680 ns |    56.836 ns |  8.86 |    0.03 |         - |          NA |
-| &#39;Serialize value-logical union string list&#39;                    | DefaultJob | Default         | 16           |   112.588 ns |  0.4080 ns |  0.3617 ns |   112.527 ns |   113.144 ns | 17.59 |    0.09 |         - |          NA |
-| &#39;Serialize non-generic nested-record collection&#39;               | DefaultJob | Default         | 16           |    56.438 ns |  0.2775 ns |  0.2460 ns |    56.467 ns |    56.918 ns |  8.82 |    0.05 |         - |          NA |
-| &#39;Serialize generic nested-record list&#39;                         | DefaultJob | Default         | 16           |    59.009 ns |  0.3371 ns |  0.3153 ns |    58.866 ns |    59.680 ns |  9.22 |    0.06 |         - |          NA |
-| &#39;Serialize prepared SpecificRecord (int + string)&#39;             | DefaultJob | Default         | 16           |    37.734 ns |  0.1552 ns |  0.1296 ns |    37.671 ns |    38.016 ns |  5.90 |    0.03 |         - |          NA |
-| &#39;Serialize alternating small/large generic Avro records&#39;       | DefaultJob | Default         | 16           |   231.854 ns |  0.6140 ns |  0.4794 ns |   231.805 ns |   233.006 ns | 36.23 |    0.15 |         - |          NA |
+| &#39;Prepare stable generic Avro schema&#39;                           | DefaultJob | Default         | 16           |     9.469 ns |  0.0273 ns |  0.0242 ns |     9.469 ns |     9.530 ns |  1.00 |    0.00 |         - |          NA |
+| &#39;Prepare equivalent generic Avro schema instance&#39;              | DefaultJob | Default         | 16           |    94.043 ns |  0.5565 ns |  0.5206 ns |    93.775 ns |    95.077 ns |  9.93 |    0.06 |         - |          NA |
+| &#39;Prepare generic Avro schema beyond strong cache&#39;              | DefaultJob | Default         | 16           |    14.222 ns |  0.0508 ns |  0.0450 ns |    14.208 ns |    14.323 ns |  1.50 |    0.01 |         - |          NA |
+| &#39;Serialize prepared int-only generic Avro record&#39;              | DefaultJob | Default         | 16           |    30.415 ns |  0.0363 ns |  0.0284 ns |    30.419 ns |    30.461 ns |  3.21 |    0.01 |         - |          NA |
+| &#39;Serialize prepared int + string generic Avro record&#39;          | DefaultJob | Default         | 16           |    49.645 ns |  0.3078 ns |  0.2728 ns |    49.511 ns |    50.226 ns |  5.24 |    0.03 |         - |          NA |
+| &#39;Serialize rule-free record with inline validation enabled&#39;    | DefaultJob | Default         | 16           |    54.113 ns |  0.1639 ns |  0.1368 ns |    54.061 ns |    54.436 ns |  5.71 |    0.02 |         - |          NA |
+| &#39;Serialize rule-free record with validation and rule executor&#39; | DefaultJob | Default         | 16           |    92.923 ns |  0.2637 ns |  0.2202 ns |    92.839 ns |    93.464 ns |  9.81 |    0.03 |         - |          NA |
+| &#39;Serialize nullable-int array generic Avro record&#39;             | DefaultJob | Default         | 16           |    93.666 ns |  0.3504 ns |  0.3107 ns |    93.584 ns |    94.350 ns |  9.89 |    0.04 |         - |          NA |
+| &#39;Serialize nullable-int Collection&lt;T&gt; generic Avro record&#39;     | DefaultJob | Default         | 16           |   107.429 ns |  0.5717 ns |  0.5068 ns |   107.213 ns |   108.603 ns | 11.34 |    0.06 |         - |          NA |
+| &#39;Serialize scalar-union generic Avro record&#39;                   | DefaultJob | Default         | 16           |    55.633 ns |  0.2753 ns |  0.2441 ns |    55.590 ns |    56.215 ns |  5.88 |    0.03 |         - |          NA |
+| &#39;Serialize nullable-string non-generic collection&#39;             | DefaultJob | Default         | 16           |   125.059 ns |  0.6094 ns |  0.5089 ns |   124.849 ns |   126.383 ns | 13.21 |    0.06 |         - |          NA |
+| &#39;Serialize dictionary-map generic Avro record&#39;                 | DefaultJob | Default         | 16           |   108.864 ns |  0.7397 ns |  0.6558 ns |   108.619 ns |   109.954 ns | 11.50 |    0.07 |         - |          NA |
+| &#39;Serialize conditional-logical union fallback&#39;                 | DefaultJob | Default         | 16           |    66.498 ns |  0.1122 ns |  0.0876 ns |    66.472 ns |    66.700 ns |  7.02 |    0.02 |         - |          NA |
+| &#39;Serialize value-logical union string list&#39;                    | DefaultJob | Default         | 16           |   131.565 ns |  1.4719 ns |  1.3048 ns |   131.019 ns |   134.574 ns | 13.89 |    0.14 |         - |          NA |
+| &#39;Serialize non-generic nested-record collection&#39;               | DefaultJob | Default         | 16           |    62.295 ns |  0.5706 ns |  0.5058 ns |    62.047 ns |    63.529 ns |  6.58 |    0.05 |         - |          NA |
+| &#39;Serialize generic nested-record list&#39;                         | DefaultJob | Default         | 16           |    63.074 ns |  0.1023 ns |  0.0957 ns |    63.055 ns |    63.262 ns |  6.66 |    0.02 |         - |          NA |
+| &#39;Serialize prepared SpecificRecord (int + string)&#39;             | DefaultJob | Default         | 16           |    43.064 ns |  0.1614 ns |  0.1430 ns |    43.009 ns |    43.387 ns |  4.55 |    0.02 |         - |          NA |
+| &#39;Serialize alternating small/large generic Avro records&#39;       | DefaultJob | Default         | 16           |   248.531 ns |  0.7560 ns |  0.7072 ns |   248.418 ns |   249.841 ns | 26.25 |    0.10 |         - |          NA |
 |                                                                |            |                 |              |              |            |            |              |              |       |         |           |             |
-| &#39;Prepare newly parsed equivalent schema beyond strong cache&#39;   | Job-CNUJVU | 1               | 1            |   230.679 ns | 15.7214 ns | 46.3548 ns |   222.212 ns |   342.286 ns |     ? |       ? |      40 B |           ? |
-| &#39;Prepare three rotating logical schemas beyond strong cache&#39;   | Job-CNUJVU | 1               | 1            |   331.773 ns |  6.5655 ns |  8.0631 ns |   328.036 ns |   346.044 ns |     ? |       ? |      41 B |           ? |
-| &#39;Prepare first-seen generic Avro schema beyond strong cache&#39;   | Job-CNUJVU | 1               | 1            | 3,095.627 ns | 28.0095 ns | 24.8297 ns | 3,093.664 ns | 3,148.032 ns |     ? |       ? |    5042 B |           ? |
-| &#39;Serialize alternating exact generic schemas&#39;                  | Job-CNUJVU | 1               | 1            |    32.132 ns |  1.7376 ns |  4.9854 ns |    31.251 ns |    41.595 ns |     ? |       ? |         - |           ? |
+| &#39;Prepare newly parsed equivalent schema beyond strong cache&#39;   | Job-CNUJVU | 1               | 1            |   177.226 ns |  3.1303 ns |  6.1789 ns |   174.671 ns |   194.290 ns |     ? |       ? |      40 B |           ? |
+| &#39;Prepare three rotating logical schemas beyond strong cache&#39;   | Job-CNUJVU | 1               | 1            |   306.706 ns |  6.1078 ns |  8.7596 ns |   301.933 ns |   328.427 ns |     ? |       ? |      41 B |           ? |
+| &#39;Prepare first-seen generic Avro schema beyond strong cache&#39;   | Job-CNUJVU | 1               | 1            | 2,935.191 ns | 57.6978 ns | 80.8842 ns | 2,897.561 ns | 3,142.528 ns |     ? |       ? |    5042 B |           ? |
+| &#39;Serialize alternating exact generic schemas&#39;                  | Job-CNUJVU | 1               | 1            |    30.532 ns |  0.5208 ns |  0.4871 ns |    30.573 ns |    31.199 ns |     ? |       ? |         - |           ? |
 
-| Method                                 | Mean         | Error       | StdDev     | Allocated |
-|--------------------------------------- |-------------:|------------:|-----------:|----------:|
-| SerializeCached                        |    22.552 ns |   2.2437 ns |  0.1230 ns |         - |
-| SerializeCachedHeader                  |    38.423 ns |  21.9835 ns |  1.2050 ns |         - |
-| SerializeCachedLatestVersion           |    22.380 ns |   2.9190 ns |  0.1600 ns |         - |
-| SerializeCachedWithInlineValidation    | 9,205.219 ns | 325.8271 ns | 17.8597 ns |         - |
-| SerializeCachedWithoutInlineValidation | 1,694.904 ns | 309.0902 ns | 16.9423 ns |         - |
-| PrepareCached                          |     4.608 ns |   0.0808 ns |  0.0044 ns |         - |
+| Method                                 | Mean         | Error         | StdDev     | Allocated |
+|--------------------------------------- |-------------:|--------------:|-----------:|----------:|
+| SerializeCached                        |    22.624 ns |     6.1526 ns |  0.3372 ns |         - |
+| SerializeCachedHeader                  |    39.178 ns |     2.9870 ns |  0.1637 ns |         - |
+| SerializeCachedLatestVersion           |    22.419 ns |     5.9996 ns |  0.3289 ns |         - |
+| SerializeCachedWithInlineValidation    | 9,727.051 ns | 1,269.8105 ns | 69.6026 ns |         - |
+| SerializeCachedWithoutInlineValidation | 2,537.622 ns |   273.2869 ns | 14.9798 ns |         - |
+| PrepareCached                          |     4.807 ns |     0.6629 ns |  0.0363 ns |         - |
 
 | Method                                 | Categories | Mean           | Error         | StdDev        | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
 |--------------------------------------- |----------- |---------------:|--------------:|--------------:|------:|--------:|-------:|----------:|------------:|
-| &#39;Serialize 100 Messages (key+value)&#39;   | Batch      |   4,636.138 ns |    57.1459 ns |    34.0066 ns |     ? |       ? |      - |         - |           ? |
+| &#39;Serialize 100 Messages (key+value)&#39;   | Batch      |   4,721.151 ns |    40.0858 ns |    23.8544 ns |     ? |       ? |      - |         - |           ? |
 |                                        |            |                |               |               |       |         |        |           |             |
-| &#39;Serialize JSON (custom encoder)&#39;      | Json       |      63.952 ns |     1.0355 ns |     0.6162 ns |     ? |       ? |      - |         - |           ? |
-| &#39;Serialize JSON (alternating options)&#39; | Json       |      68.757 ns |     1.4417 ns |     0.8579 ns |     ? |       ? |      - |         - |           ? |
-| &#39;Serialize JSON (2 MiB object)&#39;        | Json       | 129,967.032 ns | 2,557.0508 ns | 1,521.6599 ns |     ? |       ? |      - |         - |           ? |
-| &#39;Serialize JSON (2 MiB then small)&#39;    | Json       |  64,971.522 ns |   517.2683 ns |   270.5413 ns |     ? |       ? |      - |         - |           ? |
+| &#39;Serialize JSON (custom encoder)&#39;      | Json       |      63.784 ns |     1.8944 ns |     1.2530 ns |     ? |       ? |      - |         - |           ? |
+| &#39;Serialize JSON (alternating options)&#39; | Json       |      76.076 ns |     2.3170 ns |     1.5325 ns |     ? |       ? |      - |         - |           ? |
+| &#39;Serialize JSON (2 MiB object)&#39;        | Json       | 139,137.333 ns | 2,003.7389 ns | 1,192.3929 ns |     ? |       ? |      - |         - |           ? |
+| &#39;Serialize JSON (2 MiB then small)&#39;    | Json       |  68,154.427 ns | 2,305.7643 ns | 1,372.1233 ns |     ? |       ? |      - |         - |           ? |
 |                                        |            |                |               |               |       |         |        |           |             |
-| &#39;Serialize String (10 chars)&#39;          | Scalar     |       5.892 ns |     0.0665 ns |     0.0440 ns |     ? |       ? |      - |         - |           ? |
-| &#39;Serialize String (100 chars)&#39;         | Scalar     |       9.330 ns |     0.4441 ns |     0.2937 ns |     ? |       ? |      - |         - |           ? |
-| &#39;Serialize String (1000 chars)&#39;        | Scalar     |      16.415 ns |     0.1572 ns |     0.1040 ns |     ? |       ? |      - |         - |           ? |
-| &#39;Deserialize String&#39;                   | Scalar     |      19.086 ns |     0.7363 ns |     0.4381 ns |     ? |       ? | 0.0134 |     224 B |           ? |
-| &#39;Deserialize JSON String&#39;              | Scalar     |      46.843 ns |     1.3838 ns |     0.8235 ns |     ? |       ? | 0.0134 |     224 B |           ? |
-| &#39;Serialize Int32&#39;                      | Scalar     |       1.926 ns |     0.0569 ns |     0.0376 ns |     ? |       ? |      - |         - |           ? |
-| &#39;Serialize JSON (small object)&#39;        | Scalar     |      67.162 ns |     1.4690 ns |     0.9716 ns |     ? |       ? |      - |         - |           ? |
+| &#39;Serialize String (10 chars)&#39;          | Scalar     |       6.036 ns |     0.0470 ns |     0.0311 ns |     ? |       ? |      - |         - |           ? |
+| &#39;Serialize String (100 chars)&#39;         | Scalar     |       7.109 ns |     0.2424 ns |     0.1603 ns |     ? |       ? |      - |         - |           ? |
+| &#39;Serialize String (1000 chars)&#39;        | Scalar     |      16.220 ns |     0.4183 ns |     0.2767 ns |     ? |       ? |      - |         - |           ? |
+| &#39;Deserialize String&#39;                   | Scalar     |      17.789 ns |     0.4928 ns |     0.2932 ns |     ? |       ? | 0.0134 |     224 B |           ? |
+| &#39;Deserialize JSON String&#39;              | Scalar     |      45.869 ns |     0.9937 ns |     0.5913 ns |     ? |       ? | 0.0134 |     224 B |           ? |
+| &#39;Serialize Int32&#39;                      | Scalar     |       1.841 ns |     0.0159 ns |     0.0083 ns |     ? |       ? |      - |         - |           ? |
+| &#39;Serialize JSON (small object)&#39;        | Scalar     |      59.433 ns |     0.1372 ns |     0.0817 ns |     ? |       ? |      - |         - |           ? |
 |                                        |            |                |               |               |       |         |        |           |             |
-| &#39;ReusableBufferWriter Unicode&#39;         | Unicode    |      94.065 ns |     0.6625 ns |     0.4382 ns |     ? |       ? |      - |         - |           ? |
+| &#39;ReusableBufferWriter Unicode&#39;         | Unicode    |      89.376 ns |     0.2837 ns |     0.1484 ns |     ? |       ? |      - |         - |           ? |
 |                                        |            |                |               |               |       |         |        |           |             |
-| &#39;ArrayBufferWriter + Copy&#39;             | Writer     |      36.132 ns |     0.8766 ns |     0.5798 ns |  1.00 |    0.00 | 0.0186 |     312 B |        1.00 |
-| &#39;ReusableBufferWriter Direct&#39;          | Writer     |      26.366 ns |     0.2719 ns |     0.1422 ns |  0.73 |    0.01 |      - |         - |        0.00 |
+| &#39;ArrayBufferWriter + Copy&#39;             | Writer     |      35.360 ns |     0.9722 ns |     0.6430 ns |  1.00 |    0.00 | 0.0186 |     312 B |        1.00 |
+| &#39;ReusableBufferWriter Direct&#39;          | Writer     |      25.565 ns |     0.8725 ns |     0.5771 ns |  0.72 |    0.02 |      - |         - |        0.00 |
 
 </details>
 
 <details>
 <summary>Compression — Dekaf internals</summary>
 
-| Method                        | Mean           | Error        | StdDev       | Gen0   | Allocated |
-|------------------------------ |---------------:|-------------:|-------------:|-------:|----------:|
-| &#39;Snappy Compress 1KB&#39;         |       298.5 ns |     10.44 ns |      6.91 ns | 0.0029 |      48 B |
-| &#39;Snappy Compress 1MB&#39;         |    97,709.3 ns |    452.47 ns |    236.65 ns |      - |      48 B |
-| &#39;Snappy Decompress 1KB&#39;       |       196.5 ns |      1.48 ns |      0.88 ns | 0.0062 |     104 B |
-| &#39;Snappy Decompress 1MB&#39;       |   119,917.4 ns |  2,336.37 ns |  1,545.36 ns |      - |     104 B |
-| Zstd_PreCompress_1MB          | 1,863,245.0 ns | 14,981.79 ns |  9,909.53 ns |      - |         - |
-| Zstd_PreCompress_5MB          | 8,392,552.2 ns | 90,014.60 ns | 53,566.25 ns |      - |         - |
-| Lz4_PreCompress_1MB           |   277,704.4 ns |    548.04 ns |    286.64 ns |      - |         - |
-| Lz4_PreCompress_5MB           | 1,451,435.0 ns |  4,733.94 ns |  2,817.09 ns |      - |         - |
-| Snappy_PreCompress_1MB        |   155,547.3 ns |  1,623.86 ns |    966.33 ns |      - |      48 B |
-| Snappy_PreCompress_5MB        |   777,018.9 ns |  5,361.82 ns |  3,190.74 ns |      - |     240 B |
-| Gzip_PreCompress_1MB          | 2,137,710.8 ns | 17,140.22 ns |  8,964.67 ns |      - |     144 B |
-| Brotli_PreCompress_1MB        | 1,043,340.7 ns |  2,741.26 ns |  1,631.28 ns |      - |      32 B |
-| Zstd_FetchedBatchRead         |    14,763.1 ns |     16.53 ns |     10.93 ns | 0.0153 |     272 B |
-| Zstd_FetchedStreamedBatchRead |    36,669.8 ns |    148.47 ns |     98.21 ns |      - |     272 B |
-| Gzip_FetchedBatchRead         |    53,485.8 ns |    259.37 ns |    171.56 ns |      - |     416 B |
-| Brotli_FetchedBatchRead       |    58,381.2 ns |    717.00 ns |    426.68 ns |      - |     304 B |
-| Lz4_FetchedBatchRead          |    27,679.6 ns |    170.97 ns |    101.74 ns |      - |     272 B |
-| Snappy_FetchedBatchRead       |    18,719.8 ns |     97.73 ns |     58.16 ns |      - |     376 B |
+| Method                        | Mean           | Error         | StdDev        | Gen0   | Allocated |
+|------------------------------ |---------------:|--------------:|--------------:|-------:|----------:|
+| &#39;Snappy Compress 1KB&#39;         |       292.5 ns |       5.43 ns |       3.59 ns | 0.0029 |      48 B |
+| &#39;Snappy Compress 1MB&#39;         |    97,830.8 ns |     682.54 ns |     406.17 ns |      - |      48 B |
+| &#39;Snappy Decompress 1KB&#39;       |       197.0 ns |       3.21 ns |       2.12 ns | 0.0062 |     104 B |
+| &#39;Snappy Decompress 1MB&#39;       |   118,660.1 ns |     138.24 ns |      82.27 ns |      - |     104 B |
+| Zstd_PreCompress_1MB          | 1,848,124.7 ns |  17,693.03 ns |  10,528.84 ns |      - |         - |
+| Zstd_PreCompress_5MB          | 8,440,701.6 ns | 226,835.23 ns | 134,986.01 ns |      - |         - |
+| Lz4_PreCompress_1MB           |   265,866.0 ns |     680.99 ns |     356.17 ns |      - |         - |
+| Lz4_PreCompress_5MB           | 1,456,726.1 ns |  16,738.43 ns |  11,071.43 ns |      - |         - |
+| Snappy_PreCompress_1MB        |   154,930.3 ns |   2,200.63 ns |   1,309.56 ns |      - |      48 B |
+| Snappy_PreCompress_5MB        |   774,760.3 ns |   2,543.12 ns |   1,513.37 ns |      - |     240 B |
+| Gzip_PreCompress_1MB          | 2,144,427.0 ns |  16,728.38 ns |   9,954.79 ns |      - |     144 B |
+| Brotli_PreCompress_1MB        | 1,041,902.0 ns |  14,130.95 ns |   8,409.10 ns |      - |      32 B |
+| Zstd_FetchedBatchRead         |    14,752.3 ns |      86.40 ns |      51.41 ns | 0.0153 |     272 B |
+| Zstd_FetchedStreamedBatchRead |    35,030.8 ns |      49.72 ns |      26.00 ns |      - |     272 B |
+| Gzip_FetchedBatchRead         |    53,846.0 ns |     640.99 ns |     423.98 ns |      - |     416 B |
+| Brotli_FetchedBatchRead       |    58,653.2 ns |     323.93 ns |     192.77 ns |      - |     304 B |
+| Lz4_FetchedBatchRead          |    28,321.2 ns |     315.27 ns |     208.53 ns |      - |     272 B |
+| Snappy_FetchedBatchRead       |    18,630.2 ns |     119.78 ns |      79.23 ns |      - |     376 B |
 
 </details>
 
