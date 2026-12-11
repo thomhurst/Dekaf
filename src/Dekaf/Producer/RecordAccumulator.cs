@@ -15765,10 +15765,11 @@ internal sealed class ReadyBatch
         // will skip the release, which is the safe/defensive behavior.
         //
         // These are plain writes. A recycled batch still has _returnedToPool == 1 here, so it
-        // is not live (a new batch is not shared yet), and the release write that clears it at the end of this method publishes every
-        // reset and field below to any thread that reads the cleared flag (IsCurrentIncarnation
-        // reads it with acquire semantics first). The generation increment above stays a full
-        // fence so it is visible before any of these writes.
+        // is not live (a new batch is not shared yet), and the release write that clears it at
+        // the end of this method publishes every reset and field below to any thread that reads
+        // the cleared flag (IsCurrentIncarnation reads it with acquire semantics first). The
+        // generation increment above stays a full fence so it is visible before any of these
+        // writes.
         _cleanedUp = 0;
         _resourcesCleanedUp = ResourceCleanupPending;
         _activeResourcePins = 0;
