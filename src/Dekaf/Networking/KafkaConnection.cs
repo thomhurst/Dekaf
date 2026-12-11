@@ -156,8 +156,9 @@ public sealed partial class KafkaConnection :
     // small requests in the 4 KiB bucket instead of rounding every one up to 8 KiB.
     internal const int DefaultPreSerializeInitialCapacity = 4096 - MessageSizePrefixLength;
 
-    // The segmented single-batch Produce prefix holds only the request header, topic and
-    // partition framing and the record batch header, so it fits the 1 KiB bucket.
+    // Segmented Produce metadata holds the request header, topic and partition framing, the
+    // record batch headers and any copied short payloads. Without short payloads it fits the
+    // 1 KiB bucket; the framer starts larger when its first pass counts more bytes.
     internal const int SegmentedProduceMetadataInitialCapacity = 1024 - MessageSizePrefixLength;
     private const int RequestHeaderSizeSlack = 128;
     private static int s_globalCorrelationId;
@@ -178,7 +179,10 @@ public sealed partial class KafkaConnection :
     private readonly ClientTelemetryMetricCollector? _telemetryMetricCollector;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly SaslReauthenticationGate? _reauthenticationGate;
-    private readonly SemaphoreSlim _scatterGatherSenderLock = new(1, 1);
+    private const int ScatterGatherSenderIdle = 0;
+    private const int ScatterGatherSenderActive = 1;
+    private const int ScatterGatherSenderDisposed = 2;
+    private int _scatterGatherSenderState;
     private SocketScatterGatherSender? _scatterGatherSender;
 
     private Task? _receiveTask;
@@ -2756,16 +2760,12 @@ public sealed partial class KafkaConnection :
         if (!_isTls
             && _socket is not null
             && request is ProduceRequest produceRequest
-            && TryPreSerializeSingleBatchProduceRequest(
+            && TryPreSerializeSegmentedProduceRequest(
                 produceRequest,
                 correlationId,
                 apiVersion,
                 headerVersion,
-                out byte[] metadataArray,
-                out int prefixLength,
-                out ReadOnlySequence<byte> encodedRecords,
-                out int suffixOffset,
-                out int suffixLength))
+                out SegmentedFrame segmentedFrame))
         {
             try
             {
@@ -2773,16 +2773,12 @@ public sealed partial class KafkaConnection :
             }
             catch
             {
-                DekafPools.SerializationBuffers.Return(metadataArray, clearArray: false);
+                segmentedFrame.Return();
                 throw;
             }
 
             ValueTask segmentedWrite = WriteSegmentedFrameHoldingLockAsync(
-                metadataArray,
-                prefixLength,
-                encodedRecords,
-                suffixOffset,
-                suffixLength,
+                segmentedFrame,
                 observation.WriteStartedCallback);
             if (segmentedWrite.IsCompletedSuccessfully)
             {
@@ -2848,208 +2844,255 @@ public sealed partial class KafkaConnection :
             : new ValueTask(_writeLock.WaitAsync(cancellationToken));
     }
 
-    internal bool TryPreSerializeSingleBatchProduceRequest(
+    /// <summary>
+    /// Frames a <see cref="ProduceRequest"/> for a scatter/gather write in one pass. Request,
+    /// topic and partition framing and every record batch header go into one small metadata
+    /// buffer; batch payloads of at least <see cref="MinimumScatterGatherPayloadLength"/> bytes
+    /// stay in their own buffers and are referenced as separate segments, so the frame never
+    /// copies them. Smaller payloads are copied into the metadata buffer, since an extra iovec
+    /// costs more than a short copy. Returns false, with nothing rented, when a batch has no
+    /// pre-encoded or pre-compressed records or when no payload reaches the threshold; the caller
+    /// then falls back to <see cref="PreSerializeRequest{TRequest, TResponse}"/>.
+    /// </summary>
+    internal bool TryPreSerializeSegmentedProduceRequest(
         ProduceRequest request,
         int correlationId,
         short apiVersion,
         short headerVersion,
-        out byte[] metadataArray,
-        out int prefixLength,
-        out ReadOnlySequence<byte> encodedRecords,
-        out int suffixOffset,
-        out int suffixLength)
+        out SegmentedFrame frame)
     {
-        metadataArray = null!;
-        prefixLength = 0;
-        encodedRecords = default;
-        suffixOffset = 0;
-        suffixLength = 0;
-
-        if (!request.TryGetSingleBatch(out ProduceRequestTopicData topic, out ProduceRequestPartitionData partition, out RecordBatch batch))
+        frame = default;
+        bool hasScatterGatherPayload = false;
+        int metadataPayloadLength = 0;
+        int topicCount = request.TopicEntryCount;
+        for (int t = 0; t < topicCount; t++)
         {
-            return false;
-        }
-
-        if (!batch.CanWriteSegmented(partition.Compression))
-        {
-            return false;
-        }
-
-        using var metadataWriter = RentedBufferWriter.Rent(
-            SegmentedProduceMetadataInitialCapacity,
-            MessageSizePrefixLength);
-        var writer = new KafkaProtocolWriter(metadataWriter);
-        var header = new RequestHeader
-        {
-            ApiKey = ApiKey.Produce,
-            ApiVersion = apiVersion,
-            CorrelationId = correlationId,
-            ClientId = _clientId,
-            HeaderVersion = headerVersion
-        };
-
-        header.Write(ref writer);
-        int headerLength = writer.BytesWritten;
-
-        bool flexible = ProduceRequest.IsFlexibleVersion(apiVersion);
-        if (flexible)
-        {
-            writer.WriteCompactNullableString(request.TransactionalId);
-        }
-        else
-        {
-            writer.WriteString(request.TransactionalId);
-        }
-
-        writer.WriteInt16(request.Acks);
-        writer.WriteInt32(request.TimeoutMs);
-        if (flexible)
-        {
-            writer.WriteUnsignedVarInt(2); // one topic, compact count is item count + 1
-        }
-        else
-        {
-            writer.WriteInt32(1);
-        }
-
-        if (apiVersion >= ProduceRequest.TopicIdVersion)
-        {
-            writer.WriteUuid(topic.TopicId);
-        }
-        else if (flexible)
-        {
-            writer.WriteCompactString(topic.Name);
-        }
-        else
-        {
-            writer.WriteString(topic.Name);
-        }
-
-        if (flexible)
-        {
-            writer.WriteUnsignedVarInt(2); // one partition
-        }
-        else
-        {
-            writer.WriteInt32(1);
-        }
-
-        writer.WriteInt32(partition.Index);
-
-        int encodedBatchSize = batch.GetEncodedSize(partition.Compression);
-        if (flexible)
-        {
-            writer.WriteUnsignedVarInt(checked(encodedBatchSize + 1));
-        }
-        else
-        {
-            writer.WriteInt32(encodedBatchSize);
-        }
-
-        if (!batch.TryWriteSegmentedHeader(
-                metadataWriter,
-                partition.Compression,
-                out encodedRecords))
-        {
-            encodedRecords = default;
-            return false;
-        }
-
-        foreach (ReadOnlyMemory<byte> segment in encodedRecords)
-        {
-            if (!MemoryMarshal.TryGetArray(segment, out _))
+            ProduceRequestTopicData topic = request.GetTopicEntry(t);
+            int partitionCount = topic.PartitionEntryCount;
+            for (int p = 0; p < partitionCount; p++)
             {
-                encodedRecords = default;
-                return false;
+                ProduceRequestPartitionData partition = topic.GetPartitionEntry(p);
+                IReadOnlyList<RecordBatch> batches = partition.Records;
+                for (int b = 0; b < batches.Count; b++)
+                {
+                    RecordBatch batch = batches[b];
+                    if (!batch.CanWriteSegmented(partition.Compression))
+                    {
+                        return false;
+                    }
+
+                    int encodedSize = batch.GetEncodedSize(partition.Compression);
+                    if (encodedSize - RecordBatch.TotalBatchHeaderSize >= MinimumScatterGatherPayloadLength)
+                    {
+                        hasScatterGatherPayload = true;
+                        metadataPayloadLength += RecordBatch.TotalBatchHeaderSize;
+                    }
+                    else
+                    {
+                        // Short payloads are copied into the metadata buffer with their header.
+                        metadataPayloadLength += encodedSize;
+                    }
+                }
             }
         }
 
-        int encodedRecordsLength = checked((int)encodedRecords.Length);
-        int segmentedBatchSize = RecordBatch.TotalBatchHeaderSize + encodedRecordsLength;
-        if (encodedBatchSize != segmentedBatchSize)
+        // A frame whose payloads would all be copied gains nothing from scatter/gather.
+        if (!hasScatterGatherPayload)
         {
+            return false;
+        }
+
+        var builder = new SegmentedFrameBuilder(
+            RentedBufferWriter.Rent(
+                Math.Max(SegmentedProduceMetadataInitialCapacity, metadataPayloadLength + RequestHeaderSizeSlack),
+                MessageSizePrefixLength));
+        try
+        {
+            RentedBufferWriter metadataWriter = builder.Metadata;
+            var writer = new KafkaProtocolWriter(metadataWriter);
+            var header = new RequestHeader
+            {
+                ApiKey = ApiKey.Produce,
+                ApiVersion = apiVersion,
+                CorrelationId = correlationId,
+                ClientId = _clientId,
+                HeaderVersion = headerVersion
+            };
+
+            header.Write(ref writer);
+            int headerLength = writer.BytesWritten;
+
+            bool flexible = ProduceRequest.IsFlexibleVersion(apiVersion);
+            if (flexible)
+            {
+                writer.WriteCompactNullableString(request.TransactionalId);
+            }
+            else
+            {
+                writer.WriteString(request.TransactionalId);
+            }
+
+            writer.WriteInt16(request.Acks);
+            writer.WriteInt32(request.TimeoutMs);
+            WriteArrayLength(ref writer, topicCount, flexible);
+            for (int t = 0; t < topicCount; t++)
+            {
+                ProduceRequestTopicData topic = request.GetTopicEntry(t);
+                if (apiVersion >= ProduceRequest.TopicIdVersion)
+                {
+                    writer.WriteUuid(topic.TopicId);
+                }
+                else if (flexible)
+                {
+                    writer.WriteCompactString(topic.Name);
+                }
+                else
+                {
+                    writer.WriteString(topic.Name);
+                }
+
+                int partitionCount = topic.PartitionEntryCount;
+                WriteArrayLength(ref writer, partitionCount, flexible);
+                for (int p = 0; p < partitionCount; p++)
+                {
+                    ProduceRequestPartitionData partition = topic.GetPartitionEntry(p);
+                    WriteSegmentedPartition(ref writer, ref builder, partition, flexible);
+                    if (flexible)
+                    {
+                        writer.WriteEmptyTaggedFields(); // partition
+                    }
+                }
+
+                if (flexible)
+                {
+                    writer.WriteEmptyTaggedFields(); // topic
+                }
+            }
+
+            if (flexible)
+            {
+                writer.WriteEmptyTaggedFields(); // request
+            }
+
+            int bodyLength = writer.BytesWritten - headerLength;
+            if (request.RequestBodySizeHint > 0 && bodyLength != request.RequestBodySizeHint)
+            {
+                throw new KafkaException(
+                    ErrorCode.CorruptMessage,
+                    $"PRODUCE segmented body mismatch: size hint {request.RequestBodySizeHint} but serialized {bodyLength} bytes.");
+            }
+
+            frame = builder.Complete(checked(MessageSizePrefixLength + writer.BytesWritten));
+            return true;
+        }
+        catch
+        {
+            builder.Abandon();
+            throw;
+        }
+    }
+
+    private static void WriteArrayLength(ref KafkaProtocolWriter writer, int count, bool flexible)
+    {
+        if (flexible)
+        {
+            writer.WriteUnsignedVarInt(checked(count + 1));
+        }
+        else
+        {
+            writer.WriteInt32(count);
+        }
+    }
+
+    private static void WriteSegmentedPartition(
+        ref KafkaProtocolWriter writer,
+        ref SegmentedFrameBuilder builder,
+        ProduceRequestPartitionData partition,
+        bool flexible)
+    {
+        writer.WriteInt32(partition.Index);
+
+        IReadOnlyList<RecordBatch> batches = partition.Records;
+        CompressionType compression = partition.Compression;
+        int recordsLength = 0;
+        for (int b = 0; b < batches.Count; b++)
+        {
+            recordsLength = checked(recordsLength + batches[b].GetEncodedSize(compression));
+        }
+
+        if (flexible)
+        {
+            writer.WriteUnsignedVarInt(checked(recordsLength + 1));
+        }
+        else
+        {
+            writer.WriteInt32(recordsLength);
+        }
+
+        int actualRecordsLength = 0;
+        for (int b = 0; b < batches.Count; b++)
+        {
+            RecordBatch batch = batches[b];
+            if (!batch.TryWriteSegmentedHeader(builder.Metadata, compression, out ReadOnlySequence<byte> encodedRecords))
+            {
+                throw new KafkaException(
+                    ErrorCode.CorruptMessage,
+                    $"PRODUCE segmented framing lost the encoded records of a batch for partition {partition.Index}.");
+            }
+
+            builder.AppendPayload(encodedRecords);
+            actualRecordsLength = checked(actualRecordsLength + RecordBatch.TotalBatchHeaderSize + (int)encodedRecords.Length);
+        }
+
+        if (actualRecordsLength != recordsLength)
+        {
+            // A batch changed between the size pass and the framing pass; the declared length no
+            // longer matches the bytes the frame references. Fail before it reaches the wire.
             throw new KafkaException(
                 ErrorCode.CorruptMessage,
                 $"PRODUCE segmented framing mismatch for partition {partition.Index}: " +
-                $"declared batch length {encodedBatchSize} but segmented header and records total " +
-                $"{segmentedBatchSize} bytes.");
+                $"declared records length {recordsLength} but segmented headers and records total " +
+                $"{actualRecordsLength} bytes across {batches.Count} batch(es).");
         }
 
-        writer.AddBytesWritten(encodedBatchSize);
-        prefixLength = metadataWriter.WrittenCount;
-        if (flexible)
-        {
-            writer.WriteEmptyTaggedFields(); // partition
-            writer.WriteEmptyTaggedFields(); // topic
-            writer.WriteEmptyTaggedFields(); // request
-        }
-
-        suffixOffset = prefixLength;
-        suffixLength = metadataWriter.WrittenCount - prefixLength;
-
-        int bodyLength = writer.BytesWritten - headerLength;
-        if (request.RequestBodySizeHint > 0 && bodyLength != request.RequestBodySizeHint)
-        {
-            throw new KafkaException(
-                ErrorCode.CorruptMessage,
-                $"PRODUCE segmented body mismatch: size hint {request.RequestBodySizeHint} but serialized {bodyLength} bytes.");
-        }
-
-        int totalLength = checked(metadataWriter.WrittenCount + encodedRecordsLength);
-        (metadataArray, _) = metadataWriter.DetachBuffer();
-        BinaryPrimitives.WriteInt32BigEndian(metadataArray, totalLength - MessageSizePrefixLength);
-        return true;
+        writer.AddBytesWritten(recordsLength);
     }
 
+    /// <summary>
+    /// Writes a pre-framed segmented request while holding the write lock, then releases the lock
+    /// and returns the frame's metadata and segment buffers. Like
+    /// <see cref="WriteFrameHoldingLockAsync"/>, the socket write is not cancellable.
+    /// </summary>
     private async ValueTask WriteSegmentedFrameHoldingLockAsync(
-        byte[] metadataArray,
-        int prefixLength,
-        ReadOnlySequence<byte> encodedRecords,
-        int suffixOffset,
-        int suffixLength,
+        SegmentedFrame frame,
         Action? requestWriteStarted = null)
     {
-        bool scatterGatherSenderLockHeld = false;
+        SocketScatterGatherSender? sender = null;
         try
         {
-            await _scatterGatherSenderLock.WaitAsync().ConfigureAwait(false);
-            scatterGatherSenderLockHeld = true;
-
             Socket socket = _socket ?? throw new InvalidOperationException("Not connected");
             if (_stream is null)
             {
                 throw new InvalidOperationException("Not connected");
             }
 
-            if (Volatile.Read(ref _disposed) != 0)
+            // _writeLock already serializes writers, so this only fails once disposal has claimed
+            // the sender. Disposal leaves an active sender to this writer (see DisposeCoreAsync).
+            if (Volatile.Read(ref _disposed) != 0
+                || Interlocked.CompareExchange(
+                    ref _scatterGatherSenderState,
+                    ScatterGatherSenderActive,
+                    ScatterGatherSenderIdle) != ScatterGatherSenderIdle)
             {
                 throw new ObjectDisposedException(nameof(KafkaConnection));
             }
 
-            int pendingSegmentCount = suffixLength > 0 ? 2 : 1;
-            foreach (ReadOnlyMemory<byte> memory in encodedRecords)
-            {
-                if (memory.Length > 0)
-                {
-                    pendingSegmentCount = checked(pendingSegmentCount + 1);
-                }
-            }
-
-            SocketScatterGatherSender sender = _scatterGatherSender ??= new SocketScatterGatherSender(pendingSegmentCount);
-            sender.EnsurePendingSegmentCapacity(pendingSegmentCount);
+            sender = _scatterGatherSender ??= new SocketScatterGatherSender(frame.SegmentCount);
+            sender.EnsurePendingSegmentCapacity(frame.SegmentCount);
             List<ArraySegment<byte>> pendingSegments = sender.PendingSegments;
-            pendingSegments.Add(new ArraySegment<byte>(metadataArray, 0, prefixLength));
-            foreach (ReadOnlyMemory<byte> memory in encodedRecords)
+            for (int i = 0; i < frame.SegmentCount; i++)
             {
-                if (memory.Length > 0 && MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> segment))
-                {
-                    pendingSegments.Add(segment);
-                }
-            }
-
-            if (suffixLength > 0)
-            {
-                pendingSegments.Add(new ArraySegment<byte>(metadataArray, suffixOffset, suffixLength));
+                pendingSegments.Add(frame.GetSegment(i));
             }
 
             requestWriteStarted?.Invoke();
@@ -3073,14 +3116,20 @@ public sealed partial class KafkaConnection :
         }
         finally
         {
-            if (scatterGatherSenderLockHeld)
+            if (sender is not null)
             {
-                _scatterGatherSender?.Segments.Clear();
-                _scatterGatherSender?.PendingSegments.Clear();
-                SemaphoreHelper.ReleaseSafely(_scatterGatherSenderLock);
+                sender.Segments.Clear();
+                sender.PendingSegments.Clear();
+                if (Interlocked.CompareExchange(
+                        ref _scatterGatherSenderState,
+                        ScatterGatherSenderIdle,
+                        ScatterGatherSenderActive) == ScatterGatherSenderDisposed)
+                {
+                    sender.Dispose();
+                }
             }
 
-            DekafPools.SerializationBuffers.Return(metadataArray, clearArray: false);
+            frame.Return();
             SemaphoreHelper.ReleaseSafely(_writeLock);
         }
     }
@@ -5451,6 +5500,178 @@ public sealed partial class KafkaConnection :
         }
     }
 
+    /// <summary>
+    /// Batch payloads shorter than this are copied into a segmented frame's metadata buffer
+    /// instead of being sent as their own scatter/gather segment.
+    /// </summary>
+    internal const int MinimumScatterGatherPayloadLength = 4096;
+
+    /// <summary>
+    /// One part of a <see cref="SegmentedFrame"/>. A null <see cref="Array"/> marks a range of the
+    /// frame's metadata buffer, whose final array is only known once framing completes because the
+    /// buffer can grow while it is written.
+    /// </summary>
+    internal readonly struct FrameSegment
+    {
+        public FrameSegment(byte[]? array, int offset, int count)
+        {
+            Array = array;
+            Offset = offset;
+            Count = count;
+        }
+
+        public byte[]? Array
+        {
+            get;
+        }
+
+        public int Offset
+        {
+            get;
+        }
+
+        public int Count
+        {
+            get;
+        }
+    }
+
+    /// <summary>
+    /// A request frame made of a pooled metadata buffer and the borrowed payload buffers between
+    /// its ranges, in wire order. <see cref="Return"/> releases the pooled buffers; the payload
+    /// buffers stay owned by their record batches.
+    /// </summary>
+    internal readonly struct SegmentedFrame
+    {
+        private readonly byte[] _metadata;
+        private readonly FrameSegment[] _segments;
+
+        internal SegmentedFrame(byte[] metadata, FrameSegment[] segments, int segmentCount, int length)
+        {
+            _metadata = metadata;
+            _segments = segments;
+            SegmentCount = segmentCount;
+            Length = length;
+        }
+
+        public int SegmentCount
+        {
+            get;
+        }
+
+        /// <summary>Total frame length, including the size prefix.</summary>
+        public int Length
+        {
+            get;
+        }
+
+        public ArraySegment<byte> GetSegment(int index)
+        {
+            FrameSegment segment = _segments[index];
+            return new ArraySegment<byte>(segment.Array ?? _metadata, segment.Offset, segment.Count);
+        }
+
+        public void Return()
+        {
+            // Drop the payload references so the pooled array does not keep batch buffers alive.
+            System.Array.Clear(_segments, 0, SegmentCount);
+            ArrayPool<FrameSegment>.Shared.Return(_segments);
+            DekafPools.SerializationBuffers.Return(_metadata, clearArray: false);
+        }
+    }
+
+    private struct SegmentedFrameBuilder
+    {
+        private const int InitialSegmentCapacity = 16;
+        private FrameSegment[] _segments;
+        private int _segmentCount;
+        private int _metadataStart;
+        private int _payloadLength;
+
+        public SegmentedFrameBuilder(RentedBufferWriter metadata)
+        {
+            Metadata = metadata;
+            _segments = ArrayPool<FrameSegment>.Shared.Rent(InitialSegmentCapacity);
+        }
+
+        public RentedBufferWriter Metadata
+        {
+            get;
+        }
+
+        public void AppendPayload(ReadOnlySequence<byte> payload)
+        {
+            bool copyInline = payload.Length < MinimumScatterGatherPayloadLength;
+            foreach (ReadOnlyMemory<byte> memory in payload)
+            {
+                if (memory.IsEmpty)
+                {
+                    continue;
+                }
+
+                if (!copyInline && MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> segment))
+                {
+                    AddMetadataSegment();
+                    Add(new FrameSegment(segment.Array, segment.Offset, segment.Count));
+                    _payloadLength = checked(_payloadLength + segment.Count);
+                    _metadataStart = Metadata.WrittenCount;
+                }
+                else
+                {
+                    Metadata.Write(memory.Span);
+                }
+            }
+        }
+
+        public SegmentedFrame Complete(int expectedLength)
+        {
+            AddMetadataSegment();
+            int length = checked(Metadata.WrittenCount + _payloadLength);
+            if (length != expectedLength)
+            {
+                throw new KafkaException(
+                    ErrorCode.CorruptMessage,
+                    $"PRODUCE segmented frame mismatch: framed {expectedLength} bytes but segments total {length} bytes.");
+            }
+
+            (byte[] metadata, _) = Metadata.DetachBuffer();
+            Metadata.Dispose();
+            BinaryPrimitives.WriteInt32BigEndian(metadata, length - MessageSizePrefixLength);
+            return new SegmentedFrame(metadata, _segments, _segmentCount, length);
+        }
+
+        public void Abandon()
+        {
+            Metadata.Dispose();
+            System.Array.Clear(_segments, 0, _segmentCount);
+            ArrayPool<FrameSegment>.Shared.Return(_segments);
+        }
+
+        private void AddMetadataSegment()
+        {
+            int end = Metadata.WrittenCount;
+            if (end > _metadataStart)
+            {
+                Add(new FrameSegment(null, _metadataStart, end - _metadataStart));
+                _metadataStart = end;
+            }
+        }
+
+        private void Add(FrameSegment segment)
+        {
+            if (_segmentCount == _segments.Length)
+            {
+                FrameSegment[] grown = ArrayPool<FrameSegment>.Shared.Rent(_segments.Length * 2);
+                _segments.AsSpan(0, _segmentCount).CopyTo(grown);
+                System.Array.Clear(_segments, 0, _segmentCount);
+                ArrayPool<FrameSegment>.Shared.Return(_segments);
+                _segments = grown;
+            }
+
+            _segments[_segmentCount++] = segment;
+        }
+    }
+
     internal sealed class SocketScatterGatherSender : IValueTaskSource<int>, IDisposable
     {
         internal const int MaximumSegmentsPerSend = 16;
@@ -5494,8 +5715,28 @@ public sealed partial class KafkaConnection :
             _pendingSegmentOffset = 0;
         }
 
+        /// <summary>
+        /// The list the next <see cref="SendAsync"/> hands to the socket: <see cref="PendingSegments"/>
+        /// itself when the whole frame fits one send and nothing has been sent yet, otherwise
+        /// <see cref="Segments"/>. <see cref="SocketAsyncEventArgs.BufferList"/> copies the list it is
+        /// given, so passing the pending list directly is safe.
+        /// </summary>
+        public List<ArraySegment<byte>> SendWindow
+        {
+            get; private set;
+        } = null!;
+
         public void LoadSendWindow()
         {
+            if (_pendingSegmentIndex == 0
+                && _pendingSegmentOffset == 0
+                && PendingSegments.Count <= MaximumSegmentsPerSend)
+            {
+                SendWindow = PendingSegments;
+                return;
+            }
+
+            SendWindow = Segments;
             Segments.Clear();
             int end = Math.Min(
                 PendingSegments.Count,
@@ -5537,7 +5778,7 @@ public sealed partial class KafkaConnection :
         {
             Debug.Assert(_eventArgs.BufferList is null, "Scatter/gather sender reused before completion");
             _core.Reset();
-            _eventArgs.BufferList = Segments;
+            _eventArgs.BufferList = SendWindow;
             _eventArgs.SocketFlags = SocketFlags.None;
 
             try
@@ -5703,17 +5944,13 @@ public sealed partial class KafkaConnection :
         _reauthTimer?.Dispose();
         _reauthLock.Dispose();
         _connectLock.Dispose();
-        // The sender is shared by segmented writes. Use its dedicated lifetime lock so
+        // The sender is shared by segmented writes. Claim it without taking _writeLock, so
         // background write-failure disposal cannot transiently reacquire _writeLock after the
-        // faulted writer releases it. This still waits for an active socket send to unwind.
-        await _scatterGatherSenderLock.WaitAsync().ConfigureAwait(false);
-        try
+        // faulted writer releases it. An idle sender is disposed here; an active writer sees the
+        // disposed state when its send unwinds and disposes the sender itself.
+        if (Interlocked.Exchange(ref _scatterGatherSenderState, ScatterGatherSenderDisposed) == ScatterGatherSenderIdle)
         {
             _scatterGatherSender?.Dispose();
-        }
-        finally
-        {
-            SemaphoreHelper.ReleaseSafely(_scatterGatherSenderLock);
         }
 
         // Do not dispose either write semaphore here. Writers queued before disposal must still

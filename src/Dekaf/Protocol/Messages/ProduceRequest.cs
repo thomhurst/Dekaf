@@ -102,43 +102,6 @@ public sealed class ProduceRequest : IKafkaRequest<ProduceResponse>, IKafkaReque
         _topicDataScratchCount = 0;
     }
 
-    internal bool TryGetSingleBatch(
-        out ProduceRequestTopicData topic,
-        out ProduceRequestPartitionData partition,
-        out RecordBatch batch)
-    {
-        topic = null!;
-        partition = null!;
-        batch = null!;
-
-        if (_topicDataScratch is { } topicDataScratch)
-        {
-            if (_topicDataScratchCount != 1)
-            {
-                return false;
-            }
-
-            topic = topicDataScratch[0];
-        }
-        else
-        {
-            if (TopicData.Count != 1)
-            {
-                return false;
-            }
-
-            topic = TopicData[0];
-        }
-
-        if (!topic.TryGetSinglePartition(out partition) || partition.Records.Count != 1)
-        {
-            return false;
-        }
-
-        batch = partition.Records[0];
-        return true;
-    }
-
     /// <summary>
     /// Number of topic entries regardless of whether the request was populated through
     /// <see cref="TopicData"/> or the internal scratch arrays. Pairs with
@@ -269,29 +232,6 @@ public sealed class ProduceRequestTopicData
         return _partitionDataScratch is { } partitionDataScratch
             ? partitionDataScratch[_partitionDataScratchStart + index]
             : PartitionData[index];
-    }
-
-    internal bool TryGetSinglePartition(out ProduceRequestPartitionData partition)
-    {
-        partition = null!;
-        if (_partitionDataScratch is { } partitionDataScratch)
-        {
-            if (_partitionDataScratchCount != 1)
-            {
-                return false;
-            }
-
-            partition = partitionDataScratch[_partitionDataScratchStart];
-            return true;
-        }
-
-        if (PartitionData.Count != 1)
-        {
-            return false;
-        }
-
-        partition = PartitionData[0];
-        return true;
     }
 
     public void Write(ref KafkaProtocolWriter writer, short version)
