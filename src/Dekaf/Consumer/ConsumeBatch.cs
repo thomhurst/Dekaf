@@ -176,17 +176,30 @@ internal readonly struct BatchIterationGuard
     /// <summary>
     /// Whether the batch may deliver the partition's next record. Per record, only an unchanged
     /// stable (even) version is checked inline: equality proves no writer ran since it was
-    /// observed. A change, a writer in progress or a guard without an epoch takes the outlined loop.
+    /// observed. A guard with neither epoch nor status callback (an unguarded batch) also returns inline.
+    /// A change, a writer in progress or a status callback without an epoch takes the outlined loop.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsCurrent(TopicPartition partition, ref int observedVersion)
     {
-        if (_epoch is not null && (observedVersion & 1) == 0 && Volatile.Read(ref _epoch.Version) == observedVersion)
+        if (_epoch is null)
+        {
+            if (_getStatus is null)
+            {
+                return true;
+            }
+        }
+        else if ((observedVersion & 1) == 0 && Volatile.Read(ref _epoch.Version) == observedVersion)
         {
             return true;
         }
 
-        return IsCurrentSlow(partition, ref observedVersion);
+        // The slow path gets a copy: passing the caller's field by reference to a call that is
+        // not inlined address-exposes the whole enumerator struct and stops its promotion.
+        int version = observedVersion;
+        bool isCurrent = IsCurrentSlow(partition, ref version);
+        observedVersion = version;
+        return isCurrent;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -238,12 +251,23 @@ internal readonly struct BatchIterationGuard
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public BatchIterationStatus GetStatusAfterRead(TopicPartition partition, ref int observedVersion)
     {
-        if (_epoch is not null && (observedVersion & 1) == 0 && Volatile.Read(ref _epoch.Version) == observedVersion)
+        if (_epoch is null)
+        {
+            if (_getStatus is null)
+            {
+                return BatchIterationStatus.Continue;
+            }
+        }
+        else if ((observedVersion & 1) == 0 && Volatile.Read(ref _epoch.Version) == observedVersion)
         {
             return BatchIterationStatus.Continue;
         }
 
-        return GetStatusAfterReadSlow(partition, ref observedVersion);
+        // A copy for the same reason as in IsCurrent.
+        int version = observedVersion;
+        BatchIterationStatus status = GetStatusAfterReadSlow(partition, ref version);
+        observedVersion = version;
+        return status;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
