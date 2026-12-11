@@ -2786,19 +2786,36 @@ public sealed partial class KafkaConnection :
                 headerVersion,
                 out SegmentedFrame segmentedFrame))
         {
+            var queuedSegmentedFrame = QueuedFrame.Segmented(segmentedFrame);
+            bool mustWriteSegmented;
             try
             {
-                await AcquireWriteLockAsync(cancellationToken).ConfigureAwait(false);
+                mustWriteSegmented = await AcquireWriteLockOrQueueFrameAsync(
+                        queuedSegmentedFrame,
+                        observation.WriteStartedCallback,
+                        cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch
             {
+                // Not written, or a queued frame whose gathered send failed and aborted the
+                // connection: either way the buffers are still this writer's to return.
                 segmentedFrame.Return();
                 throw;
             }
 
-            ValueTask segmentedWrite = WriteSegmentedFrameHoldingLockAsync(
-                segmentedFrame,
-                observation.WriteStartedCallback);
+            if (!mustWriteSegmented)
+            {
+                // Another writer's gathered send wrote the frame.
+                segmentedFrame.Return();
+                return;
+            }
+
+            ValueTask segmentedWrite = HasQueuedFrameWrites
+                ? WriteCoalescedFramesHoldingLockAsync(queuedSegmentedFrame, observation.WriteStartedCallback)
+                : WriteSegmentedFrameHoldingLockAsync(
+                    segmentedFrame,
+                    observation.WriteStartedCallback);
             if (segmentedWrite.IsCompletedSuccessfully)
             {
                 segmentedWrite.GetAwaiter().GetResult();
@@ -2817,25 +2834,41 @@ public sealed partial class KafkaConnection :
 
         (byte[] serializedArray, int serializedLength) = PreSerializeRequest<TRequest, TResponse>(request, correlationId, apiVersion, headerVersion);
         bool clearSerializedArray = KafkaMessageMetadata<TRequest, TResponse>.ApiKey == ApiKey.SaslAuthenticate;
+        var queuedFrame = QueuedFrame.Contiguous(serializedArray, serializedLength, clearSerializedArray);
+        bool mustWrite;
         try
         {
-            await AcquireWriteLockAsync(cancellationToken).ConfigureAwait(false);
+            mustWrite = await AcquireWriteLockOrQueueFrameAsync(
+                    queuedFrame,
+                    observation.WriteStartedCallback,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
         catch
         {
-            // Lock never acquired: no bytes written, so the buffer can be returned here.
+            // Lock never acquired: no bytes written, or a queued frame whose gathered send failed
+            // and aborted the connection. The buffer is still this writer's to return.
             DekafPools.SerializationBuffers.Return(serializedArray, clearArray: clearSerializedArray);
             throw;
         }
 
-        // From here the frame write owns both the lock and the buffer; WriteFrameHoldingLockAsync
-        // releases them itself so a timed-out caller can abandon the wait without cancelling the
-        // socket write mid-frame (see AwaitFrameWriteAsync).
-        ValueTask write = WriteFrameHoldingLockAsync(
-            serializedArray,
-            serializedLength,
-            clearSerializedArray,
-            observation.WriteStartedCallback);
+        if (!mustWrite)
+        {
+            // Another writer's gathered send wrote the frame.
+            DekafPools.SerializationBuffers.Return(serializedArray, clearArray: clearSerializedArray);
+            return;
+        }
+
+        // From here the frame write owns both the lock and the buffer; the write releases them
+        // itself so a timed-out caller can abandon the wait without cancelling the socket write
+        // mid-frame (see AwaitFrameWriteAsync).
+        ValueTask write = HasQueuedFrameWrites
+            ? WriteCoalescedFramesHoldingLockAsync(queuedFrame, observation.WriteStartedCallback)
+            : WriteFrameHoldingLockAsync(
+                serializedArray,
+                serializedLength,
+                clearSerializedArray,
+                observation.WriteStartedCallback);
         if (write.IsCompletedSuccessfully)
         {
             // The socket accepted the whole frame synchronously: nothing to time out or abandon.
@@ -2848,19 +2881,6 @@ public sealed partial class KafkaConnection :
         await AwaitFrameWriteAsync(write.AsTask(), correlationId, callerOwnsTimeout,
             observation.WhileWriting(cancellationToken),
             (request as ProduceRequest)?.SenderShutdownToken ?? CancellationToken.None).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Acquires <see cref="_writeLock"/>, without an async state machine when it is free. The
-    /// lock is never disposed, so there is no <see cref="ObjectDisposedException"/> to translate.
-    /// A cancelled token fails even when the lock is free, as <see cref="SemaphoreSlim.WaitAsync(CancellationToken)"/> does.
-    /// </summary>
-    private ValueTask AcquireWriteLockAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return _writeLock.Wait(0, CancellationToken.None)
-            ? ValueTask.CompletedTask
-            : new ValueTask(_writeLock.WaitAsync(cancellationToken));
     }
 
     /// <summary>
@@ -3157,7 +3177,7 @@ public sealed partial class KafkaConnection :
             }
 
             frame.Return();
-            SemaphoreHelper.ReleaseSafely(_writeLock);
+            ReleaseWriteLock();
         }
     }
 
@@ -3204,7 +3224,7 @@ public sealed partial class KafkaConnection :
         finally
         {
             DekafPools.SerializationBuffers.Return(serializedData, clearArray: clearArray);
-            SemaphoreHelper.ReleaseSafely(_writeLock);
+            ReleaseWriteLock();
         }
     }
 
@@ -5786,6 +5806,12 @@ public sealed partial class KafkaConnection :
         } = new(MaximumSegmentsPerSend);
 
         public bool HasPendingSegments => _pendingSegmentIndex < PendingSegments.Count;
+
+        /// <summary>Pending segments sent completely since <see cref="BeginPendingSend"/>.</summary>
+        public int PendingSegmentIndex => _pendingSegmentIndex;
+
+        /// <summary>Exclusive end, in <see cref="PendingSegments"/>, of the loaded <see cref="SendWindow"/>.</summary>
+        public int SendWindowEndSegment => Math.Min(PendingSegments.Count, _pendingSegmentIndex + MaximumSegmentsPerSend);
 
         public void EnsurePendingSegmentCapacity(int capacity)
         {

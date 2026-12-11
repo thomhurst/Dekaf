@@ -195,15 +195,12 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         using var testTimeout = new CancellationTokenSource(s_testTimeout);
         CancellationToken cancellationToken = testTimeout.Token;
         string topic = await kafka.CreateTestTopicAsync();
+        string transactionalId = $"network-fault-init-{Guid.NewGuid():N}";
         var maxBlock = TimeSpan.FromSeconds(3);
+        await WarmTransactionCoordinatorAsync(transactionalId, cancellationToken);
 
-        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
-            .WithBootstrapServers(kafka.ProducerBootstrapServers)
-            .WithTransactionalId($"network-fault-init-{Guid.NewGuid():N}")
-            .WithMaxBlock(maxBlock)
-            .WithAcks(Acks.All)
-            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
-            .BuildAsync(cancellationToken);
+        await using IKafkaProducer<string, string> producer = await CreateTransactionalProducerAsync(
+            transactionalId, maxBlock, cancellationToken);
 
         try
         {
@@ -244,6 +241,7 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         var maxBlock = TimeSpan.FromSeconds(3);
         string[] firstTransaction = ["first-0", "first-1", "first-2"];
         string[] secondTransaction = ["second-0", "second-1", "second-2"];
+        await WarmTransactionCoordinatorAsync(transactionalId, cancellationToken);
 
         await using (IKafkaProducer<string, string> producer = await CreateTransactionalProducerAsync(transactionalId, maxBlock, cancellationToken))
         {
@@ -373,6 +371,23 @@ public sealed class ProducerNetworkFaultTests(TransactionFaultKafkaContainer kaf
         }
 
         return Task.WhenAll(sends);
+    }
+
+    /// <summary>
+    /// Initializes <paramref name="transactionalId"/> once with the default max.block.ms, before
+    /// the test's own producer runs on a few seconds. The first transactional request after the
+    /// container starts can wait for <c>__transaction_state</c> to be created and its partition to
+    /// load, and until then the coordinator answers NOT_COORDINATOR or COORDINATOR_LOAD_IN_PROGRESS;
+    /// that wait must not spend the budget the test measures. The test's producer fences this one.
+    /// </summary>
+    private async Task WarmTransactionCoordinatorAsync(string transactionalId, CancellationToken cancellationToken)
+    {
+        await using IKafkaProducer<string, string> warmupProducer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(kafka.ProducerBootstrapServers)
+            .WithTransactionalId(transactionalId)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync(cancellationToken);
+        await warmupProducer.InitTransactionsAsync(cancellationToken);
     }
 
     private async Task<IKafkaProducer<string, string>> CreateTransactionalProducerAsync(
