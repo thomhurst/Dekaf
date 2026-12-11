@@ -168,6 +168,18 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     private readonly MetadataManager _metadataManager;
     private readonly RecordAccumulator _accumulator;
     private readonly ProducerOptions _options;
+
+    /// <summary>
+    /// Records the per-batch steady-state transitions (C, S, G, W, R) in
+    /// <see cref="ReadyBatch.DiagTrace"/>. Each record is an <see cref="Interlocked"/> increment,
+    /// so it is off unless delivery diagnostics are enabled. Error and retry transitions are
+    /// always recorded. Tests that synchronize on these markers turn it on.
+    /// </summary>
+    internal bool TraceBatchLifecycle
+    {
+        get; set;
+    }
+
     private readonly CompressionCodecRegistry _compressionCodecs;
     private readonly PartitionInflightTracker _inflightTracker;
     private readonly Action<ReadyBatch, int>? _rerouteBatch;
@@ -1264,6 +1276,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         _metadataManager = metadataManager;
         _accumulator = accumulator;
         _options = options;
+        TraceBatchLifecycle = options.EnableDeliveryDiagnostics;
         _compressionCodecs = compressionCodecs;
         _inflightTracker = inflightTracker;
         _getProduceApiVersion = getProduceApiVersion;
@@ -2402,9 +2415,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         }
 
                         LogSendingCoalesced(_brokerId, coalescedCount);
-                        for (int si = 0; si < coalescedCount; si++)
+                        if (TraceBatchLifecycle)
                         {
-                            coalescedBatches[si].AppendDiag('S');
+                            for (int si = 0; si < coalescedCount; si++)
+                            {
+                                coalescedBatches[si].AppendDiag('S');
+                            }
                         }
 
                         if (_connectionCount == 1)
@@ -3435,7 +3451,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void AddCoalescedBatch(
+    private void AddCoalescedBatch(
         BatchReference batchRef,
         ReadyBatch[] coalescedBatches,
         int[] coalescedGenerations,
@@ -3444,7 +3460,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         int batchRequestBodySize)
     {
         ReadyBatch batch = batchRef.Batch;
-        batch.AppendDiag('C');
+        if (TraceBatchLifecycle)
+        {
+            batch.AppendDiag('C');
+        }
+
         coalescedBatches[coalescedCount] = batch;
         coalescedGenerations[coalescedCount] = batchRef.Generation;
         coalescedCount++;
@@ -4625,7 +4645,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
             try
             {
-                batch.AppendDiag('R');
+                if (TraceBatchLifecycle)
+                {
+                    batch.AppendDiag('R');
+                }
+
                 string expectedTopic = batch.TopicPartition.Topic;
                 int expectedPartition = batch.TopicPartition.Partition;
 
@@ -5638,9 +5662,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // Diagnostic: mark batches as having acquired a connection.
             // If orphan trace shows 'S' but no 'G' (Got connection), the hang is at
             // GetConnectionLeaseAtIndexAsync (connection creation or write lock contention).
-            for (int i = 0; i < count; i++)
+            if (TraceBatchLifecycle)
             {
-                batches[i].AppendDiag('G');
+                for (int i = 0; i < count; i++)
+                {
+                    batches[i].AppendDiag('G');
+                }
             }
 
             int apiVersion = EnsureApiVersion(connection);
@@ -5832,9 +5859,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                 // Diagnostic: mark batches as successfully pipelined to _pendingResponsesByConnection.
                 // If an orphan trace shows 'S' but no 'W' (Wire), the batch never reached here.
-                for (int i = 0; i < count; i++)
+                if (TraceBatchLifecycle)
                 {
-                    batches[i]?.AppendDiag('W');
+                    for (int i = 0; i < count; i++)
+                    {
+                        batches[i]?.AppendDiag('W');
+                    }
                 }
 
                 // Signal the send loop to wake up and poll when the response arrives.

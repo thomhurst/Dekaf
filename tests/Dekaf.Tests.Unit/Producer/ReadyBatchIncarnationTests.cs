@@ -166,6 +166,43 @@ public sealed class ReadyBatchIncarnationTests
     }
 
     [Test]
+    public async Task Initialize_AfterTerminalLifecycle_ResetsEveryLifecycleFlag()
+    {
+        // Initialize() resets the flags with plain writes and publishes them with the release
+        // write that clears _returnedToPool, so every flag a previous lifecycle set must read
+        // as fresh once the batch is live again.
+        var batch = new ReadyBatch();
+        var recordBatch = RecordBatch.RentFromPool();
+        recordBatch.Records = Array.Empty<Record>();
+        batch.Initialize(
+            new TopicPartition("first-topic", 0),
+            recordBatch,
+            completionSourcesArray: null,
+            completionSourcesCount: 0,
+            recordCount: 0,
+            dataSize: 100,
+            arena: BatchArena.RentOrCreate(128));
+        batch.MarkPreSerialized();
+        batch.CompleteSend(0, DateTimeOffset.UtcNow);
+        batch.TrySetMemoryReleased();
+        Interlocked.Exchange(ref batch._returnedToPool, 1);
+
+        InitializeBatch(batch, "second-topic", 1);
+
+        await Assert.That(batch.IsReturnedToPool).IsFalse();
+        await Assert.That(batch.IsSendCompleted).IsFalse();
+        await Assert.That(batch.IsPreSerialized).IsFalse();
+        await Assert.That(GetReadyBatchInt32(batch, "_cleanedUp")).IsEqualTo(0);
+        await Assert.That(GetReadyBatchInt32(batch, "_resourcesCleanedUp")).IsEqualTo(0);
+        await Assert.That(GetReadyBatchInt32(batch, "_activeResourcePins")).IsEqualTo(0);
+        await Assert.That(GetReadyBatchInt32(batch, "_completed")).IsEqualTo(0);
+        await Assert.That(GetReadyBatchInt32(batch, "_terminalBookkeepingCompleted")).IsEqualTo(1);
+        await Assert.That(GetReadyBatchInt32(batch, "_memoryReleased")).IsEqualTo(0);
+        await Assert.That(batch.TryAcquireResourcePin(batch.Generation)).IsTrue();
+        batch.ReleaseResourcePin();
+    }
+
+    [Test]
     public async Task PendingResponse_IsSameIncarnation_ReturnedToPool_ReturnsFalse()
     {
         ReadyBatch batch = CreateInitializedBatch();

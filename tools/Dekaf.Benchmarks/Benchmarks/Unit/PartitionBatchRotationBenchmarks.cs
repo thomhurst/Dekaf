@@ -2,6 +2,7 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Engines;
 using Dekaf.Producer;
 using Dekaf.Protocol;
+using Dekaf.Protocol.Records;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
@@ -9,6 +10,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// Measures one full batch rotation per operation: rent a pooled PartitionBatch, append a record,
 /// seal it into a ReadyBatch, complete the send and return both to their pools. This is the
 /// per-batch path of low-volume producers with LingerMs 0, where every record gets its own batch.
+/// <see cref="RecycleReadyBatch"/> isolates the ReadyBatch part of that rotation (rent, Initialize,
+/// CompleteSend, return), where Initialize resets the batch's lifecycle flags for its next use.
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 5)]
@@ -81,6 +84,30 @@ public class PartitionBatchRotationBenchmarks
         }
 
         return records;
+    }
+
+    [Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
+    public int RecycleReadyBatch()
+    {
+        int generation = 0;
+        for (int i = 0; i < OperationsPerInvoke; i++)
+        {
+            ReadyBatch ready = _readyBatchPool.Rent();
+            var recordBatch = RecordBatch.RentFromPool();
+            recordBatch.Records = [];
+            ready.Initialize(
+                _topicPartition,
+                recordBatch,
+                completionSourcesArray: null,
+                completionSourcesCount: 0,
+                recordCount: 0,
+                dataSize: _value.Length);
+            generation += ready.Generation;
+            ready.CompleteSend(0, DateTimeOffset.UnixEpoch);
+            _readyBatchPool.Return(ready);
+        }
+
+        return generation;
     }
 
     private int RotateOne()

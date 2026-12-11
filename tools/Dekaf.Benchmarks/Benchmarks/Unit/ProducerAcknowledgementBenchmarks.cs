@@ -1,23 +1,28 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Engines;
 using Dekaf.Compression;
 using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Producer;
+using Dekaf.Protocol.Records;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
 /// Builds a batch of awaited records and completes it as a <c>BrokerSender</c> does for a successful
-/// response, with and without the interceptor report. The private method is bound once through
-/// reflection, so the fixture compiles against revisions that do not expose it.
+/// response, with and without the interceptor report. <see cref="CoalesceBatches"/> adds ready batches
+/// to a produce request as the send loop's coalescing step does, with delivery diagnostics off. The
+/// private methods are bound once through reflection, so the fixture compiles against revisions that
+/// do not expose them or that declare them static.
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 5)]
 public class ProducerAcknowledgementBenchmarks
 {
     private const int RecordsPerBatch = 256;
+    private const int CoalescedPerRequest = 16;
 
     private readonly TopicPartition _topicPartition = new("acknowledgement", 0);
     private readonly ValueTaskSourcePool<RecordMetadata> _sourcePool = new();
@@ -29,6 +34,10 @@ public class ProducerAcknowledgementBenchmarks
     private RecordAccumulator _accumulator = null!;
     private BrokerSender _sender = null!;
     private Action<ReadyBatch, long, DateTimeOffset?> _complete = null!;
+    private AddCoalescedBatchCall _addCoalescedBatch = null!;
+    private readonly BrokerSender.BatchReference[] _coalesceInput = new BrokerSender.BatchReference[CoalescedPerRequest];
+    private readonly ReadyBatch[] _coalescedBatches = new ReadyBatch[CoalescedPerRequest];
+    private readonly int[] _coalescedGenerations = new int[CoalescedPerRequest];
     private long _acknowledged;
 
     [Params(false, true)]
@@ -74,6 +83,25 @@ public class ProducerAcknowledgementBenchmarks
         _complete = typeof(BrokerSender)
             .GetMethod("CompleteSendAndAcknowledge", BindingFlags.Instance | BindingFlags.NonPublic)!
             .CreateDelegate<Action<ReadyBatch, long, DateTimeOffset?>>(_sender);
+        MethodInfo addCoalescedBatch = typeof(BrokerSender)
+            .GetMethod("AddCoalescedBatch", BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic)!;
+        _addCoalescedBatch = addCoalescedBatch.IsStatic
+            ? addCoalescedBatch.CreateDelegate<AddCoalescedBatchCall>()
+            : addCoalescedBatch.CreateDelegate<AddCoalescedBatchCall>(_sender);
+        for (int i = 0; i < CoalescedPerRequest; i++)
+        {
+            ReadyBatch ready = _readyBatchPool.Rent();
+            var recordBatch = RecordBatch.RentFromPool();
+            recordBatch.Records = [];
+            ready.Initialize(
+                new TopicPartition("acknowledgement", i),
+                recordBatch,
+                completionSourcesArray: null,
+                completionSourcesCount: 0,
+                recordCount: 0,
+                dataSize: 64);
+            _coalesceInput[i] = new BrokerSender.BatchReference(ready, ready.Generation);
+        }
     }
 
     [Benchmark(OperationsPerInvoke = RecordsPerBatch)]
@@ -113,6 +141,22 @@ public class ProducerAcknowledgementBenchmarks
         return offsets + _acknowledged;
     }
 
+    [Benchmark(OperationsPerInvoke = CoalescedPerRequest)]
+    public long CoalesceBatches()
+    {
+        int count = 0;
+        long budgetUsed = 0;
+        for (int i = 0; i < CoalescedPerRequest; i++)
+        {
+            // A batch is re-initialized before each send, which clears its lifecycle trace. Clear
+            // it here too, so the trace counter cannot wrap however long the benchmark runs.
+            DiagTraceLength(_coalesceInput[i].Batch) = 0;
+            _addCoalescedBatch(_coalesceInput[i], _coalescedBatches, _coalescedGenerations, ref count, ref budgetUsed, 64);
+        }
+
+        return budgetUsed + count;
+    }
+
     [GlobalCleanup]
     public async Task Cleanup()
     {
@@ -122,4 +166,15 @@ public class ProducerAcknowledgementBenchmarks
         await _connectionPool.DisposeAsync();
         await _sourcePool.DisposeAsync();
     }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_diagTraceLen")]
+    private static extern ref int DiagTraceLength(ReadyBatch batch);
+
+    private delegate void AddCoalescedBatchCall(
+        BrokerSender.BatchReference batchRef,
+        ReadyBatch[] coalescedBatches,
+        int[] coalescedGenerations,
+        ref int coalescedCount,
+        ref long coalescedRequestBudgetUsed,
+        int batchRequestBodySize);
 }
