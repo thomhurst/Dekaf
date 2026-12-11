@@ -17296,7 +17296,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 // Samplers and Activity.Create copy the links during StartActivity, so a
                 // thread-local one-element array serves every traced record on this thread.
-                System.Diagnostics.ActivityLink[] links = s_consumeActivityLink ??= new System.Diagnostics.ActivityLink[1];
+                // Take it out of the slot while in use: a Sample callback that consumes from
+                // another consumer re-enters here and must not overwrite this record's link.
+                System.Diagnostics.ActivityLink[] links = s_consumeActivityLink ?? new System.Diagnostics.ActivityLink[1];
+                s_consumeActivityLink = null;
                 links[0] = new System.Diagnostics.ActivityLink(producerContext.Value);
                 try
                 {
@@ -17311,6 +17314,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 {
                     // Do not keep the producer's tracestate reachable from the thread.
                     links[0] = default;
+                    s_consumeActivityLink = links;
                 }
             }
             else

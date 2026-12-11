@@ -126,6 +126,45 @@ public sealed class ConsumeActivityTests
     }
 
     [Test]
+    public async Task StartConsumeActivity_NestedCallFromSampler_KeepsOuterProducerLink()
+    {
+        await using KafkaConsumer<string, string> consumer = CreateConsumer();
+        using var pending = PendingFetchData.Create("orders", partitionIndex: 0, batches: Array.Empty<RecordBatch>());
+        Header[] outer = [new("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"u8.ToArray())];
+        Header[] inner = [new("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"u8.ToArray())];
+        Activity? innerActivity = null;
+        bool nested = false;
+
+        // A sampler that consumes on the same thread re-enters StartConsumeActivity before the
+        // outer StartActivity has copied its links.
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == DekafDiagnostics.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+            {
+                if (!nested)
+                {
+                    nested = true;
+                    innerActivity = InvokeStartConsumeActivity(
+                        consumer, pending, inner, offset: 2, isTombstone: false, isProcessSpan: false);
+                }
+
+                return ActivitySamplingResult.AllData;
+            }
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        using Activity? outerActivity = InvokeStartConsumeActivity(
+            consumer, pending, outer, offset: 1, isTombstone: false, isProcessSpan: false);
+        using Activity? disposeInner = innerActivity;
+
+        await Assert.That(outerActivity!.Links.Single().Context.TraceId.ToHexString())
+            .IsEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
+        await Assert.That(innerActivity!.Links.Single().Context.TraceId.ToHexString())
+            .IsEqualTo("0af7651916cd43dd8448eb211c80319c");
+    }
+
+    [Test]
     public async Task StartConsumeActivity_WithCallerActivity_StartsRootSpanAndRestoresCurrent()
     {
         using ActivityListener listener = CreateListener();
