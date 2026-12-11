@@ -147,6 +147,12 @@ internal sealed class ClientTelemetryMetricCollector
     /// </summary>
     internal void Subscribe(IReadOnlyList<string> prefixes, bool? deltaTemporality = null)
     {
+        // Disable is terminal: a later subscription must not recreate measurements.
+        if (IsDisabled)
+        {
+            return;
+        }
+
         ShareConsumerMetrics?.Subscribe(prefixes);
         StandardMetrics?.Subscribe(prefixes, GetConnectionCreationTotal());
 
@@ -171,13 +177,44 @@ internal sealed class ClientTelemetryMetricCollector
             };
         }
 
+        // A half that the previous mask did not update holds samples from before it stopped
+        // (or none). Clear it before recording into it again, so the push reads only samples
+        // taken from this subscription on. Recorders still on the previous mask do not touch it.
+        int previous = Volatile.Read(ref _activeMetrics);
+        ActiveMetrics staleLatency = StaleHalves(previous, (int)active, ActiveMetrics.NodeRequestLatency);
+        if (staleLatency != ActiveMetrics.None)
+        {
+            foreach (KeyValuePair<int, NodeRequestLatency> latency in _nodeRequestLatencies)
+            {
+                latency.Value.Reset(staleLatency);
+            }
+        }
+
+        ActiveMetrics staleThrottle = StaleHalves(previous, (int)active, ActiveMetrics.BrokerThrottle);
+        if (staleThrottle != ActiveMetrics.None)
+        {
+            _brokerThrottleMeasurements.Reset(staleThrottle);
+        }
+
         // Disable is terminal. The exchange fences the store before the flag read, so a
         // subscription that races Disable cannot leave recording enabled.
         Interlocked.Exchange(ref _activeMetrics, (int)active);
         if (IsDisabled)
         {
             Volatile.Write(ref _activeMetrics, (int)ActiveMetrics.None);
+            ShareConsumerMetrics?.Disable();
+            StandardMetrics?.Disable();
         }
+    }
+
+    private static ActiveMetrics StaleHalves(int previous, int next, ActiveMetrics metric)
+    {
+        const ActiveMetrics Halves = ActiveMetrics.Cumulative | ActiveMetrics.Delta;
+        ActiveMetrics read = ((ActiveMetrics)next & metric) != 0 ? (ActiveMetrics)next & Halves : ActiveMetrics.None;
+        ActiveMetrics updated = ((ActiveMetrics)previous & metric) != 0
+            ? (ActiveMetrics)previous & Halves
+            : ActiveMetrics.None;
+        return read & ~updated;
     }
 
     internal void Disable()
@@ -625,8 +662,9 @@ internal sealed class ClientTelemetryMetricCollector
 
     /// <summary>
     /// Built-in measurements a push can read. A subscription selects one temporality half; the
-    /// unread half is not updated, so after a temporality change the newly read average and
-    /// maximum gauges cover samples from that change on.
+    /// unread half is not updated. <see cref="Subscribe"/> clears a half before it is read again,
+    /// so after a temporality change the newly read average and maximum gauges cover samples
+    /// from that change on.
     /// </summary>
     [Flags]
     private enum ActiveMetrics
@@ -646,8 +684,10 @@ internal sealed class ClientTelemetryMetricCollector
         private long _deltaCount;
         private long _deltaTotal;
         private long _deltaMax;
+        // Lifetime maximum for delivery diagnostics, independent of which samples a push reads.
+        private long _maxObserved;
 
-        public long MaxObserved => Volatile.Read(ref _max);
+        public long MaxObserved => Volatile.Read(ref _maxObserved);
 
         public void Record(int throttleTimeMs, int active)
         {
@@ -664,8 +704,11 @@ internal sealed class ClientTelemetryMetricCollector
 
             if (throttleTimeMs > 0)
             {
-                // The cumulative maximum also serves delivery diagnostics, so it is always kept.
-                AtomicMax(ref _max, throttleTimeMs);
+                AtomicMax(ref _maxObserved, throttleTimeMs);
+                if ((active & (int)ActiveMetrics.Cumulative) != 0)
+                {
+                    AtomicMax(ref _max, throttleTimeMs);
+                }
             }
 
             if ((active & (int)ActiveMetrics.Delta) != 0)
@@ -681,7 +724,24 @@ internal sealed class ClientTelemetryMetricCollector
 
         public void RecordMaxObserved(int throttleTimeMs)
         {
-            AtomicMax(ref _max, throttleTimeMs);
+            AtomicMax(ref _maxObserved, throttleTimeMs);
+        }
+
+        public void Reset(ActiveMetrics halves)
+        {
+            if ((halves & ActiveMetrics.Cumulative) != 0)
+            {
+                Volatile.Write(ref _count, 0);
+                Volatile.Write(ref _total, 0);
+                Volatile.Write(ref _max, 0);
+            }
+
+            if ((halves & ActiveMetrics.Delta) != 0)
+            {
+                Volatile.Write(ref _deltaCount, 0);
+                Volatile.Write(ref _deltaTotal, 0);
+                Volatile.Write(ref _deltaMax, 0);
+            }
         }
 
         public BrokerThrottleSnapshot CollectCumulative()
@@ -739,6 +799,23 @@ internal sealed class ClientTelemetryMetricCollector
                 Interlocked.Increment(ref _deltaCount);
                 Interlocked.Add(ref _deltaTotalTimestampTicks, elapsedTimestampTicks);
                 AtomicMax(ref _deltaMaxTimestampTicks, elapsedTimestampTicks);
+            }
+        }
+
+        public void Reset(ActiveMetrics halves)
+        {
+            if ((halves & ActiveMetrics.Cumulative) != 0)
+            {
+                Volatile.Write(ref _count, 0);
+                Volatile.Write(ref _totalTimestampTicks, 0);
+                Volatile.Write(ref _maxTimestampTicks, 0);
+            }
+
+            if ((halves & ActiveMetrics.Delta) != 0)
+            {
+                Volatile.Write(ref _deltaCount, 0);
+                Volatile.Write(ref _deltaTotalTimestampTicks, 0);
+                Volatile.Write(ref _deltaMaxTimestampTicks, 0);
             }
         }
 
