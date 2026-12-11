@@ -185,12 +185,15 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : KafkaIntegrationTest
     }
 
     /// <summary>
-    /// #5071: a transaction that registers every record before awaiting any of them must not have
-    /// its first record sealed and sent alone. Two transactions in a row check that every
-    /// transaction start re-arms the deferral, and that the pipelined records still commit once.
+    /// #5071: a transaction that registers every record before awaiting any of them lets its first
+    /// record linger with the rest of the burst instead of sealing it alone. Two transactions in a
+    /// row run through the per-transaction deferral against a real broker, and every pipelined
+    /// record must commit exactly once. The append decision itself is pinned deterministically, with
+    /// the sender loops stopped, by AppLimitedLingerBypassTests; asserting it here would race the
+    /// linger loop, which may seal the record after the awaited linger window (at most 2 ms).
     /// </summary>
     [Test]
-    public async Task Transaction_PipelinedRecords_FirstRecordIsNotSentAlone()
+    public async Task Transaction_PipelinedRecords_CommitExactlyOnce()
     {
         const int PartitionCount = 3;
         const int RecordsPerTransaction = 30;
@@ -208,7 +211,6 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : KafkaIntegrationTest
             .BuildAsync();
 
         await producer.InitTransactionsAsync();
-        RecordAccumulator accumulator = ((KafkaProducer<string, string>)producer).RecordAccumulator;
 
         // Caches the topic metadata, so the measured produces append synchronously, as in a
         // steady-state transaction loop, instead of waiting for a metadata fetch first.
@@ -223,13 +225,7 @@ public class TransactionV2Tests(KafkaTestContainer kafka) : KafkaIntegrationTest
             await using ITransaction<string, string> transaction = producer.BeginTransaction();
             var deliveries = new ValueTask<RecordMetadata>[RecordsPerTransaction];
 
-            deliveries[0] = transaction.ProduceAsync(topic, $"k-{txn}-0", $"v-{txn}-0", CancellationToken.None);
-
-            // Before #5071 the app-limited bypass sealed this sole awaited record at append.
-            await Assert.That(accumulator.UnsealedBatchCount).IsEqualTo(1)
-                .Because("the transaction's first record must linger for the rest of the burst");
-
-            for (int i = 1; i < RecordsPerTransaction; i++)
+            for (int i = 0; i < RecordsPerTransaction; i++)
             {
                 deliveries[i] = transaction.ProduceAsync(topic, $"k-{txn}-{i}", $"v-{txn}-{i}", CancellationToken.None);
             }
