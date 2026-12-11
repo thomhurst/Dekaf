@@ -30,8 +30,8 @@ namespace Dekaf.Networking;
 /// </remarks>
 public sealed partial class KafkaConnection
 {
-    // Bounds one gathered send, so a lock holder under sustained contention hands the lock on
-    // instead of draining arrivals indefinitely.
+    // Bounds one gathered send, the lock holder's own frame included, so a lock holder under
+    // sustained contention hands the lock on instead of draining arrivals indefinitely.
     internal const int MaxCoalescedFrameWrites = 64;
 
     private readonly ConcurrentQueue<QueuedFrameWrite> _queuedFrameWrites = new();
@@ -187,8 +187,10 @@ public sealed partial class KafkaConnection
     /// <summary>
     /// Writes the lock holder's frame together with the frames queued behind it in one gathered
     /// send, completes the queued writers, then releases or hands on the lock. Like
-    /// <see cref="WriteFrameHoldingLockAsync"/>, the socket write is not cancellable; a failure
-    /// aborts the connection and fails every frame in the send.
+    /// <see cref="WriteFrameHoldingLockAsync"/>, the socket write is not cancellable. Each frame's
+    /// write-started callback runs just before the first socket call that carries the frame. A
+    /// failure aborts the connection and fails every frame not yet completely written; frames
+    /// that were completely written before it succeed, as they would have on their own.
     /// </summary>
     private async ValueTask WriteCoalescedFramesHoldingLockAsync(QueuedFrame ownFrame, Action? requestWriteStarted)
     {
@@ -196,10 +198,13 @@ public sealed partial class KafkaConnection
         SocketScatterGatherSender? sender = null;
         bool senderClaimed = false;
         Exception? failure = null;
+        int ownSegmentCount = ownFrame.SegmentCount;
+        // Pending segments completely sent so far; frames ending at or before it are written.
+        int writtenSegmentEnd = 0;
         try
         {
-            int segmentCount = ownFrame.SegmentCount;
-            while (batch.Count < MaxCoalescedFrameWrites
+            int segmentCount = ownSegmentCount;
+            while (batch.Count < MaxCoalescedFrameWrites - 1
                 && _queuedFrameWrites.TryDequeue(out QueuedFrameWrite? entry))
             {
                 Interlocked.Decrement(ref _queuedFrameWriteCount);
@@ -207,6 +212,7 @@ public sealed partial class KafkaConnection
                 {
                     batch.Add(entry);
                     segmentCount += entry.Frame.SegmentCount;
+                    entry.EndSegment = segmentCount;
                 }
                 else
                 {
@@ -239,16 +245,24 @@ public sealed partial class KafkaConnection
                 batch[i].Frame.AddSegments(pendingSegments);
             }
 
+            // The holder's frame starts at segment 0, so the first send always carries it.
             requestWriteStarted?.Invoke();
-            for (int i = 0; i < batch.Count; i++)
-            {
-                batch[i].WriteStarted?.Invoke();
-            }
-
+            int startedFrames = 0;
             sender.BeginPendingSend();
             while (sender.HasPendingSegments)
             {
                 sender.LoadSendWindow();
+
+                // A queued frame starts where the previous one ends. Signal it only once a send
+                // window reaches it, so a failure before then leaves it provably unsent.
+                int windowEnd = sender.SendWindowEndSegment;
+                while (startedFrames < batch.Count
+                    && (startedFrames == 0 ? ownSegmentCount : batch[startedFrames - 1].EndSegment) < windowEnd)
+                {
+                    batch[startedFrames].WriteStarted?.Invoke();
+                    startedFrames++;
+                }
+
                 int bytesSent = await sender.SendAsync(socket).ConfigureAwait(false);
                 if (bytesSent <= 0)
                 {
@@ -256,6 +270,7 @@ public sealed partial class KafkaConnection
                 }
 
                 sender.ConsumeSentBytes(bytesSent);
+                writtenSegmentEnd = sender.PendingSegmentIndex;
             }
 
             if (batch.Count > 0)
@@ -268,7 +283,13 @@ public sealed partial class KafkaConnection
         {
             failure = ex;
             AbortConnection(DisconnectReason.IoError);
-            throw;
+
+            // The holder's own frame went out whole before a later frame failed: its write
+            // succeeded, as it would have without the queued frames behind it.
+            if (writtenSegmentEnd < ownSegmentCount)
+            {
+                throw;
+            }
         }
         finally
         {
@@ -293,7 +314,7 @@ public sealed partial class KafkaConnection
             for (int i = 0; i < batch.Count; i++)
             {
                 QueuedFrameWrite entry = batch[i];
-                if (failure is null)
+                if (failure is null || entry.EndSegment <= writtenSegmentEnd)
                 {
                     entry.SignalWritten();
                 }
@@ -402,6 +423,15 @@ public sealed partial class KafkaConnection
         public Action? WriteStarted
         {
             get; private set;
+        }
+
+        /// <summary>
+        /// Exclusive end of this frame in the gathered send's pending segments. Set and read only
+        /// by the write-lock holder that claimed the frame.
+        /// </summary>
+        public int EndSegment
+        {
+            get; set;
         }
 
         public void Prepare(QueuedFrame frame, Action? writeStarted, CancellationToken cancellationToken)

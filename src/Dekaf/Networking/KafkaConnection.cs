@@ -5745,6 +5745,12 @@ public sealed partial class KafkaConnection :
 
         public bool HasPendingSegments => _pendingSegmentIndex < PendingSegments.Count;
 
+        /// <summary>Pending segments sent completely since <see cref="BeginPendingSend"/>.</summary>
+        public int PendingSegmentIndex => _pendingSegmentIndex;
+
+        /// <summary>Exclusive end, in <see cref="PendingSegments"/>, of the loaded <see cref="SendWindow"/>.</summary>
+        public int SendWindowEndSegment => Math.Min(PendingSegments.Count, _pendingSegmentIndex + MaximumSegmentsPerSend);
+
         public void EnsurePendingSegmentCapacity(int capacity)
         {
             if (PendingSegments.Capacity < capacity)

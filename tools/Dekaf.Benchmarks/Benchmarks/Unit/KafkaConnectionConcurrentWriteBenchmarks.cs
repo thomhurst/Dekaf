@@ -20,6 +20,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// <remarks>
 /// Each invocation starts the writers on the thread pool and waits for all of them; that
 /// harness cost is the same on every revision and amortized over <see cref="TotalWrites"/>.
+/// Writes go through the caller-timeout overload with a cancellable token, as the producer's
+/// sender issues them, so a contended write pays for its cancellation registration.
 /// </remarks>
 [MemoryDiagnoser]
 [ShortRunJob]
@@ -30,6 +32,7 @@ public class KafkaConnectionConcurrentWriteBenchmarks
 
     private TcpListener _listener = null!;
     private CancellationTokenSource _serverCancellation = null!;
+    private CancellationTokenSource _writeCancellation = null!;
     private Task _serverTask = null!;
     private KafkaConnection _connection = null!;
     private ProduceRequest _request = null!;
@@ -56,6 +59,7 @@ public class KafkaConnectionConcurrentWriteBenchmarks
         _listener.Start();
         int port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _serverCancellation = new CancellationTokenSource();
+        _writeCancellation = new CancellationTokenSource();
         _serverTask = RunServerAsync(_serverCancellation.Token);
 
         _connection = new KafkaConnection(1, IPAddress.Loopback.ToString(), port, "benchmark-client");
@@ -118,13 +122,18 @@ public class KafkaConnectionConcurrentWriteBenchmarks
         }
 
         _serverCancellation.Dispose();
+        _writeCancellation.Dispose();
     }
 
     private async Task WriteLoopAsync()
     {
+        CancellationToken cancellationToken = _writeCancellation.Token;
         for (int i = 0; i < _writesPerWriter; i++)
         {
-            await _connection.SendFireAndForgetAsync<ProduceRequest, ProduceResponse>(_request, ProduceVersion)
+            await _connection.SendFireAndForgetWithCallerTimeoutAsync<ProduceRequest, ProduceResponse>(
+                    _request,
+                    ProduceVersion,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
     }

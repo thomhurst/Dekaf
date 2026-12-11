@@ -271,6 +271,78 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    [NotInParallel]
+    [Timeout(30_000)]
+    public async Task GatheredSend_FailsInLaterSendWindow_StartsFramesPerWindowAndKeepsWrittenFramesSuccessful(
+        CancellationToken cancellationToken)
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        try
+        {
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            Task<TcpClient> acceptTask = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+            var connection = new KafkaConnection(IPAddress.Loopback.ToString(), port);
+            await connection.ConnectAsync(cancellationToken);
+            using TcpClient serverClient = await acceptTask.ConfigureAwait(false);
+            NetworkStream serverStream = serverClient.GetStream();
+
+            using var holder = new WriteLockHolder(connection, CreateFireAndForgetRequest(
+                CreatePreparedBatch(CreatePayload(100, seed: 60), CompressionType.None)));
+            await holder.WaitUntilHeldAsync(cancellationToken);
+
+            // The first queued writer is handed the lock and sends its own contiguous frame
+            // (segment 0) with the fillers (segments 1 to 15), which fill the first send window.
+            const int WindowFrames = KafkaConnection.SocketScatterGatherSender.MaximumSegmentsPerSend;
+            var written = new Task[WindowFrames];
+            for (int i = 0; i < written.Length; i++)
+            {
+                written[i] = connection.SendFireAndForgetAsync<ProduceRequest, ProduceResponse>(
+                    CreateFireAndForgetRequest(CreatePreparedBatch(CreatePayload(150 + i, seed: 61 + i), CompressionType.None)),
+                    CoalescingApiVersion,
+                    cancellationToken).AsTask();
+                await WaitForQueuedWritesAsync(connection, i + 1, cancellationToken);
+            }
+
+            // Segment 16: only the second send window carries this frame.
+            using var lateFrame = new WriteLockHolder(connection, CreateFireAndForgetRequest(
+                CreatePreparedBatch(CreatePayload(120, seed: 90), CompressionType.None)));
+            await WaitForQueuedWritesAsync(connection, WindowFrames + 1, cancellationToken);
+
+            holder.Release();
+            await holder.WriteCompleted.WaitAsync(cancellationToken);
+            await lateFrame.WaitUntilHeldAsync(cancellationToken);
+
+            // The late frame's write-started callback runs only after the first window went out.
+            for (int i = 0; i < WindowFrames + 1; i++)
+            {
+                await ReadRequestFrameAsync(serverStream, cancellationToken);
+            }
+
+            await Assert.That(written.Any(static write => write.IsCompleted)).IsFalse();
+
+            // Disposal closes the socket under the stalled second window, so its send fails.
+            KafkaConnection.PendingRequestDrainStartedTestHook = lateFrame.Release;
+            Task disposeTask = connection.DisposeAsync().AsTask();
+
+            await Assert.That(async () => await lateFrame.WriteCompleted).ThrowsException();
+            foreach (Task write in written)
+            {
+                await write.WaitAsync(cancellationToken);
+            }
+
+            await Assert.That(connection.QueuedFrameWriteCount).IsEqualTo(0);
+            await disposeTask.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            KafkaConnection.PendingRequestDrainStartedTestHook = null;
+            listener.Stop();
+        }
+    }
+
+    [Test]
     [Timeout(60_000)]
     public async Task ConcurrentWriters_ManyThreads_EveryFrameArrivesWhole(CancellationToken cancellationToken)
     {
@@ -419,10 +491,11 @@ public sealed partial class KafkaConnectionTests
             _release.Set();
         }
 
+        // Only releases: a write-started callback may still be about to wait on the event, so it
+        // is never disposed. It allocates no wait handle unless one is requested.
         public void Dispose()
         {
             _release.Set();
-            _release.Dispose();
         }
     }
 }
