@@ -4171,6 +4171,87 @@ public class RecordAccumulatorTests
     }
 
     [Test]
+    public async Task ReadyBatch_WaitForPreSerialization_BlocksUntilQueuedWorkRuns()
+    {
+        // A long wait must block on a task, not spin, so the thread pool sees the blocked worker
+        // and can still run the queued work. The waiter must wake once the work completes.
+        ProducerOptions options = CreateTestOptions();
+        var accumulator = new RecordAccumulator(options);
+        var pool = new ValueTaskSourcePool<RecordMetadata>();
+
+        try
+        {
+            ReadyBatch batch = CreateTestReadyBatch(pool, new TopicPartition("test-topic", 0));
+
+            // A cleaned-up batch makes the work end at its resource pin, without publishing.
+            batch.TryFail(new InvalidOperationException("test"));
+            batch.PreparePreSerialization(accumulator, senderWakeup: null);
+
+            Task waiter = StartDedicatedThread(batch.WaitForPreSerializationIfStarted);
+            await TestWait.UntilAsync(() => batch.HasBlockedPreSerializationWaiterForTest, TimeSpan.FromSeconds(5));
+            await Assert.That(waiter.IsCompleted).IsFalse();
+
+            batch.StartPreSerialization();
+
+            await waiter.WaitAsync(TimeSpan.FromSeconds(5));
+            await Assert.That(batch.HasBlockedPreSerializationWaiterForTest).IsFalse();
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+            await pool.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task ReadyBatch_WaitForPreSerialization_WakesWhenUnqueuedWorkIsCleared()
+    {
+        ProducerOptions options = CreateTestOptions();
+        var accumulator = new RecordAccumulator(options);
+        var pool = new ValueTaskSourcePool<RecordMetadata>();
+
+        try
+        {
+            ReadyBatch batch = CreateTestReadyBatch(pool, new TopicPartition("test-topic", 0));
+            batch.PreparePreSerialization(accumulator, senderWakeup: null);
+
+            Task waiter = StartDedicatedThread(batch.WaitForPreSerializationIfStarted);
+            await TestWait.UntilAsync(() => batch.HasBlockedPreSerializationWaiterForTest, TimeSpan.FromSeconds(5));
+
+            batch.ClearUnstartedPreSerialization();
+
+            await waiter.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            await accumulator.DisposeAsync();
+            await pool.DisposeAsync();
+        }
+    }
+
+    private static Task StartDedicatedThread(Action action)
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+                completion.SetResult();
+            }
+            catch (Exception ex)
+            {
+                completion.SetException(ex);
+            }
+        })
+        {
+            IsBackground = true,
+        };
+        thread.Start();
+        return completion.Task;
+    }
+
+    [Test]
     public async Task ReadyBatch_AfterReset_CompleteSendIsNoOp()
     {
         // Regression test: after a batch is cleaned up, returned to pool, and Reset()

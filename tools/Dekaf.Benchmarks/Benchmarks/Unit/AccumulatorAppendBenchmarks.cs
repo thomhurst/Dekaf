@@ -1,7 +1,10 @@
 using System.Text;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Engines;
+using Dekaf.Compression;
+using Dekaf.Compression.Lz4;
 using Dekaf.Producer;
+using Dekaf.Protocol.Records;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
@@ -20,6 +23,7 @@ public class AccumulatorAppendBenchmarks
     private RecordAccumulator _secondAccumulator = null!;
     private RecordAccumulator _rotationAccumulator = null!;
     private RecordAccumulator _recordLimitRotationAccumulator = null!;
+    private RecordAccumulator _compressedRotationAccumulator = null!;
     private byte[] _keyBytes = null!;
     private byte[] _valueBytes = null!;
     private CancellationTokenSource _drainerCts = null!;
@@ -87,10 +91,25 @@ public class AccumulatorAppendBenchmarks
         };
         typeof(ProducerOptions).GetProperty("MaxBufferedRecords")?.SetValue(recordLimitOptions, 1_000);
         _recordLimitRotationAccumulator = new RecordAccumulator(recordLimitOptions);
+        // The same rotation with LZ4: every sealed batch is compressed on the thread pool before
+        // it is published.
+        var compressionCodecs = new CompressionCodecRegistry();
+        compressionCodecs.AddLz4();
+        _compressedRotationAccumulator = new RecordAccumulator(
+            new ProducerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                BatchSize = MessageSize + 128,
+                BufferMemory = 256L * 1024 * 1024,
+                LingerMs = 0,
+                CompressionType = CompressionType.Lz4,
+            },
+            compressionCodecs);
         for (int i = 0; i < 10_000; i++)
         {
             AppendAndRecycleOneBatch(_rotationAccumulator, ts);
             AppendAndRecycleOneBatch(_recordLimitRotationAccumulator, ts);
+            AppendAndRecycleOneCompressedBatch(ts);
         }
 
         // Start background drainer to prevent buffer from filling
@@ -112,6 +131,7 @@ public class AccumulatorAppendBenchmarks
         await _secondAccumulator.DisposeAsync().ConfigureAwait(false);
         await _rotationAccumulator.DisposeAsync().ConfigureAwait(false);
         await _recordLimitRotationAccumulator.DisposeAsync().ConfigureAwait(false);
+        await _compressedRotationAccumulator.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -193,6 +213,51 @@ public class AccumulatorAppendBenchmarks
         for (int i = 0; i < 100; i++)
         {
             AppendAndRecycleOneBatch(_recordLimitRotationAccumulator, ts);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="AppendRotatingBatches"/> with LZ4 compression. Each sealed batch is compressed on
+    /// the thread pool before it is published, so an operation also covers sealing a batch that will
+    /// be compressed and scheduling its compression. It waits for each sealed batch, so the
+    /// thread-pool hop is part of the operation.
+    /// </summary>
+    [Benchmark(OperationsPerInvoke = 100)]
+    public void AppendRotatingCompressedBatches()
+    {
+        long ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        for (int i = 0; i < 100; i++)
+        {
+            AppendAndRecycleOneCompressedBatch(ts);
+        }
+    }
+
+    private void AppendAndRecycleOneCompressedBatch(long ts)
+    {
+        RecordAccumulator accumulator = _compressedRotationAccumulator;
+        AwaitSync(accumulator.AppendFromSpansAsync(
+            "bench-topic", 0, ts,
+            _keyBytes, false, _valueBytes, false,
+            null, 0, null, CancellationToken.None));
+
+        // A sealed batch is published once its compression finishes on the thread pool.
+        var spinner = new SpinWait();
+        while (true)
+        {
+            while (accumulator.TryDrainPublishedBatch(out ReadyBatch? batch))
+            {
+                accumulator.ReleaseBatchMemory(batch);
+                batch.CompleteSend(0, DateTimeOffset.UnixEpoch);
+                accumulator.OnBatchExitsPipeline(batch);
+                accumulator.ReturnReadyBatch(batch);
+            }
+
+            if (accumulator.InFlightBatchCount == 0)
+            {
+                return;
+            }
+
+            spinner.SpinOnce(sleep1Threshold: -1);
         }
     }
 

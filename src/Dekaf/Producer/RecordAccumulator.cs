@@ -3439,9 +3439,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 }
                 else
                 {
-                    child.SetPreSerializationTask(reenqueue
-                        ? CreatePreSerializationTask(child)
-                        : CreateSenderRetryPreSerializationTask(child, senderWakeup!));
+                    child.PreparePreSerialization(this, reenqueue ? null : senderWakeup!);
                 }
 
                 splitBatches.Add(child);
@@ -3549,7 +3547,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         foreach (ReadyBatch batch in batches)
         {
-            batch.ClearUnstartedPreSerializationTask();
+            batch.ClearUnstartedPreSerialization();
             batch.TrySetMemoryReleased();
             batch.TryAbandonForSplit(batch.Generation);
             ReturnReadyBatch(batch);
@@ -7390,7 +7388,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     }
                     else
                     {
-                        readyBatch.SetPreSerializationTask(CreatePreSerializationTask(readyBatch));
+                        readyBatch.PreparePreSerialization(this, senderWakeup: null);
                     }
                 }
             }
@@ -7785,16 +7783,16 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
     /// <summary>
     /// Fails a batch that was completed (sealed) but never enqueued or published, because disposal
-    /// or a transaction abort rejected it first. With compression on, completion created its
-    /// pre-serialization task but only publication starts it; <c>Fail</c> waits for a task it
-    /// believes started, so the unstarted task is cleared first or the wait never ends. The batch
+    /// or a transaction abort rejected it first. With compression on, completion prepared its
+    /// pre-serialization but only publication queues it; <c>Fail</c> waits for pre-serialization it
+    /// believes started, so the unqueued work is cleared first or the wait never ends. The batch
     /// was never handed to anyone, so it goes back to the pool. Error paths only.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void FailUnpublishedCompletedBatch(ReadyBatch batch, Exception exception)
     {
         BeforeFailUnpublishedCompletedBatchForTest?.Invoke();
-        batch.ClearUnstartedPreSerializationTask();
+        batch.ClearUnstartedPreSerialization();
         ReleaseUntrackedBudget(batch);
         FailBatchAndCleanup(
             batch,
@@ -7907,7 +7905,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        readyBatch.StartPreSerializationTask();
+        readyBatch.StartPreSerialization();
     }
 
     private static void StartSenderRetryPreSerialization(ReadyBatch readyBatch, Action senderWakeup)
@@ -7918,41 +7916,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return;
         }
 
-        readyBatch.StartPreSerializationTask();
+        readyBatch.StartPreSerialization();
     }
 
-    private Task CreatePreSerializationTask(ReadyBatch readyBatch)
-    {
-        int generation = readyBatch.Generation;
-        return new Task(
-            static state =>
-            {
-                var workItem = (PreSerializationWorkItem)state!;
-                workItem.Accumulator.PreSerializeAndPublishBatch(workItem.Batch, workItem.Generation);
-            },
-            new PreSerializationWorkItem(this, readyBatch, generation),
-            CancellationToken.None,
-            TaskCreationOptions.DenyChildAttach);
-    }
-
-    private Task CreateSenderRetryPreSerializationTask(ReadyBatch readyBatch, Action senderWakeup)
-    {
-        int generation = readyBatch.Generation;
-        return new Task(
-            static state =>
-            {
-                var workItem = (SenderRetryPreSerializationWorkItem)state!;
-                workItem.Accumulator.PreSerializeSenderRetryBatch(
-                    workItem.Batch,
-                    workItem.Generation,
-                    workItem.SenderWakeup);
-            },
-            new SenderRetryPreSerializationWorkItem(this, readyBatch, generation, senderWakeup),
-            CancellationToken.None,
-            TaskCreationOptions.DenyChildAttach);
-    }
-
-    private void PreSerializeAndPublishBatch(ReadyBatch readyBatch, int generation)
+    internal void PreSerializeAndPublishBatch(ReadyBatch readyBatch, int generation)
     {
         if (PrepareBatchForPublish(readyBatch, generation, queueFailure: true)
             && readyBatch.IsCurrentIncarnation(generation))
@@ -8025,60 +7992,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             returnToPool: true);
     }
 
-    private void PreSerializeSenderRetryBatch(ReadyBatch readyBatch, int generation, Action senderWakeup)
+    internal void PreSerializeSenderRetryBatch(ReadyBatch readyBatch, int generation, Action senderWakeup)
     {
         if (PrepareBatchForPublish(readyBatch, generation) && readyBatch.IsCurrentIncarnation(generation))
         {
             senderWakeup();
         }
-    }
-
-    private sealed class PreSerializationWorkItem(
-        RecordAccumulator accumulator,
-        ReadyBatch batch,
-        int generation)
-    {
-        public RecordAccumulator Accumulator
-        {
-            get;
-        } = accumulator;
-
-        public ReadyBatch Batch
-        {
-            get;
-        } = batch;
-
-        public int Generation
-        {
-            get;
-        } = generation;
-    }
-
-    private sealed class SenderRetryPreSerializationWorkItem(
-        RecordAccumulator accumulator,
-        ReadyBatch batch,
-        int generation,
-        Action senderWakeup)
-    {
-        public RecordAccumulator Accumulator
-        {
-            get;
-        } = accumulator;
-
-        public ReadyBatch Batch
-        {
-            get;
-        } = batch;
-
-        public int Generation
-        {
-            get;
-        } = generation;
-
-        public Action SenderWakeup
-        {
-            get;
-        } = senderWakeup;
     }
 
     /// <summary>
@@ -12178,6 +12097,23 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Warning, Message = "Non-fatal exception during batch cleanup step (suppressed)")]
     private partial void LogBatchCleanupStepFailed(Exception exception);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Unexpected exception in background batch pre-serialization")]
+    private partial void LogPreSerializationWorkFailed(Exception exception);
+
+    /// <summary>Reports an exception that escaped a batch's background pre-serialization. Failure path only.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal void ReportPreSerializationWorkFailure(Exception exception)
+    {
+        try
+        {
+            LogPreSerializationWorkFailed(exception);
+        }
+        catch
+        {
+            // A logging failure must not escape the thread-pool work item.
+        }
+    }
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Recovered stranded sealed batch for {Topic}-{Partition}: ready notification was lost (deque depth {DequeDepth}, leaderKnown={LeaderKnown}). Re-published to the sender. This state is the diagnostic for a notification-loss race — root-cause it, do not silence it.")]
     private partial void LogStrandedSealedBatchRecovered(string topic, int partition, int dequeDepth, bool leaderKnown);
 
@@ -13749,15 +13685,17 @@ internal sealed class PartitionBatch
             batch.ProducerEpoch = _producerEpoch;
             batch.BaseSequence = baseSequence;
             batch.Attributes = attributes;
+            // A compressed batch's wire CRC covers the compressed bytes, which PreCompress checksums.
+            bool computeEncodedRecordsCrc = _options.CompressionType == CompressionType.None;
             if (_incrementalBuffer is not null)
             {
-                batch.SetPreEncodedRecords(_incrementalBuffer.AsReadOnlySequence());
+                batch.SetPreEncodedRecords(_incrementalBuffer.AsReadOnlySequence(), computeEncodedRecordsCrc);
                 batch.Records = ProducerRecordCountList.Rent(_recordCount);
             }
             else
             {
                 ReadOnlyMemory<byte> encodedRecords = _arena!.GetMemory(_encodedRecordsStart, _encodedRecordsLength);
-                batch.SetPreEncodedRecords(encodedRecords);
+                batch.SetPreEncodedRecords(encodedRecords, computeEncodedRecordsCrc);
                 batch.Records = LazyRecordList.Create(encodedRecords, _recordCount);
             }
 
@@ -14211,6 +14149,9 @@ internal sealed class BatchArrayReuseQueue
 /// PooledValueTaskSource instances auto-return to their pool when GetResult() is called.
 /// </summary>
 internal sealed class ReadyBatch
+#if NET
+    : IThreadPoolWorkItem
+#endif
 {
     private TopicPartition _topicPartition;
     private RecordBatch _recordBatch = null!;
@@ -14700,33 +14641,163 @@ internal sealed class ReadyBatch
         Volatile.Write(ref _preSerialized, 1);
     }
 
-    internal void SetPreSerializationTask(Task task)
+    /// <summary>
+    /// Prepares background pre-serialization of this incarnation; <see cref="StartPreSerialization"/>
+    /// queues it once the batch is visible in its partition deque. From here until the work completes,
+    /// <see cref="WaitForPreSerializationIfStarted"/> waits for it. The batch is its own thread-pool work
+    /// item, so a compressed batch allocates nothing to schedule it and captures no execution context.
+    /// </summary>
+    /// <param name="accumulator">The accumulator that prepares the batch.</param>
+    /// <param name="senderWakeup">
+    /// For a batch split for a sender retry, the sender's wakeup; null for a batch that is published
+    /// through its partition deque.
+    /// </param>
+    internal void PreparePreSerialization(RecordAccumulator accumulator, Action? senderWakeup)
     {
-        Volatile.Write(ref _preSerializationTask, task);
+        _preSerializationAccumulator = accumulator;
+        _preSerializationSenderWakeup = senderWakeup;
+        _preSerializationGeneration = Generation;
+        Volatile.Write(ref _preSerializationWaiter, null);
+        Volatile.Write(ref _preSerializationState, PreSerializationPending);
     }
 
-    internal void ClearUnstartedPreSerializationTask()
+    internal void ClearUnstartedPreSerialization()
     {
-        Volatile.Write(ref _preSerializationTask, null);
+        _preSerializationAccumulator = null;
+        _preSerializationSenderWakeup = null;
+        Volatile.Write(ref _preSerializationState, PreSerializationNone);
+
+        // After the state write: a waiter that registers after this exchange re-reads None.
+        Interlocked.Exchange(ref _preSerializationWaiter, null)?.TrySetResult(true);
     }
 
-    internal void StartPreSerializationTask()
+    internal void StartPreSerialization()
     {
-        Task task = Volatile.Read(ref _preSerializationTask)
-            ?? throw new InvalidOperationException("Pre-serialization task was not created.");
+        if (Volatile.Read(ref _preSerializationState) != PreSerializationPending)
+        {
+            throw new InvalidOperationException("Pre-serialization was not prepared.");
+        }
 
-        task.Start(TaskScheduler.Default);
+#if NET
+        ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false);
+#else
+        ThreadPool.UnsafeQueueUserWorkItem(
+            static state => ((ReadyBatch)state!).ExecutePreSerialization(), this);
+#endif
     }
 
+#if NET
+    void IThreadPoolWorkItem.Execute()
+#else
+    private void ExecutePreSerialization()
+#endif
+    {
+        RecordAccumulator accumulator = _preSerializationAccumulator!;
+        Action? senderWakeup = _preSerializationSenderWakeup;
+        int generation = _preSerializationGeneration;
+        _preSerializationAccumulator = null;
+        _preSerializationSenderWakeup = null;
+        try
+        {
+            if (senderWakeup is null)
+            {
+                accumulator.PreSerializeAndPublishBatch(this, generation);
+            }
+            else
+            {
+                accumulator.PreSerializeSenderRetryBatch(this, generation, senderWakeup);
+            }
+        }
+        catch (Exception ex)
+        {
+            // A thread-pool work item must not throw: an escaped exception ends the process.
+            // Compression failures are handled inside; this only reports an unexpected one.
+            accumulator.ReportPreSerializationWorkFailure(ex);
+        }
+        finally
+        {
+            // Claim the waiter slot first, so a waiter that registers later sees the sentinel and
+            // spins out the last write instead of blocking on a signal that never comes.
+            TaskCompletionSource<bool>? waiter =
+                Interlocked.Exchange(ref _preSerializationWaiter, s_preSerializationFinishing);
+
+            // Last touch: a waiting pool return may recycle the batch as soon as it sees this.
+            Volatile.Write(ref _preSerializationState, PreSerializationComplete);
+
+            // Never touches the batch; continuations run asynchronously.
+            if (waiter is not null && !ReferenceEquals(waiter, s_preSerializationFinishing))
+            {
+                waiter.TrySetResult(true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Waits for prepared pre-serialization to finish, including work not yet queued. Failure, purge
+    /// and pool-return paths only. A prepared batch that is never queued must be released with
+    /// <see cref="ClearUnstartedPreSerialization"/>, or this waits forever.
+    /// </summary>
+    /// <remarks>
+    /// Spins briefly first, because the work is usually one batch's compression. A longer wait
+    /// blocks on a <see cref="Task"/>, as the per-batch task did before: the runtime reports a
+    /// thread-pool thread blocked on a task to the pool, which adds a thread, so the queued work can
+    /// run even when every worker is waiting on a batch. Spinning alone would keep them busy.
+    /// </remarks>
     internal void WaitForPreSerializationIfStarted()
     {
-        Task? task = Volatile.Read(ref _preSerializationTask);
-        if (task is null || task.IsCompleted)
+        if (Volatile.Read(ref _preSerializationState) != PreSerializationPending)
         {
             return;
         }
 
-        task.GetAwaiter().GetResult();
+        SpinWait spinner = default;
+        while (!spinner.NextSpinWillYield)
+        {
+            spinner.SpinOnce();
+            if (Volatile.Read(ref _preSerializationState) != PreSerializationPending)
+            {
+                return;
+            }
+        }
+
+        WaitForPreSerializationBlocking();
+    }
+
+    /// <summary>Whether a waiter is registered for the blocking wait. Tests only.</summary>
+    internal bool HasBlockedPreSerializationWaiterForTest =>
+        Volatile.Read(ref _preSerializationWaiter) is { } waiter
+        && !ReferenceEquals(waiter, s_preSerializationFinishing);
+
+    private void WaitForPreSerializationBlocking()
+    {
+        // Slow path (failure, purge or pool return racing queued work): allocates one waiter.
+        SpinWait spinner = default;
+        while (Volatile.Read(ref _preSerializationState) == PreSerializationPending)
+        {
+            TaskCompletionSource<bool>? waiter = Volatile.Read(ref _preSerializationWaiter);
+            if (waiter is null)
+            {
+                var created = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                waiter = Interlocked.CompareExchange(ref _preSerializationWaiter, created, null) ?? created;
+            }
+
+            if (ReferenceEquals(waiter, s_preSerializationFinishing))
+            {
+                // The work has finished and is writing its completion state.
+                spinner.SpinOnce();
+                continue;
+            }
+
+            // Re-check after registering: the work and ClearUnstartedPreSerialization exchange the
+            // slot before (work) or after (clear) leaving Pending, so one of them signals this waiter
+            // or this read sees the new state.
+            if (Volatile.Read(ref _preSerializationState) != PreSerializationPending)
+            {
+                return;
+            }
+
+            waiter.Task.GetAwaiter().GetResult();
+        }
     }
 
     /// <summary>
@@ -15014,7 +15085,15 @@ internal sealed class ReadyBatch
     private int _terminalBookkeepingCompleted = 1; // generation-safe terminal owner finished post-Fail cleanup
     internal int _returnedToPool; // 0 = not returned, 1 = returned (prevents double pool return)
     private int _generation; // Incremented on each Initialize() — detects batch object recycling
-    private Task? _preSerializationTask;
+    private const int PreSerializationNone = 0;
+    private const int PreSerializationPending = 1; // prepared, queued or running
+    private const int PreSerializationComplete = 2;
+    private int _preSerializationState;
+    private int _preSerializationGeneration;
+    private RecordAccumulator? _preSerializationAccumulator;
+    private Action? _preSerializationSenderWakeup;
+    private TaskCompletionSource<bool>? _preSerializationWaiter; // slow-path waiter, or the sentinel below
+    private static readonly TaskCompletionSource<bool> s_preSerializationFinishing = new();
 
     /// <summary>
     /// True when this batch has been returned to the pool. The authoritative signal for
@@ -15195,7 +15274,10 @@ internal sealed class ReadyBatch
         Interlocked.Exchange(ref _returnedToPool, 0);
         Interlocked.Exchange(ref _memoryReleased, 0);
         Volatile.Write(ref _preSerialized, 0);
-        Volatile.Write(ref _preSerializationTask, null);
+        _preSerializationAccumulator = null;
+        _preSerializationSenderWakeup = null;
+        Volatile.Write(ref _preSerializationWaiter, null);
+        Volatile.Write(ref _preSerializationState, PreSerializationNone);
 
         _topicPartition = topicPartition;
         _recordBatch = recordBatch;

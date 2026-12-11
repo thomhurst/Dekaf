@@ -1221,6 +1221,83 @@ public class RecordBatchTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Write_WithPreEncodedRecordsWithoutCrc_WritesSameBatchAsWithCrc(bool segmented)
+    {
+        using RecordBatch withCrc = CreateTwoRecordBatch();
+        byte[] encoded = EncodeRecords(withCrc.Records);
+        SetPreEncodedRecords(withCrc, encoded, segmented, computeCrc: true);
+        using RecordBatch withoutCrc = CreateTwoRecordBatch();
+        SetPreEncodedRecords(withoutCrc, encoded, segmented, computeCrc: false);
+
+        var expected = new ArrayBufferWriter<byte>();
+        withCrc.Write(expected);
+        var actual = new ArrayBufferWriter<byte>();
+        withoutCrc.Write(actual);
+
+        (uint storedCrc, uint computedCrc) = ReadRecordBatchCrcs(actual.WrittenSpan);
+        await Assert.That(storedCrc).IsEqualTo(computedCrc);
+        await Assert.That(actual.WrittenSpan.SequenceEqual(expected.WrittenSpan)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TryWriteSegmentedHeader_WithPreEncodedRecordsWithoutCrc_WritesSameHeaderAsWithCrc(bool segmented)
+    {
+        using RecordBatch withCrc = CreateTwoRecordBatch();
+        byte[] encoded = EncodeRecords(withCrc.Records);
+        SetPreEncodedRecords(withCrc, encoded, segmented, computeCrc: true);
+        using RecordBatch withoutCrc = CreateTwoRecordBatch();
+        SetPreEncodedRecords(withoutCrc, encoded, segmented, computeCrc: false);
+
+        var expected = new ArrayBufferWriter<byte>();
+        bool expectedWritten = withCrc.TryWriteSegmentedHeader(expected, CompressionType.None, out _);
+        var actual = new ArrayBufferWriter<byte>();
+        bool actualWritten = withoutCrc.TryWriteSegmentedHeader(actual, CompressionType.None, out _);
+
+        await Assert.That(expectedWritten).IsTrue();
+        await Assert.That(actualWritten).IsTrue();
+        await Assert.That(actual.WrittenSpan.SequenceEqual(expected.WrittenSpan)).IsTrue();
+    }
+
+    [Test]
+    public async Task WithProducerState_PreEncodedRecordsWithoutCrc_WritesMatchingCrc()
+    {
+        using RecordBatch original = CreateTwoRecordBatch();
+        SetPreEncodedRecords(original, EncodeRecords(original.Records), segmented: true, computeCrc: false);
+
+        RecordBatch rewritten = original.WithProducerState(producerId: 7, producerEpoch: 1, baseSequence: 0);
+        try
+        {
+            var buffer = new ArrayBufferWriter<byte>();
+            rewritten.Write(buffer);
+
+            (uint storedCrc, uint computedCrc) = ReadRecordBatchCrcs(buffer.WrittenSpan);
+            await Assert.That(storedCrc).IsEqualTo(computedCrc);
+        }
+        finally
+        {
+            rewritten.ReturnToPool();
+        }
+    }
+
+    private static void SetPreEncodedRecords(RecordBatch batch, byte[] encoded, bool segmented, bool computeCrc)
+    {
+        if (segmented)
+        {
+            batch.SetPreEncodedRecords(
+                SequenceTestHelpers.CreateMultiSegmentSequence(encoded, encoded.Length / 2),
+                computeCrc);
+        }
+        else
+        {
+            batch.SetPreEncodedRecords(encoded, computeCrc);
+        }
+    }
+
+    [Test]
     public async Task PreCompress_None_RoundTripsThroughRead()
     {
         using RecordBatch batch = CreateTwoRecordBatch();
