@@ -9,6 +9,7 @@ using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Protocol.Records;
 using Dekaf.Tests.Unit.Protocol;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Unit.Networking;
 
@@ -264,7 +265,11 @@ public sealed partial class KafkaConnectionTests
             int correlationId = BinaryPrimitives.ReadInt32BigEndian(actual.AsSpan(4));
             byte[] expected = SerializeContiguous(request, ApiVersion, correlationId, clientId: null);
 
-            await Assert.That(actual).IsEquivalentTo(expected.AsSpan(sizeof(int)).ToArray());
+            await Assert.That(actual).IsEquivalentTo(expected.AsSpan(sizeof(int)).ToArray(), CollectionOrdering.Matching);
+
+            // A contiguous fallback would deliver the same bytes; only a segmented write creates the sender.
+            await Assert.That(GetPrivateField<KafkaConnection.SocketScatterGatherSender?>(connection, "_scatterGatherSender"))
+                .IsNotNull();
         }
         finally
         {
@@ -336,6 +341,7 @@ public sealed partial class KafkaConnectionTests
             // active-sender branch and leave the sender to this writer.
             var writeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             int observedState = -1;
+            bool disposalClaimedSender = false;
             ProduceRequest request = CreateFireAndForgetRequest(
                 CreatePreparedBatch(CreatePayload(LargePayloadLength, seed: 11), CompressionType.None));
             request.Acks = 1;
@@ -347,7 +353,7 @@ public sealed partial class KafkaConnectionTests
                     {
                         observedState = GetPrivateField<int>(connection, "_scatterGatherSenderState");
                         writeStarted.SetResult();
-                        SpinWait.SpinUntil(
+                        disposalClaimedSender = SpinWait.SpinUntil(
                             () => GetPrivateField<int>(connection, "_scatterGatherSenderState") == 2,
                             TimeSpan.FromSeconds(20));
                     },
@@ -361,6 +367,8 @@ public sealed partial class KafkaConnectionTests
             await Assert.That(async () => await writeTask).ThrowsException();
             await disposeTask;
 
+            // Checked apart from the write failure, which a timed-out wait would also produce.
+            await Assert.That(disposalClaimedSender).IsTrue();
             await Assert.That(GetPrivateField<int>(connection, "_scatterGatherSenderState")).IsEqualTo(2);
             await Assert.That(sender.DisposeCount).IsEqualTo(1);
         }
@@ -403,7 +411,7 @@ public sealed partial class KafkaConnectionTests
             }
 
             await Assert.That(frame.Length).IsEqualTo(expected.Length);
-            await Assert.That(actual.WrittenSpan.ToArray()).IsEquivalentTo(expected);
+            await Assert.That(actual.WrittenSpan.ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
             foreach (byte[] payloadArray in expectedPayloadArrays)
             {
                 await Assert.That(referencedArrays.Contains(payloadArray)).IsTrue();
