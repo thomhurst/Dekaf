@@ -23,11 +23,20 @@ using Microsoft.Extensions.Logging;
 
 namespace Dekaf.Producer;
 
+/// <param name="IsEnrolled">Every batch of the pass may be sent.</param>
+/// <param name="Error">The enrollment failure of the partitions in the failed set.</param>
+/// <param name="AcquiredEnrollmentLease">
+/// The pass enrolls new partitions implicitly (transaction version 2), and this broker now holds
+/// the producer's enrollment lease: the sender releases it once every request of the pass has been
+/// answered, failed or abandoned, and other leaders hold their new partitions until then (#5075).
+/// </param>
 internal readonly record struct TransactionPartitionEnrollmentResult(
     bool IsEnrolled,
-    Exception? Error)
+    Exception? Error,
+    bool AcquiredEnrollmentLease = false)
 {
     public static TransactionPartitionEnrollmentResult Enrolled => new(true, null);
+    public static TransactionPartitionEnrollmentResult EnrolledWithLease => new(true, null, true);
     public static TransactionPartitionEnrollmentResult Pending => new(false, null);
     public static TransactionPartitionEnrollmentResult Failed(Exception error)
     {
@@ -241,6 +250,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     {
         private PendingBatch _single;
         private readonly PendingBatch[]? _batches;
+
+        /// <summary>
+        /// The request implicitly enrolls new transaction partitions and holds one count of the
+        /// sender's enrollment lease, dropped when the response is claimed (#5075).
+        /// </summary>
+        public bool CarriesEnrollmentLease;
 
         public PipelinedResponse<ProduceResponse> ResponseTask
         {
@@ -1027,6 +1042,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         TransactionPartitionEnrollmentResult>?
         _tryEnsurePartitionsInTransaction;
     private readonly Action<Exception?> _transactionEnrollmentCompleted;
+    // Releases the producer's implicit enrollment lease for this broker (#5075).
+    private readonly Action<int>? _releaseTransactionEnrollmentLease;
+    // Holds on the enrollment lease: one per unanswered request that carries it, plus one for
+    // the send pass that acquired it until that pass has written its requests. The last one to
+    // drop releases the lease. Changed with Interlocked: parallel bucket sends add holds.
+    private int _transactionEnrollmentLeaseHolds;
+    // Send-loop owned: the current pass acquired the lease, so its requests carry it.
+    private bool _transactionEnrollmentLeasePass;
     private readonly HashSet<TopicPartition> _transactionEnrollmentPendingPartitions = [];
     private readonly HashSet<TopicPartition> _transactionEnrollmentFailedPartitions = [];
 
@@ -1330,7 +1353,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         Channel<SendLoopEvent>? eventChannel = null,
         Action<TopicPartition>? onRestampRegistered = null,
         Action? onIdlePendingSendAwaitStarted = null,
-        Action<BrokerSender>? requestRerouteBarrier = null)
+        Action<BrokerSender>? requestRerouteBarrier = null,
+        Action<int>? releaseTransactionEnrollmentLease = null)
     {
         _unackedBudget = unackedBudget;
         _brokerId = brokerId;
@@ -1345,6 +1369,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         _setProduceApiVersion = setProduceApiVersion;
         _isTransactional = isTransactional;
         _tryEnsurePartitionsInTransaction = tryEnsurePartitionsInTransaction;
+        _releaseTransactionEnrollmentLease = releaseTransactionEnrollmentLease;
         _usesTransactionV2 = usesTransactionV2 ?? (static () => false);
         _bumpEpoch = bumpEpoch;
         _getProducerState = getProducerState;
@@ -1881,6 +1906,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
                 LogSendLoopIteration(_brokerId, carryOver.Count, _totalPendingResponseCount);
                 bool transactionEnrollmentReady = false;
+                // A pass that acquired the enrollment lease and then left early (continue).
+                EndTransactionEnrollmentLeasePass();
 
                 // Taken before this iteration polls, so a response that completes after the poll
                 // is detected before the loop parks on the event channel (step 7).
@@ -2462,6 +2489,14 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                                 continue;
                             }
 
+                            if (enrollment.AcquiredEnrollmentLease && !_transactionEnrollmentLeasePass)
+                            {
+                                // Held until this pass has written its requests; each written
+                                // request then holds the lease until it is claimed.
+                                _transactionEnrollmentLeasePass = true;
+                                Interlocked.Increment(ref _transactionEnrollmentLeaseHolds);
+                            }
+
                             if (!enrollment.IsEnrolled)
                             {
                                 MoveEnrollmentPendingToCarryOver(
@@ -2692,6 +2727,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     waveCoalesceArmed = true;
                 }
 
+                // Every request of this pass is written (or was never sent), so the pass's own
+                // hold on the enrollment lease ends before the loop waits.
+                EndTransactionEnrollmentLeasePass();
+
                 // ── 7. Compute timeout and wait ──
                 if (transactionEnrollmentReady)
                 {
@@ -2863,6 +2902,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         finally
         {
             UnregisterInflightCompletionWake();
+            EndTransactionEnrollmentLeasePass();
             EmitPartitionLimitedDiagnostic(Dekaf.MonotonicClock.GetMilliseconds());
 
             bool redeliver = crashed
@@ -5991,6 +6031,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     requestStartTime,
                     deliverySnapshotAtSend,
                     connection);
+                if (_transactionEnrollmentLeasePass)
+                {
+                    // Taken before the response can be claimed; the pass still holds the lease.
+                    pendingResponse.CarriesEnrollmentLease = true;
+                    Interlocked.Increment(ref _transactionEnrollmentLeaseHolds);
+                }
+
                 try
                 {
                     _pendingResponsesByConnection[connectionIndex].Add(pendingResponse);
@@ -6000,6 +6047,11 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // The outer failure path settles the batches from the scratch arrays. Return
                     // the PendingResponse's own copy and the ownership claim Create() acquired.
                     pendingResponse.TryReturnArrays();
+                    if (pendingResponse.CarriesEnrollmentLease)
+                    {
+                        DropTransactionEnrollmentLeaseHold();
+                    }
+
                     throw;
                 }
 
@@ -7615,7 +7667,38 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         Interlocked.Decrement(ref _totalPendingResponseCount);
         Interlocked.Add(ref _totalPendingResponseBytes, -pending.EncodedBytes);
         Interlocked.Add(ref _pendingResponseBytesByConnection[connectionIndex], -pending.EncodedBytes);
+        if (pending.CarriesEnrollmentLease)
+        {
+            // Every way a request leaves the pending list claims it here: a response, an error,
+            // a request timeout, a dropped connection and loop exit. The coordinator has
+            // answered the leader's enrollment by the time the produce is answered.
+            DropTransactionEnrollmentLeaseHold();
+        }
+
         return pending;
+    }
+
+    /// <summary>
+    /// Ends the current pass's hold on the implicit enrollment lease, if it took one. Its written
+    /// requests keep their own holds until they are claimed.
+    /// </summary>
+    private void EndTransactionEnrollmentLeasePass()
+    {
+        if (!_transactionEnrollmentLeasePass)
+        {
+            return;
+        }
+
+        _transactionEnrollmentLeasePass = false;
+        DropTransactionEnrollmentLeaseHold();
+    }
+
+    private void DropTransactionEnrollmentLeaseHold()
+    {
+        if (Interlocked.Decrement(ref _transactionEnrollmentLeaseHolds) == 0)
+        {
+            _releaseTransactionEnrollmentLease?.Invoke(_brokerId);
+        }
     }
 
     private static void CompactClaimedPendingResponses(List<PendingResponse> pendingResponses)

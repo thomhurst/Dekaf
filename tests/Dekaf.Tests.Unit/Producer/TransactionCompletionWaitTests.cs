@@ -262,7 +262,7 @@ public sealed class TransactionCompletionWaitTests
         }
     }
 
-    private static ReadyBatch CreateBatch(string topic, int partition)
+    internal static ReadyBatch CreateBatch(string topic, int partition)
     {
         var batch = new ReadyBatch();
         batch.Initialize(
@@ -323,7 +323,7 @@ public sealed class TransactionCompletionWaitTests
         }
     }
 
-    private sealed class TestProducer : IAsyncDisposable
+    internal sealed class TestProducer : IAsyncDisposable
     {
         private readonly ConnectionPool _connectionPool;
         private readonly MetadataManager _metadataManager;

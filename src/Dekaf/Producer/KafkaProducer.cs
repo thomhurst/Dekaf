@@ -343,6 +343,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     private volatile bool _previousTransactionCompletionPollingDisabled;
     // Returns true once the coordinator no longer reports the ended transaction as completing.
     private readonly Func<CancellationToken, ValueTask<bool>> _isPreviousTransactionComplete;
+    // The partition leader whose produce is implicitly enrolling new partitions of the current TV2
+    // transaction, or NoImplicitEnrollmentLeader. The coordinator adds one leader's partitions at
+    // a time and answers every other leader CONCURRENT_TRANSACTIONS, which the leader retries only
+    // after add.partitions.to.txn.retry.backoff.ms (20 ms by default). Other leaders therefore hold
+    // their new partitions until this one's produce is answered (#5075). Written and read under
+    // _partitionsInTransactionLock.
+    private int _implicitEnrollmentLeader = NoImplicitEnrollmentLeader;
+    private const int NoImplicitEnrollmentLeader = int.MinValue;
     internal volatile bool _currentTransactionUsesTV2;
     private short _currentTransactionFeatureVersion;
 
@@ -6659,7 +6667,14 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             () => _produceApiVersion,
             version => Interlocked.CompareExchange(ref _produceApiVersion, version, -1),
             () => _accumulator.IsTransactional,
-            TryEnsurePartitionsInTransaction,
+            (batches, count, enrollmentCompleted, enrollmentPendingPartitions, enrollmentFailedPartitions) =>
+                TryEnsurePartitionsInTransaction(
+                    batches,
+                    count,
+                    enrollmentCompleted,
+                    enrollmentPendingPartitions,
+                    enrollmentFailedPartitions,
+                    brokerId),
             bumpEpoch: useEpochRecovery ? BumpEpochForRecoveryAsync : null,
             getProducerState: useEpochRecovery ? () => _idempotentProducerState : null,
             RerouteBatchToCurrentLeader,
@@ -6671,7 +6686,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 : null,
             unackedBudget: _accumulator.GetBrokerUnackedBudget(brokerId),
             usesTransactionV2: () => _currentTransactionUsesTV2,
-            requestRerouteBarrier: RequestRerouteBarrier)
+            requestRerouteBarrier: RequestRerouteBarrier,
+            releaseTransactionEnrollmentLease: ReleaseImplicitEnrollmentLease)
         {
             TelemetryMetricCollector = _telemetryMetricCollector
         };
@@ -6762,13 +6778,16 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     /// <summary>
     /// Queues every new partition in a coalesced broker pass for one background TV1
     /// AddPartitionsToTxn request. Returns false while any requested partition is pending.
+    /// Under TV2 the produce enrolls its partitions itself; new partitions are held while another
+    /// leader's enrolling produce is unanswered (see <see cref="_implicitEnrollmentLeader"/>).
     /// </summary>
     internal TransactionPartitionEnrollmentResult TryEnsurePartitionsInTransaction(
         ReadyBatch[] batches,
         int count,
         Action<Exception?> enrollmentCompleted,
         HashSet<TopicPartition> enrollmentPendingPartitions,
-        HashSet<TopicPartition> enrollmentFailedPartitions)
+        HashSet<TopicPartition> enrollmentFailedPartitions,
+        int brokerId = -1)
     {
         bool startEnrollment = false;
         long enrollmentGeneration = 0;
@@ -6790,18 +6809,18 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 return TransactionPartitionEnrollmentResult.Pending;
             }
 
-            // Before any request is written, so an unanswered one still counts. Per coalesced send.
-            _transactionHasNoBrokerState = false;
-
             if (usesImplicitEnrollment)
             {
-                for (int i = 0; i < count; i++)
-                {
-                    _partitionsInTransaction.Add(batches[i].TopicPartition);
-                }
-
-                return TransactionPartitionEnrollmentResult.Enrolled;
+                return TryEnrollImplicitly(
+                    batches,
+                    count,
+                    enrollmentCompleted,
+                    enrollmentPendingPartitions,
+                    brokerId);
             }
+
+            // Before any request is written, so an unanswered one still counts. Per coalesced send.
+            _transactionHasNoBrokerState = false;
 
             Exception? enrollmentError = null;
             for (int i = 0; i < count; i++)
@@ -6858,6 +6877,100 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         }
 
         return TransactionPartitionEnrollmentResult.Pending;
+    }
+
+    /// <summary>
+    /// TV2 enrollment of one coalesced pass. Caller holds <see cref="_partitionsInTransactionLock"/>.
+    /// Partitions already in the transaction are always sent. New partitions are sent, and the
+    /// leader takes the enrollment lease, unless another leader holds it; then they wait in the
+    /// sender's carry-over until that leader's enrolling produce is answered. One set lookup per
+    /// batch per coalesced send, 0 B.
+    /// </summary>
+    private TransactionPartitionEnrollmentResult TryEnrollImplicitly(
+        ReadyBatch[] batches,
+        int count,
+        Action<Exception?> enrollmentCompleted,
+        HashSet<TopicPartition> enrollmentPendingPartitions,
+        int brokerId)
+    {
+        int leader = _implicitEnrollmentLeader;
+        if (leader == NoImplicitEnrollmentLeader || leader == brokerId)
+        {
+            // Before any request is written, so an unanswered one still counts.
+            _transactionHasNoBrokerState = false;
+            bool enrollsNewPartition = false;
+            for (int i = 0; i < count; i++)
+            {
+                enrollsNewPartition |= _partitionsInTransaction.Add(batches[i].TopicPartition);
+            }
+
+            if (!enrollsNewPartition)
+            {
+                return TransactionPartitionEnrollmentResult.Enrolled;
+            }
+
+            _implicitEnrollmentLeader = brokerId;
+            return TransactionPartitionEnrollmentResult.EnrolledWithLease;
+        }
+
+        bool sendsEnrolledPartition = false;
+        bool holdsNewPartition = false;
+        for (int i = 0; i < count; i++)
+        {
+            TopicPartition topicPartition = batches[i].TopicPartition;
+            if (_partitionsInTransaction.Contains(topicPartition))
+            {
+                sendsEnrolledPartition = true;
+            }
+            else
+            {
+                enrollmentPendingPartitions.Add(topicPartition);
+                holdsNewPartition = true;
+            }
+        }
+
+        if (!holdsNewPartition)
+        {
+            _transactionHasNoBrokerState = false;
+            return TransactionPartitionEnrollmentResult.Enrolled;
+        }
+
+        if (sendsEnrolledPartition)
+        {
+            _transactionHasNoBrokerState = false;
+        }
+
+        _partitionEnrollmentWaiters.Add(enrollmentCompleted);
+        return TransactionPartitionEnrollmentResult.Pending;
+    }
+
+    /// <summary>
+    /// Called by a broker sender once every request that enrolled new partitions for it has been
+    /// answered, failed, timed out or dropped with its connection. Wakes the leaders holding new
+    /// partitions; the first to send takes the lease. A release for a leader that no longer holds
+    /// it (a request of an earlier transaction) is ignored.
+    /// </summary>
+    internal void ReleaseImplicitEnrollmentLease(int brokerId)
+    {
+        Action<Exception?>[] waiters;
+        lock (_partitionsInTransactionLock)
+        {
+            if (_implicitEnrollmentLeader != brokerId)
+            {
+                return;
+            }
+
+            _implicitEnrollmentLeader = NoImplicitEnrollmentLeader;
+            if (_awaitingPreviousTransactionCompletion || _partitionEnrollmentWaiters.Count == 0)
+            {
+                return;
+            }
+
+            waiters = [.. _partitionEnrollmentWaiters];
+            _partitionEnrollmentWaiters.Clear();
+        }
+
+        NotifyPartitionEnrollmentWaiters(waiters, null);
     }
 
     /// <summary>
@@ -7602,6 +7715,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             _partitionEnrollmentWaiters.Clear();
             _partitionEnrollmentErrors.Clear();
             _partitionEnrollmentActive = false;
+            _implicitEnrollmentLeader = NoImplicitEnrollmentLeader;
             return waiters;
         }
     }

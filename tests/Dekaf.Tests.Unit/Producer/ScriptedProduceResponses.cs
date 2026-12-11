@@ -296,7 +296,8 @@ public abstract class ScriptedProduceResponseFixture
         PartitionInflightTracker? inflightTracker = null,
         Action<TopicPartition>? onRestampRegistered = null,
         Action? onIdlePendingSendAwaitStarted = null,
-        bool? traceBatchLifecycle = true)
+        bool? traceBatchLifecycle = true,
+        Action<int>? releaseTransactionEnrollmentLease = null)
     {
         BrokerSender sender = new(
             brokerId: brokerId, pool,
@@ -327,7 +328,8 @@ public abstract class ScriptedProduceResponseFixture
             onSequenceRestartHeld: onSequenceRestartHeld,
             eventChannel: eventChannel,
             onRestampRegistered: onRestampRegistered,
-            onIdlePendingSendAwaitStarted: onIdlePendingSendAwaitStarted);
+            onIdlePendingSendAwaitStarted: onIdlePendingSendAwaitStarted,
+            releaseTransactionEnrollmentLease: releaseTransactionEnrollmentLease);
 
         // Most tests synchronize on the per-batch C/S/W markers, so they are recorded unless a
         // test asks for the default that ProducerOptions.EnableDeliveryDiagnostics selects (null).

@@ -2887,6 +2887,114 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         }
     }
 
+    public enum EnrollingRequestOutcome
+    {
+        Success,
+        Error,
+        Timeout,
+        Disconnect
+    }
+
+    /// <summary>
+    /// The leader whose produce enrolls new transaction partitions (TV2) holds the producer's
+    /// enrollment lease until that request is answered. Every way the request can end must
+    /// release it, or the other leaders' new partitions wait until their delivery timeout (#5075).
+    /// </summary>
+    [Test]
+    [Timeout(30_000)]
+    [Arguments(EnrollingRequestOutcome.Success)]
+    [Arguments(EnrollingRequestOutcome.Error)]
+    [Arguments(EnrollingRequestOutcome.Timeout)]
+    [Arguments(EnrollingRequestOutcome.Disconnect)]
+    public async Task ImplicitEnrollmentLease_IsReleasedWhenTheEnrollingRequestEnds(
+        EnrollingRequestOutcome outcome,
+        CancellationToken cancellationToken)
+    {
+        var response = new TaskCompletionSource<ProduceResponse>();
+        var retryResponse = new TaskCompletionSource<ProduceResponse>();
+        var responses = new Queue<TaskCompletionSource<ProduceResponse>>(
+            outcome == EnrollingRequestOutcome.Disconnect ? [response, retryResponse] : [response]);
+        int sends = 0;
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        (IConnectionPool pool, TestKafkaConnection _) = CreateMockConnection(
+            responses,
+            () => (Interlocked.Increment(ref sends) == 1 ? sent : resent).TrySetResult());
+        cancellationToken = GuardUnscriptedSends(cancellationToken);
+        // A timed-out request past its delivery deadline fails instead of being sent again.
+        ProducerOptions options = outcome == EnrollingRequestOutcome.Timeout
+            ? CreateOptions(transactionalId: "test-transaction", deliveryTimeoutMs: 1_000, requestTimeoutMs: 1_000)
+            : CreateOptions(transactionalId: "test-transaction", retryBackoffMs: 1, retryBackoffMaxMs: 1);
+        var accumulator = new RecordAccumulator(options);
+        var valueTaskSourcePool = new ValueTaskSourcePool<RecordMetadata>();
+        var acknowledged = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var released = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int releases = 0;
+        int enrollments = 0;
+        BrokerSender sender = CreateSender(
+            pool,
+            options,
+            accumulator,
+            (_, _, _, _, exception) => acknowledged.TrySetResult(exception),
+            produceApiVersion: ProduceRequest.ImplicitTransactionPartitionEnrollmentVersion,
+            isTransactional: true,
+            usesTransactionV2: true,
+            brokerId: 7,
+            tryEnsurePartitionsInTransaction: (_, _, _, _, _) => Interlocked.Increment(ref enrollments) == 1
+                ? TransactionPartitionEnrollmentResult.EnrolledWithLease
+                : TransactionPartitionEnrollmentResult.Enrolled,
+            releaseTransactionEnrollmentLease: brokerId =>
+            {
+                Interlocked.Increment(ref releases);
+                released.TrySetResult(brokerId);
+            });
+        accumulator.OnTransactionalBatchFailed = static (_, _, _, _) => true;
+
+        try
+        {
+            sender.Enqueue(CreateTestBatch(
+                valueTaskSourcePool, "test-topic", partition: 0, failureObserver: accumulator));
+            await sent.Task.WaitAsync(cancellationToken);
+
+            // The pass is over, but its request is still unanswered.
+            await Assert.That(released.Task.IsCompleted).IsFalse();
+
+            switch (outcome)
+            {
+                case EnrollingRequestOutcome.Success:
+                    response.SetResult(CreateSuccessResponse("test-topic", 0, baseOffset: 1));
+                    break;
+                case EnrollingRequestOutcome.Error:
+                    response.SetResult(CreateErrorResponse("test-topic", partition: 0, ErrorCode.MessageTooLarge));
+                    break;
+                case EnrollingRequestOutcome.Disconnect:
+                    response.SetException(new IOException("connection reset"));
+                    break;
+            }
+
+            await Assert.That(await released.Task.WaitAsync(cancellationToken)).IsEqualTo(7);
+
+            if (outcome == EnrollingRequestOutcome.Disconnect)
+            {
+                // The retry sends an enrolled partition, so it takes no lease.
+                await resent.Task.WaitAsync(cancellationToken);
+                retryResponse.SetResult(CreateSuccessResponse("test-topic", 0, baseOffset: 1));
+            }
+
+            Exception? exception = await acknowledged.Task.WaitAsync(cancellationToken);
+            await Assert.That(exception is null).IsEqualTo(
+                outcome is EnrollingRequestOutcome.Success or EnrollingRequestOutcome.Disconnect);
+            await Assert.That(Volatile.Read(ref releases)).IsEqualTo(1);
+        }
+        finally
+        {
+            response.TrySetCanceled(CancellationToken.None);
+            await sender.DisposeAsync();
+            await accumulator.DisposeAsync();
+            await valueTaskSourcePool.DisposeAsync();
+        }
+    }
+
     [Test]
     [Timeout(30_000)]
     public async Task SendLoop_TransactionEnrollmentFailure_FailsAffectedBatch(
