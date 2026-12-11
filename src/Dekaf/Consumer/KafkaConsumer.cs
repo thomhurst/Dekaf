@@ -1980,6 +1980,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private readonly IDisposable? _sharedTopicRegistration;
     private readonly ConsumerCoordinator? _coordinator;
     private readonly Func<bool> _tryRecordPollFast;
+    // Cached once: an instance method group allocates a new delegate per conversion,
+    // and every yielded batch builds a BatchIterationGuard.
+    private readonly BatchIterationContinuation _getBatchIterationStatus;
     private readonly CompressionCodecRegistry _compressionCodecs;
     private readonly ILoggerFactory? _loggerFactory;
     private readonly ILogger _logger;
@@ -3012,6 +3015,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _tryRecordPollFast = _coordinator is { } coordinator
             ? coordinator.TryRecordPollFast
             : static () => true;
+        _getBatchIterationStatus = GetBatchIterationStatus;
 
         _prefetchBuffer = new MpscFetchBuffer(CalculatePrefetchBufferCapacity(options));
 
@@ -5531,7 +5535,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             new BatchIterationGuard(
                                 _batchIterationEpoch,
                                 batchIterationVersion,
-                                GetBatchIterationStatus),
+                                _getBatchIterationStatus),
                             _storeOffsetOnDelivery,
                             _options.MaxPollRecords,
                             _rewindBatchAfterDeliveryFailure,
@@ -5743,7 +5747,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             new BatchIterationGuard(
                                 _batchIterationEpoch,
                                 batchIterationVersion,
-                                GetBatchIterationStatus),
+                                _getBatchIterationStatus),
                             _storeOffsetOnDelivery,
                             _options.MaxPollRecords);
                         pending.CaptureYieldCursor();
@@ -5812,9 +5816,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         bool disposePending,
         bool yieldedBatchProcessed)
     {
-        bool exhaustionProbePending = Interlocked.Exchange(
-            ref _batchIterationEpoch.BatchExhaustionProbePending,
-            0) != 0;
+        // The probe flag is set only when a batch stops on a paused partition. Read before
+        // exchanging so the common case does not write the cache line shared with Version.
+        bool exhaustionProbePending = Volatile.Read(ref _batchIterationEpoch.BatchExhaustionProbePending) != 0
+            && Interlocked.Exchange(ref _batchIterationEpoch.BatchExhaustionProbePending, 0) != 0;
 
         if (Volatile.Read(ref _pendingFetchesVersion) != pendingFetchesVersion)
         {
@@ -12195,7 +12200,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // record. Complete that probe before parking so resume does not expose an empty
         // batch. The outer iterator will observe the queue-version change and return
         // without touching the parked fetch.
-        if (Interlocked.Exchange(ref _batchIterationEpoch.BatchExhaustionProbePending, 0) != 0)
+        if (Volatile.Read(ref _batchIterationEpoch.BatchExhaustionProbePending) != 0
+            && Interlocked.Exchange(ref _batchIterationEpoch.BatchExhaustionProbePending, 0) != 0)
         {
             pending.TryBufferNext();
         }
