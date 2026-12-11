@@ -207,9 +207,23 @@ def accepted_messages_per_second(result):
     return None
 
 
+def _samples_cover_partial_run(result):
+    """Round-trip results sample only the produce phase, while the headline rate spans
+    produce plus consume-side validation. Interval statistics over that partial window
+    (median, drift, slope) are not comparable with the headline, so reports omit them.
+
+    roundTripSteadySeconds also marks stored stress-history observations, which keep the
+    old produce-only median beside the whole-run rate; ignoring it keeps trend bands on
+    the whole-run rate that current results report (#5040)."""
+    return (
+        result.get('roundTripPhases') is not None
+        or result.get('roundTripSteadySeconds') is not None
+    )
+
+
 def median_interval_rate(result):
     """Median sampled client-side interval throughput, or None for old result files."""
-    if result.get('isMessageBounded'):
+    if result.get('isMessageBounded') or _samples_cover_partial_run(result):
         return None
 
     rate = result.get('medianIntervalMessagesPerSecond')
@@ -228,7 +242,7 @@ def median_interval_rate(result):
 
 def intra_run_throughput(result):
     """Return C#-computed intra-run metrics, or None for older result files."""
-    if result.get('isMessageBounded'):
+    if result.get('isMessageBounded') or _samples_cover_partial_run(result):
         return None
 
     numeric_fields = {
@@ -541,11 +555,18 @@ def throughput_sort_key(result):
 
 def workload_label(results):
     """Human-readable workload shape (duration, message size, seed batches)."""
-    duration = results[0].get('durationMinutes', 'N/A')
     message_size = results[0].get('messageSizeBytes', 'N/A')
     seed_batch_size = results[0].get('consumerSeedBatchSizeBytes')
 
-    workload = f"{duration} minutes, {message_size}B messages"
+    # Round-trip lanes bound their produce phase by RoundTripSteadySeconds (and a log
+    # budget that can end it sooner), not by the suite-wide duration.
+    roundtrip_seconds = results[0].get('roundTripSteadySeconds')
+    if roundtrip_seconds is not None:
+        window = f"up to {roundtrip_seconds}s producer window"
+    else:
+        window = f"{results[0].get('durationMinutes', 'N/A')} minutes"
+
+    workload = f"{window}, {message_size}B messages"
     if seed_batch_size is not None:
         workload += f", {seed_batch_size:,}B seed batches"
     return workload

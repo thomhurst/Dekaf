@@ -147,7 +147,7 @@ internal static class MarkdownReporter
 
             string messageSizeKb = messageSize >= 1024 ? $"{messageSize / 1024.0:F1}KB" : $"{messageSize}B";
             string measurementWindow = sizeResults.Select(r => r.RoundTripSteadySeconds).FirstOrDefault() is { } seconds
-                ? $"{seconds}s measured producer window"
+                ? $"up to {seconds}s producer window"
                 : $"{sizeResults[0].DurationMinutes} minutes";
             sb.AppendLine($"## {title} ({measurementWindow}, {messageSizeKb} messages)");
             sb.AppendLine();

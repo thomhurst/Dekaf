@@ -14,6 +14,7 @@ from stress_report import (
     generate_docs_tables,
     generate_scenario_tables,
     intra_run_throughput,
+    median_interval_rate,
     paired_latency_thresholds,
     results_with_run_metadata,
 )
@@ -381,6 +382,54 @@ class StressReportTests(unittest.TestCase):
         self.assertLess(metrics["steadyStatePeakRatio"], 0.85)
         self.assertLess(metrics["slopePercentPerMinute"], -1.0)
         self.assertTrue(metrics["thresholdBreached"])
+
+    def roundtrip_result(self, client, whole_run_rate, produce_only_median):
+        value = stress_result(client, effective_rate=whole_run_rate, median_rate=produce_only_median)
+        value.update({
+            "scenario": "producer-roundtrip-steady",
+            "messageSizeBytes": 128,
+            "roundTripSteadySeconds": 60,
+            "roundTripPhases": {
+                "producedMessages": 19_790_000,
+                "produceElapsedSeconds": 8.7,
+                "consumedMessages": 19_790_000,
+                "consumeElapsedSeconds": 7.0,
+            },
+            "steadyStatePeakRatio": 0.9,
+            "intraRunDriftPercent": 120.0,
+            "throughputSlopePercentPerMinute": 757.39,
+            "steadyStatePeakRatioThreshold": 0.85,
+            "throughputSlopePercentPerMinuteThreshold": -1.0,
+            "steadyStatePeakThresholdBreached": False,
+            "throughputSlopeThresholdBreached": False,
+            "intraRunThroughputThresholdBreached": False,
+        })
+        value["throughput"]["messagesPerSecondSamples"] = [produce_only_median] * 3
+        return value
+
+    def test_roundtrip_table_ranks_whole_run_rate_not_produce_only_samples(self):
+        dekaf = self.roundtrip_result("Dekaf", whole_run_rate=1_260_000, produce_only_median=2_430_000)
+        confluent = self.roundtrip_result("Confluent", whole_run_rate=900_000, produce_only_median=1_430_000)
+
+        report = "\n".join(format_throughput_table([dekaf, confluent], "Round Trip", include_ratio=True))
+
+        self.assertIsNone(intra_run_throughput(dekaf))
+        self.assertIn("## Round Trip (up to 60s producer window, 128B messages)", report)
+        self.assertNotIn("2,430,000", report)
+        self.assertNotIn("757", report)
+        dekaf_row = next(line for line in report.splitlines() if line.startswith("| Dekaf |"))
+        self.assertIn("| 1,260,000 | - | - | - |", dekaf_row)
+        self.assertTrue(dekaf_row.endswith("| 1.40x |"))
+
+    def test_roundtrip_history_observation_ignores_stored_produce_only_median(self):
+        observation = {
+            "scenario": "producer-roundtrip-steady",
+            "roundTripSteadySeconds": 60,
+            "messagesPerSecond": 1_260_000,
+            "medianIntervalMessagesPerSecond": 2_430_000,
+        }
+
+        self.assertIsNone(median_interval_rate(observation))
 
     def test_throughput_table_surfaces_drift_and_slope(self):
         value = stress_result("Dekaf", effective_rate=1400)
