@@ -506,7 +506,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             {
                 int index = lane.Head;
                 lane.Head = _records[index].Next;
-                worker.Add(_records[index].Record, index);
+                worker.Add(in _records[index].Record, index);
             }
 
             _budget?.Release(worker.Batch.Count);
@@ -869,7 +869,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             }
         }
 
-        internal void Add(ConsumeResult<TKey, TValue> record, int index)
+        internal void Add(in ConsumeResult<TKey, TValue> record, int index)
         {
             if (Batch.Count == Indices.Length)
             {
@@ -877,7 +877,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             }
 
             Indices[Batch.Count] = index;
-            Batch.Add(record);
+            Batch.Add(in record);
         }
     }
 }

@@ -181,8 +181,7 @@ public sealed class PartitionedRecordLifetimeTests
                 OffsetCommitMode = OffsetCommitMode.Manual,
                 Interceptors = replaceResult ? [new BorrowingReplacementInterceptor()] : null
             }, Serializers.RawBytes, Serializers.RawBytes);
-        var onConsume = (Func<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>,
-            ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>?)typeof(KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>)
+        var onConsume = (ConsumeResultTransform<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>?)typeof(KafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>)
             .GetField("_onBatchConsume", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(interceptorConsumer);
         IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>> consumer = Substitute.For<IKafkaConsumer<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>();
@@ -493,7 +492,7 @@ public sealed class PartitionedRecordLifetimeTests
     private static async IAsyncEnumerable<ConsumeBatch<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>> Fetch(
         PendingFetchData pending, TaskCompletionSource handlerStarted, TaskCompletionSource fetchAdvanced,
         [EnumeratorCancellation] CancellationToken cancellationToken, bool keepOpen = false,
-        Func<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>, ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>? onConsume = null)
+        ConsumeResultTransform<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>? onConsume = null)
     {
         using (pending)
         {

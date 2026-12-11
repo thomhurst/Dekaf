@@ -2564,7 +2564,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     // Interceptors - stored as typed array for zero-allocation iteration
     private readonly IConsumerInterceptor<TKey, TValue>[]? _interceptors;
-    private readonly Func<ConsumeResult<TKey, TValue>, ConsumeResult<TKey, TValue>>? _onBatchConsume;
+    private readonly ConsumeResultTransform<TKey, TValue>? _onBatchConsume;
 
     // Incremental fetch responses can omit unchanged empty partitions; EOF mode needs those
     // empty partition responses to emit partition EOF events.
@@ -5594,7 +5594,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (state.HasInterceptors)
         {
             fields.RunningUserCallback = true;
-            result = ApplyOnConsumeInterceptors(result);
+            result = ApplyOnConsumeInterceptors(in result);
             fields.RunningUserCallback = false;
 
             // An interceptor can run long enough for background prefetch to
@@ -9944,7 +9944,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             BeginConsumeOneFetchUse(pending);
                             runningInterceptor = true;
-                            result = ApplyOnConsumeInterceptors(result);
+                            result = ApplyOnConsumeInterceptors(in result);
                             runningInterceptor = false;
                             pendingDisposed |= EndConsumeOneFetchUse(pending);
 
@@ -10280,7 +10280,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         if (hasInterceptors)
                         {
                             BeginConsumeOneFetchUse(pending);
-                            result = ApplyOnConsumeInterceptors(result);
+                            result = ApplyOnConsumeInterceptors(in result);
                             pendingDisposed |= EndConsumeOneFetchUse(pending);
 
                             if (pendingDisposed)
@@ -17343,21 +17343,21 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// Interceptor exceptions are caught and logged - the original result is used on failure.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private ConsumeResult<TKey, TValue> ApplyOnConsumeInterceptors(ConsumeResult<TKey, TValue> result)
+    private ConsumeResult<TKey, TValue> ApplyOnConsumeInterceptors(in ConsumeResult<TKey, TValue> result)
     {
         if (_interceptors is null)
         {
             return result;
         }
 
-        return ApplyOnConsumeInterceptorsSlow(result);
+        return ApplyOnConsumeInterceptorsSlow(in result);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private ConsumeResult<TKey, TValue> ApplyOnConsumeInterceptorsSlow(ConsumeResult<TKey, TValue> result)
+    private ConsumeResult<TKey, TValue> ApplyOnConsumeInterceptorsSlow(in ConsumeResult<TKey, TValue> result)
     {
-        // Keep chain updates in a local. Writing the by-value struct parameter can
-        // require GC write barriers because its incoming storage is passed by reference.
+        // Keep chain updates in a local: the caller's result is read-only here and may be the
+        // variable the caller assigns the returned result to.
         ConsumeResult<TKey, TValue> current = result;
         foreach (IConsumerInterceptor<TKey, TValue> interceptor in _interceptors!)
         {

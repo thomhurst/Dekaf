@@ -62,7 +62,7 @@ public class ConsumeBatchTests
             duringDeserialization ? new CallbackDeserializer(Stop) : Serializers.String,
             new BatchIterationGuard(epoch, epoch.Version, _ => status),
             storeOffsetOnDelivery: (_, _, _) => stored++,
-            onConsume: result =>
+            onConsume: (in ConsumeResult<string, string> result) =>
             {
                 calls++;
                 Stop();
@@ -84,7 +84,7 @@ public class ConsumeBatchTests
         var stored = new List<long>();
         var batch = new ConsumeBatch<string, string>(pending, Serializers.String, Serializers.String,
             storeOffsetOnDelivery: (_, offset, _) => stored.Add(offset), recordFilter: new OddOffsetFilter(),
-            onConsume: result =>
+            onConsume: (in ConsumeResult<string, string> result) =>
             {
                 calls.Add(result.Offset);
                 return new ConsumeResult<string, string>("replacement-topic", 99, 99, result.Key,

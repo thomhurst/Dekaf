@@ -22,7 +22,7 @@ internal sealed class PartitionRecordBatch<TKey, TValue>(int capacity) : IReadOn
         }
     }
 
-    internal void Add(ConsumeResult<TKey, TValue> record)
+    internal void Add(in ConsumeResult<TKey, TValue> record)
     {
         if (Count == _records.Length)
         {
