@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Dekaf.Compression.Lz4;
 using Dekaf.Compression.Snappy;
 using Dekaf.Compression.Zstd;
@@ -70,31 +71,50 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
         long abortedMessages = 0L;
         long failedCommitMessages = 0L;
         long transactionIndex = 0L;
+        var pendingDeliveries = new ValueTask<RecordMetadata>[RecordsPerTransaction];
 
         while (!runCts.IsCancellationRequested)
         {
             cancellationToken.ThrowIfCancellationRequested();
             bool shouldCommit = transactionIndex % AbortEveryTransactions != AbortEveryTransactions - 1;
-            long transactionAccepted = 0L;
+            int transactionAccepted = 0;
             await using ITransaction<string, string> transaction = producer.BeginTransaction();
 
             try
             {
-                for (int recordIndex = 0; recordIndex < RecordsPerTransaction; recordIndex++)
+                // Enqueue the whole transaction before awaiting any delivery, as a high-throughput
+                // transactional producer does. Awaiting one record at a time would make each record
+                // wait out linger.ms on its own and measure that wait instead of transactions (#5039).
+                Exception? produceFailure = null;
+                try
                 {
-                    long ordinal = shouldCommit
-                        ? committedMessages + transactionAccepted
-                        : abortedMessages + transactionAccepted;
-                    string key = shouldCommit
-                        ? TransactionalSequenceOracle.CommittedKey(runId, ordinal)
-                        : TransactionalSequenceOracle.AbortedKey(runId, ordinal);
+                    for (; transactionAccepted < RecordsPerTransaction; transactionAccepted++)
+                    {
+                        long ordinal = shouldCommit
+                            ? committedMessages + transactionAccepted
+                            : abortedMessages + transactionAccepted;
+                        string key = shouldCommit
+                            ? TransactionalSequenceOracle.CommittedKey(runId, ordinal)
+                            : TransactionalSequenceOracle.AbortedKey(runId, ordinal);
 
-                    // Componentwise overload: no per-message ProducerMessage allocation (#2471).
-                    await transaction.ProduceAsync(options.Topic, key, messageValue, cancellationToken)
-                        .ConfigureAwait(false);
+                        // Componentwise overload: no per-message ProducerMessage allocation (#2471).
+                        pendingDeliveries[transactionAccepted] =
+                            transaction.ProduceAsync(options.Topic, key, messageValue, cancellationToken);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    produceFailure = exception;
+                }
 
-                    transactionAccepted++;
-                    throughput.RecordMessage(options.MessageSizeBytes);
+                Exception? deliveryFailure = await ObserveDeliveriesAsync(
+                    pendingDeliveries,
+                    transactionAccepted,
+                    throughput,
+                    options.MessageSizeBytes).ConfigureAwait(false);
+                if ((produceFailure ?? deliveryFailure) is { } failure)
+                {
+                    ExceptionDispatchInfo.Throw(failure);
                 }
 
                 if (shouldCommit)
@@ -200,6 +220,36 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
             ProducerDeliveryDiagnostics = producerDiagnostics,
             TransactionVerification = verification
         };
+    }
+
+    /// <summary>
+    /// Awaits each of the first <paramref name="count"/> enqueued deliveries once, counting every
+    /// acknowledged record, so none is left unobserved when another one fails.
+    /// </summary>
+    /// <returns>The first delivery failure, or <see langword="null"/> when every record was acknowledged.</returns>
+    internal static async Task<Exception?> ObserveDeliveriesAsync<TResult>(
+        ValueTask<TResult>[] pendingDeliveries,
+        int count,
+        ThroughputTracker throughput,
+        int messageSizeBytes)
+    {
+        Exception? firstFailure = null;
+        for (int index = 0; index < count; index++)
+        {
+            ValueTask<TResult> delivery = pendingDeliveries[index];
+            pendingDeliveries[index] = default;
+            try
+            {
+                await delivery.ConfigureAwait(false);
+                throughput.RecordMessage(messageSizeBytes);
+            }
+            catch (Exception exception)
+            {
+                firstFailure ??= exception;
+            }
+        }
+
+        return firstFailure;
     }
 
     private static async Task WarmUpAsync(

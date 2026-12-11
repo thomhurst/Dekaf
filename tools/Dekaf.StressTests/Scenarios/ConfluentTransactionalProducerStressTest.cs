@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Dekaf.StressTests.Metrics;
 using Dekaf.StressTests.Reporting;
 using ConfluentKafka = Confluent.Kafka;
@@ -65,36 +66,59 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
         long abortedMessages = 0L;
         long failedCommitMessages = 0L;
         long transactionIndex = 0L;
+        var pendingDeliveries =
+            new ValueTask<ConfluentKafka.DeliveryResult<string, string>>[TransactionalProducerStressTest.RecordsPerTransaction];
 
         while (!runCts.IsCancellationRequested)
         {
             cancellationToken.ThrowIfCancellationRequested();
             bool shouldCommit = transactionIndex % TransactionalProducerStressTest.AbortEveryTransactions !=
                                TransactionalProducerStressTest.AbortEveryTransactions - 1;
-            long transactionAccepted = 0L;
+            int transactionAccepted = 0;
             producer.BeginTransaction();
 
             try
             {
-                for (int recordIndex = 0;
-                     recordIndex < TransactionalProducerStressTest.RecordsPerTransaction;
-                     recordIndex++)
+                // Enqueue the whole transaction before awaiting any delivery, matching the Dekaf
+                // scenario. Awaiting one record at a time makes librdkafka wait out linger.ms on
+                // every record and measures that wait instead of transactions (#5039).
+                Exception? produceFailure = null;
+                try
                 {
-                    long ordinal = shouldCommit
-                        ? committedMessages + transactionAccepted
-                        : abortedMessages + transactionAccepted;
-                    string key = shouldCommit
-                        ? TransactionalSequenceOracle.CommittedKey(runId, ordinal)
-                        : TransactionalSequenceOracle.AbortedKey(runId, ordinal);
-
-                    await producer.ProduceAsync(options.Topic, new ConfluentKafka.Message<string, string>
+                    for (;
+                         transactionAccepted < TransactionalProducerStressTest.RecordsPerTransaction;
+                         transactionAccepted++)
                     {
-                        Key = key,
-                        Value = messageValue
-                    }, cancellationToken).ConfigureAwait(false);
+                        long ordinal = shouldCommit
+                            ? committedMessages + transactionAccepted
+                            : abortedMessages + transactionAccepted;
+                        string key = shouldCommit
+                            ? TransactionalSequenceOracle.CommittedKey(runId, ordinal)
+                            : TransactionalSequenceOracle.AbortedKey(runId, ordinal);
 
-                    transactionAccepted++;
-                    throughput.RecordMessage(options.MessageSizeBytes);
+                        pendingDeliveries[transactionAccepted] = new(producer.ProduceAsync(
+                            options.Topic,
+                            new ConfluentKafka.Message<string, string>
+                            {
+                                Key = key,
+                                Value = messageValue
+                            },
+                            cancellationToken));
+                    }
+                }
+                catch (Exception exception)
+                {
+                    produceFailure = exception;
+                }
+
+                Exception? deliveryFailure = await TransactionalProducerStressTest.ObserveDeliveriesAsync(
+                    pendingDeliveries,
+                    transactionAccepted,
+                    throughput,
+                    options.MessageSizeBytes).ConfigureAwait(false);
+                if ((produceFailure ?? deliveryFailure) is { } failure)
+                {
+                    ExceptionDispatchInfo.Throw(failure);
                 }
 
                 if (shouldCommit)
