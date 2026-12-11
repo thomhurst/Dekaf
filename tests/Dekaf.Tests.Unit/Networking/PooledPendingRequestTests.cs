@@ -78,7 +78,7 @@ public class PooledPendingRequestTests
         ValueTask<PooledResponseBuffer> response = request.AsValueTask();
 
         await Assert.That(request.TryBeginAdmissionWait(version)).IsTrue();
-        request.ClearDeadline();
+        await Assert.That(request.TryConsumeDeadline(1)).IsTrue();
         request.OnDeadlineExpired(version);
         await Assert.That(response.IsCompleted).IsFalse();
         await Assert.That(request.TimedOut).IsFalse();
@@ -453,6 +453,43 @@ public class PooledPendingRequestTests
         await Assert.That(result.Data.Span[0]).IsEqualTo((byte)20);
 
         pool.Return(request2);
+    }
+
+    [Test]
+    public async Task TryConsumeDeadline_ConsumesOnlyTheObservedDeadline()
+    {
+        var request = new PooledPendingRequest();
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        request.ArmDeadline(deadlineTimestamp: 100, CancellationToken.None);
+
+        // A deadline read from an earlier registration of this instance must not clear the
+        // deadline the current registration armed.
+        await Assert.That(request.TryConsumeDeadline(99)).IsFalse();
+        await Assert.That(request.DeadlineTimestamp).IsEqualTo(100L);
+        await Assert.That(request.TryConsumeDeadline(100)).IsTrue();
+        await Assert.That(request.DeadlineTimestamp).IsEqualTo(0L);
+        await Assert.That(request.TryConsumeDeadline(100)).IsFalse();
+        request.DisposeRegistration();
+    }
+
+    [Test]
+    public async Task PendingKey_ReleasesOncePerRegistration()
+    {
+        var request = new PooledPendingRequest();
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        short version = request.Version;
+        request.SetPendingKey(-5);
+
+        await Assert.That(request.IsPendingAs(-5)).IsTrue();
+        await Assert.That(request.IsPendingAs(5)).IsFalse();
+        await Assert.That(request.TryGetPendingVersion(-5, out short registeredVersion)).IsTrue();
+        await Assert.That(registeredVersion).IsEqualTo(version);
+        await Assert.That(request.TryReleasePendingKey(5, out _)).IsFalse();
+        await Assert.That(request.TryReleasePendingKey(-5, out short releasedVersion)).IsTrue();
+        await Assert.That(releasedVersion).IsEqualTo(version);
+        await Assert.That(request.TryReleasePendingKey(-5, out _)).IsFalse();
+        await Assert.That(request.IsPendingAs(-5)).IsFalse();
+        await Assert.That(request.TryGetPendingVersion(out _)).IsFalse();
     }
 
     [Test]

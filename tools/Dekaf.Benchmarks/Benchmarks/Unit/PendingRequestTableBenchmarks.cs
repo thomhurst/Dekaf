@@ -1,11 +1,17 @@
 using System.Collections.Concurrent;
+using System.Linq.Expressions;
+using System.Reflection;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Engines;
+using Dekaf.Networking;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
 /// Isolates pending-request tracking used by KafkaConnection for one request/response round trip.
+/// <see cref="Connection_ReserveRegisterLookupRemove"/> drives the connection's own slot
+/// reservation, correlation-ID allocation, registration, response lookup and removal, with
+/// <see cref="InFlight"/> - 1 other requests outstanding.
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 3)]
@@ -17,6 +23,14 @@ public class PendingRequestTableBenchmarks
     private ConcurrentDictionary<int, PendingEntry> _concurrentDictionary = null!;
     private PendingShard[] _stripedDictionary = null!;
     private PendingEntry[] _entries = null!;
+    private KafkaConnection _connection = null!;
+    private PooledPendingRequest _request = null!;
+    private PooledPendingRequest[] _outstanding = null!;
+    private int[] _outstandingIds = null!;
+    private Func<CancellationToken, ValueTask> _reserve = null!;
+    private Func<PooledPendingRequest, int> _register = null!;
+    private Func<int, bool> _lookup = null!;
+    private Func<PooledPendingRequest, int, bool> _remove = null!;
 
     [Params(5, 64)]
     public int InFlight
@@ -35,6 +49,29 @@ public class PendingRequestTableBenchmarks
         {
             _entries[i] = new PendingEntry(new object(), (short)i);
         }
+
+        _connection = new KafkaConnection("localhost", 9092);
+        BindConnectionTable();
+        _request = CreateRequest();
+        _outstanding = new PooledPendingRequest[InFlight - 1];
+        _outstandingIds = new int[_outstanding.Length];
+        for (int i = 0; i < _outstanding.Length; i++)
+        {
+            _outstanding[i] = CreateRequest();
+            _reserve(CancellationToken.None).GetAwaiter().GetResult();
+            _outstandingIds[i] = _register(_outstanding[i]);
+        }
+    }
+
+    [GlobalCleanup]
+    public async Task Cleanup()
+    {
+        for (int i = 0; i < _outstanding.Length; i++)
+        {
+            _remove(_outstanding[i], _outstandingIds[i]);
+        }
+
+        await _connection.DisposeAsync().ConfigureAwait(false);
     }
 
     [Benchmark(Baseline = true, OperationsPerInvoke = Operations)]
@@ -72,6 +109,89 @@ public class PendingRequestTableBenchmarks
                 shard.Requests.Remove(correlationId);
             }
         }
+    }
+
+    [Benchmark(OperationsPerInvoke = Operations)]
+    public void Connection_ReserveRegisterLookupRemove()
+    {
+        for (int i = 0; i < Operations; i++)
+        {
+            _reserve(CancellationToken.None).GetAwaiter().GetResult();
+            int correlationId = _register(_request);
+            _lookup(correlationId);
+            _remove(_request, correlationId);
+        }
+    }
+
+    private static PooledPendingRequest CreateRequest()
+    {
+        var request = new PooledPendingRequest();
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        return request;
+    }
+
+    /// <summary>
+    /// Binds the connection's private table operations once, outside measurement, so the same
+    /// fixture source builds against a baseline that allocates correlation IDs from a
+    /// process-wide counter and registers them in lock-protected dictionary shards.
+    /// </summary>
+    private void BindConnectionTable()
+    {
+        const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        Type type = typeof(KafkaConnection);
+        _reserve = type.GetMethod("ReservePendingRequestSlotAsync", Instance)!
+            .CreateDelegate<Func<CancellationToken, ValueTask>>(_connection);
+
+        MethodInfo add = type.GetMethods(Instance).Single(static method => method.Name == "AddPendingRequest");
+        if (add.ReturnType == typeof(int))
+        {
+            _register = add.CreateDelegate<Func<PooledPendingRequest, int>>(_connection);
+        }
+        else
+        {
+            // Baseline: SendAsync takes the ID from the process-wide counter, then registers it.
+            FieldInfo counter = type.GetField("s_globalCorrelationId", BindingFlags.Static | BindingFlags.NonPublic)!;
+            ParameterExpression request = Expression.Parameter(typeof(PooledPendingRequest));
+            ParameterExpression correlationId = Expression.Variable(typeof(int));
+            MethodInfo increment = typeof(Interlocked).GetMethod(nameof(Interlocked.Increment), [typeof(int).MakeByRefType()])!;
+            _register = Expression.Lambda<Func<PooledPendingRequest, int>>(
+                Expression.Block(
+                    [correlationId],
+                    Expression.Assign(correlationId, Expression.Call(increment, Expression.Field(null, counter))),
+                    Expression.Call(Expression.Constant(_connection), add, correlationId, request),
+                    correlationId),
+                request).Compile();
+        }
+
+        _lookup = BindTryByCorrelationId(type.GetMethod("TryGetPendingRequest", Instance)!);
+
+        // Production removes by request object where the revision can (pipelined completion,
+        // send-failure cleanup); a baseline without that overload removes by correlation ID.
+        MethodInfo? removeRequest = type.GetMethods(Instance).SingleOrDefault(static method =>
+            method.Name == "TryRemovePendingRequest"
+            && method.GetParameters()[0].ParameterType == typeof(PooledPendingRequest));
+        if (removeRequest is not null)
+        {
+            _remove = removeRequest.CreateDelegate<Func<PooledPendingRequest, int, bool>>(_connection);
+        }
+        else
+        {
+            Func<int, bool> removeById = BindTryByCorrelationId(type.GetMethods(Instance).Single(static method =>
+                method.Name == "TryRemovePendingRequest" && method.GetParameters()[0].ParameterType == typeof(int)));
+            _remove = (_, correlationId) => removeById(correlationId);
+        }
+    }
+
+    private Func<int, bool> BindTryByCorrelationId(MethodInfo method)
+    {
+        // (int correlationId, out PendingRequestEntry entry): the entry type is private.
+        ParameterExpression correlationId = Expression.Parameter(typeof(int));
+        ParameterExpression entry = Expression.Variable(method.GetParameters()[1].ParameterType.GetElementType()!);
+        return Expression.Lambda<Func<int, bool>>(
+            Expression.Block(
+                [entry],
+                Expression.Call(Expression.Constant(_connection), method, correlationId, entry)),
+            correlationId).Compile();
     }
 
     private static PendingShard[] CreateShards(int capacity)

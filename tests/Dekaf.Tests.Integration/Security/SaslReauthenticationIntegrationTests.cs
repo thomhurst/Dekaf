@@ -179,6 +179,7 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
         using var cancelled = new CancellationTokenSource();
         SemaphoreSlim? held = null;
         int heldCount = 0;
+        int heldSlots = 0;
         BrokerThrottleState throttle = GetPrivateField<BrokerThrottleState>(connection, "_brokerThrottleState");
         try
         {
@@ -186,14 +187,17 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
             {
                 throttle.Observe(60_000);
             }
-            else
+            else if (wait == "write lock")
             {
-                held = GetPrivateField<SemaphoreSlim>(connection,
-                    wait == "write lock" ? "_writeLock" : "_pendingRequestSlots");
+                held = GetPrivateField<SemaphoreSlim>(connection, "_writeLock");
                 while (held.Wait(0, cancellationToken))
                 {
                     heldCount++;
                 }
+            }
+            else
+            {
+                heldSlots = HoldPendingRequestSlots(connection);
             }
 
             // Control the exchange token directly so cancellation occurs while the
@@ -202,6 +206,21 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
                 .GetMethod("PerformSaslReauthExchangeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(connection, [cancelled.Token])!;
             await Assert.That(exchange.IsCompleted).IsFalse();
+            if (heldSlots != 0)
+            {
+                // The held slots also hold the reauthentication response drain. Finish the
+                // drain as if those requests had taken their slots just after it, so the
+                // cancellation lands in the handshake's own slot wait.
+                await WaitUntilAsync(
+                    () => GetPrivateField<TaskCompletionSource?>(connection, "_reauthenticationResponsesDrained") is not null,
+                    cancellationToken);
+                GetPrivateField<TaskCompletionSource>(connection, "_reauthenticationResponsesDrained").TrySetResult();
+                await WaitUntilAsync(
+                    () => GetPrivateField<int>(connection, "_pendingRequestSlotWaiterCount") == 1,
+                    cancellationToken);
+                await Assert.That(exchange.IsCompleted).IsFalse();
+            }
+
             await cancelled.CancelAsync();
             await Assert.That(async () => await exchange).Throws<OperationCanceledException>();
             await Assert.That(connection.IsConnected).IsTrue();
@@ -212,6 +231,8 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
             {
                 held!.Release(heldCount);
             }
+
+            ReleasePendingRequestSlots(connection, heldSlots);
 
             typeof(BrokerThrottleState).GetField("_throttleUntilMs", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(throttle, 0L);
@@ -227,6 +248,40 @@ public sealed class OAuthReauthenticationIntegrationTests(ReauthOAuthKafkaContai
     private static T GetPrivateField<T>(KafkaConnection connection, string name)
     {
         return (T)typeof(KafkaConnection).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(connection)!;
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, CancellationToken cancellationToken)
+    {
+        while (!condition())
+        {
+            await Task.Delay(10, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Takes every free pending-request slot, as concurrent in-flight requests would.
+    /// </summary>
+    private static int HoldPendingRequestSlots(KafkaConnection connection)
+    {
+        MethodInfo reserve = typeof(KafkaConnection).GetMethod(
+            "TryReservePendingRequestSlot", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        int held = 0;
+        while ((bool)reserve.Invoke(connection, [])!)
+        {
+            held++;
+        }
+
+        return held;
+    }
+
+    private static void ReleasePendingRequestSlots(KafkaConnection connection, int count)
+    {
+        MethodInfo release = typeof(KafkaConnection).GetMethod(
+            "ReleasePendingRequestSlot", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        for (int i = 0; i < count; i++)
+        {
+            release.Invoke(connection, []);
+        }
     }
 
     [Test]

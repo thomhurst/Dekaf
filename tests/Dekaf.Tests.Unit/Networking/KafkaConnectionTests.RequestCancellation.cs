@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using Dekaf.Networking;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
@@ -29,20 +30,24 @@ public sealed partial class KafkaConnectionTests
         var context = new KafkaRequestWriteContext(shutdown.Token);
         SemaphoreSlim? held = null;
         int heldCount = 0;
+        int heldSlots = 0;
         try
         {
             if (wait == "broker throttle")
             {
                 GetPrivateField<BrokerThrottleState>(connection, "_brokerThrottleState").Observe(60_000);
             }
-            else
+            else if (wait == "write lock")
             {
-                held = GetPrivateField<SemaphoreSlim>(connection,
-                    wait == "write lock" ? "_writeLock" : "_pendingRequestSlots");
+                held = GetPrivateField<SemaphoreSlim>(connection, "_writeLock");
                 while (held.Wait(0, cancellationToken))
                 {
                     heldCount++;
                 }
+            }
+            else
+            {
+                heldSlots = HoldPendingRequestSlots(connection);
             }
 
             Task<ApiVersionsResponse> send = ((IKafkaRequestCancellationConnection)connection)
@@ -56,7 +61,7 @@ public sealed partial class KafkaConnectionTests
             await Assert.That(caller.IsCancellationRequested).IsTrue();
             await Assert.That(context.WriteStarted).IsFalse();
             await Assert.That(client.GetStream().DataAvailable).IsFalse();
-            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(0);
+            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(heldSlots);
         }
         finally
         {
@@ -64,6 +69,8 @@ public sealed partial class KafkaConnectionTests
             {
                 held!.Release(heldCount);
             }
+
+            ReleasePendingRequestSlots(connection, heldSlots);
         }
     }
 
@@ -106,5 +113,31 @@ public sealed partial class KafkaConnectionTests
         }
 
         await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// Takes every free pending-request slot, as concurrent in-flight requests would.
+    /// </summary>
+    private static int HoldPendingRequestSlots(KafkaConnection connection)
+    {
+        MethodInfo reserve = typeof(KafkaConnection).GetMethod(
+            "TryReservePendingRequestSlot", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        int held = 0;
+        while ((bool)reserve.Invoke(connection, [])!)
+        {
+            held++;
+        }
+
+        return held;
+    }
+
+    private static void ReleasePendingRequestSlots(KafkaConnection connection, int count)
+    {
+        MethodInfo release = typeof(KafkaConnection).GetMethod(
+            "ReleasePendingRequestSlot", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        for (int i = 0; i < count; i++)
+        {
+            release.Invoke(connection, []);
+        }
     }
 }
