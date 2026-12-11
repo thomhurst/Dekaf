@@ -2,19 +2,22 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Reflection;
 using BenchmarkDotNet.Attributes;
+using Dekaf.Consumer;
 using Dekaf.Diagnostics;
 using Dekaf.Producer;
+using Dekaf.Protocol.Records;
 using Dekaf.Serialization;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
-/// Steady-state cost of awaiting one produce completion while a metrics listener is subscribed,
-/// with and without a sampled send span, plus the per-batch delivered counters. The completion
+/// Steady-state cost of client telemetry while a metrics listener is subscribed: awaiting one
+/// produce completion with and without a sampled send span, the producer's per-batch delivered
+/// counters, and the consumer's per-fetch received counters and fetch duration. The completion
 /// is signalled after the await suspends, so the async state machine is exercised as in a real send.
 /// </summary>
 [MemoryDiagnoser]
-public class ProducerTelemetryAwaitBenchmarks
+public class ClientTelemetryMetricsBenchmarks
 {
     private const string Topic = "benchmark-topic";
     private readonly RecordMetadata _metadata = new()
@@ -25,6 +28,10 @@ public class ProducerTelemetryAwaitBenchmarks
         Timestamp = DateTimeOffset.UnixEpoch
     };
     private KafkaProducer<string, string> _producer = null!;
+    private KafkaConsumer<string, string> _consumer = null!;
+    private PendingFetchData _fetch = null!;
+    private Action<PendingFetchData> _emitFetchMetrics = null!;
+    private Action<long, int> _recordFetchDuration = null!;
     private ValueTaskSourcePool<RecordMetadata> _pool = null!;
     private MeterListener _meterListener = null!;
     private ActivityListener? _activityListener;
@@ -78,8 +85,21 @@ public class ProducerTelemetryAwaitBenchmarks
             Serializers.String);
         _pool = new ValueTaskSourcePool<RecordMetadata>();
         // Earlier revisions declare these helpers as instance methods, later ones as static.
-        _awaitWithMetrics = CreateDelegate<AwaitWithMetricsDelegate>("AwaitWithMetrics");
-        _awaitWithActivity = CreateDelegate<AwaitWithActivityDelegate>("AwaitWithActivity");
+        _awaitWithMetrics = CreateDelegate<AwaitWithMetricsDelegate>(_producer, "AwaitWithMetrics");
+        _awaitWithActivity = CreateDelegate<AwaitWithActivityDelegate>(_producer, "AwaitWithActivity");
+
+        _consumer = new KafkaConsumer<string, string>(
+            new ConsumerOptions
+            {
+                BootstrapServers = ["localhost:9092"],
+                ClientId = "consumer-telemetry-metrics",
+                GroupId = "consumer-telemetry-metrics"
+            },
+            Serializers.String,
+            Serializers.String);
+        _fetch = PendingFetchData.Create(Topic, 3, Array.Empty<RecordBatch>());
+        _emitFetchMetrics = CreateDelegate<Action<PendingFetchData>>(_consumer, "EmitFetchMetrics");
+        _recordFetchDuration = CreateDelegate<Action<long, int>>(_consumer, "RecordFetchDuration");
     }
 
     [GlobalCleanup]
@@ -87,8 +107,10 @@ public class ProducerTelemetryAwaitBenchmarks
     {
         _activityListener?.Dispose();
         _meterListener.Dispose();
+        _fetch.Dispose();
         await _pool.DisposeAsync().ConfigureAwait(false);
         await _producer.DisposeAsync().ConfigureAwait(false);
+        await _consumer.DisposeAsync().ConfigureAwait(false);
     }
 
     [Benchmark]
@@ -117,13 +139,24 @@ public class ProducerTelemetryAwaitBenchmarks
         DekafMetrics.RecordBatchDelivered(Topic, recordCount: 8, encodedBytes: 1024);
     }
 
-    private T CreateDelegate<T>(string name)
+    /// <summary>
+    /// One fetched batch's metrics: the received message and byte counters, then the fetch duration.
+    /// </summary>
+    [Benchmark]
+    public void EmitConsumerFetchMetrics()
+    {
+        _fetch.TrackConsumed(offset: 42, messageBytes: 128);
+        _emitFetchMetrics(_fetch);
+        _recordFetchDuration(Stopwatch.GetTimestamp(), 1);
+    }
+
+    private static T CreateDelegate<T>(object client, string name)
         where T : Delegate
     {
-        MethodInfo method = typeof(KafkaProducer<string, string>).GetMethod(
+        MethodInfo method = client.GetType().GetMethod(
             name,
             BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)!;
-        return method.IsStatic ? method.CreateDelegate<T>() : method.CreateDelegate<T>(_producer);
+        return method.IsStatic ? method.CreateDelegate<T>() : method.CreateDelegate<T>(client);
     }
 
     private delegate ValueTask<RecordMetadata> AwaitWithMetricsDelegate(
