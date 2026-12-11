@@ -60,12 +60,26 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
-        consumer.Assign(Enumerable.Range(0, partitionCount)
+        TopicPartition[] partitions = Enumerable.Range(0, partitionCount)
             .Select(p => new TopicPartition(topic, p))
-            .ToArray());
+            .ToArray();
+        consumer.Assign(partitions);
+
+        // Read through every partition's end offset, so a duplicate written after the last expected
+        // record is counted instead of ending the read early.
+        long storedRecords = 0;
+        foreach (TopicPartition partition in partitions)
+        {
+            WatermarkOffsets offsets = await consumer.QueryWatermarkOffsetsAsync(partition);
+            storedRecords += offsets.High - offsets.Low;
+        }
+
+        await Assert.That(storedRecords).IsEqualTo((long)messageCount)
+            .Because("idempotent production writes each record exactly once");
 
         var lastKeyByPartition = new Dictionary<int, int>();
         var seen = new HashSet<int>();
+        long consumed = 0;
         int outOfOrder = 0;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
@@ -79,12 +93,13 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
 
             lastKeyByPartition[record.Partition] = key;
             seen.Add(key);
-            if (seen.Count >= messageCount)
+            if (++consumed >= storedRecords)
             {
                 break;
             }
         }
 
+        await Assert.That(consumed).IsEqualTo(storedRecords);
         await Assert.That(seen.Count).IsEqualTo(messageCount);
         await Assert.That(outOfOrder).IsEqualTo(0)
             .Because("idempotent production keeps per-partition order and writes no duplicates");
