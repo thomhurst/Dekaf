@@ -13,7 +13,9 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// Broker-free cost benchmark for sampled consumer activities with and without producer context.
 /// The span tags the partition id through the same cached tag value the traced producer send uses.
 /// Activity sampling intentionally creates a diagnostic span; the zero-listener consume path
-/// remains the zero-allocation hot-path gate.
+/// remains the zero-allocation hot-path gate. Each revision receives the record's pooled headers
+/// the way its consume loop passes them, so header handling is part of the measured cost.
+/// PropagationData is head sampling that declined the trace: the span exists but records nothing.
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 5, iterationCount: 10)]
@@ -22,7 +24,8 @@ public class ConsumerActivityHotPathBenchmarks
     private KafkaConsumer<string, string> _consumer = null!;
     private PendingFetchData _pending = null!;
     private ActivityListener _listener = null!;
-    private StartConsumeActivity _startActivity = null!;
+    private StartConsumeActivityFromSpan? _startFromSpan;
+    private StartConsumeActivityFromList? _startFromList;
     private Header[]? _headers;
 
     [Params(false, true)]
@@ -39,6 +42,12 @@ public class ConsumerActivityHotPathBenchmarks
         get; set;
     }
 
+    [Params(ActivitySamplingResult.AllData, ActivitySamplingResult.PropagationData)]
+    public ActivitySamplingResult Sampling
+    {
+        get; set;
+    }
+
     [GlobalSetup]
     public void Setup()
     {
@@ -49,8 +58,7 @@ public class ConsumerActivityHotPathBenchmarks
         {
             ShouldListenTo = static source =>
                 source.Name == Diagnostics.DekafDiagnostics.ActivitySourceName,
-            Sample = static (ref ActivityCreationOptions<ActivityContext> _) =>
-                ActivitySamplingResult.AllData
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => Sampling
         };
         ActivitySource.AddActivityListener(_listener);
 
@@ -68,7 +76,16 @@ public class ConsumerActivityHotPathBenchmarks
         MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "StartConsumeActivity",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
-        _startActivity = method.CreateDelegate<StartConsumeActivity>();
+        // Earlier revisions take the headers as a list, which the consume loop wraps around the
+        // pooled headers; later ones read the pooled headers as a span.
+        if (method.GetParameters()[1].ParameterType == typeof(ReadOnlySpan<Header>))
+        {
+            _startFromSpan = method.CreateDelegate<StartConsumeActivityFromSpan>();
+        }
+        else
+        {
+            _startFromList = method.CreateDelegate<StartConsumeActivityFromList>();
+        }
 
         MetadataManager metadataManager = GetInstanceField<MetadataManager>(_consumer, "_metadataManager");
         typeof(MetadataManager)
@@ -92,13 +109,15 @@ public class ConsumerActivityHotPathBenchmarks
     [Benchmark]
     public void StartAndStop()
     {
-        using Activity? activity = _startActivity(
-            _consumer,
-            _pending,
-            headers: _headers,
-            offset: 42,
-            isTombstone: false,
-            isProcessSpan: false);
+        using Activity? activity = _startFromSpan is not null
+            ? _startFromSpan(_consumer, _pending, _headers, offset: 42, isTombstone: false, isProcessSpan: false)
+            : _startFromList!(
+                _consumer,
+                _pending,
+                LazyConsumeHeaders.Create(_headers, _headers?.Length ?? 0, _pending, _pending.HeaderGeneration),
+                offset: 42,
+                isTombstone: false,
+                isProcessSpan: false);
     }
 
     private static T GetInstanceField<T>(object target, string name)
@@ -107,10 +126,18 @@ public class ConsumerActivityHotPathBenchmarks
         return (T)target.GetType().GetField(name, Flags)!.GetValue(target)!;
     }
 
-    private delegate Activity? StartConsumeActivity(
+    private delegate Activity? StartConsumeActivityFromList(
         KafkaConsumer<string, string> consumer,
         PendingFetchData pending,
         IReadOnlyList<Header>? headers,
+        long offset,
+        bool isTombstone,
+        bool isProcessSpan);
+
+    private delegate Activity? StartConsumeActivityFromSpan(
+        KafkaConsumer<string, string> consumer,
+        PendingFetchData pending,
+        ReadOnlySpan<Header> headers,
         long offset,
         bool isTombstone,
         bool isProcessSpan);

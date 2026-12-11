@@ -2548,10 +2548,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private readonly Action<TopicPartition, long, int>? _storeOffsetOnDelivery;
     private readonly Action<PendingFetchData, long> _rewindBatchAfterDeliveryFailure;
 
-    // Cached metric tags per topic to avoid per-message TagList allocation
-    // Plain Dictionary is safe: only accessed from the single ConsumeAsync loop thread
-    private readonly Dictionary<string, System.Diagnostics.TagList> _metricTagsCache = [];
-    private readonly ConcurrentDictionary<int, TagList> _fetchDurationMetricTagsCache = new();
+    // One-element link array reused by traced records on this thread; see StartConsumeActivity.
+    [ThreadStatic]
+    private static System.Diagnostics.ActivityLink[]? s_consumeActivityLink;
 
     private const long EarliestOffsetTimestamp = -2;
     private const long LatestOffsetTimestamp = -1;
@@ -5551,13 +5550,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // (~2ns HasListeners() check vs ~200ns Activity creation + tag boxing per message)
         if (state.HasTraceListeners)
         {
-            IReadOnlyList<Header> headers = LazyConsumeHeaders.Create(
-                fields.PooledHeaders,
-                fields.PooledHeaderCount,
-                pending,
-                pending.HeaderGeneration);
+            // Read traceparent straight from the pooled headers. The call returns
+            // before any await, while this fetch still owns the record bytes.
             state.PreviousActivity = StartConsumeActivity(
-                pending, headers, fields.Offset, fields.IsValueNull, isProcessSpan: true);
+                pending,
+                fields.PooledHeaders.AsSpan(0, fields.PooledHeaderCount),
+                fields.Offset,
+                fields.IsValueNull,
+                isProcessSpan: true);
         }
 
         // Exceptions from user deserializers must never be classified as wire corruption.
@@ -7394,7 +7394,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             request.SessionId = fetchSessionBuild?.SessionId ?? 0;
             request.SessionEpoch = fetchSessionBuild?.SessionEpoch ?? -1;
 
-            long fetchStarted = Stopwatch.GetTimestamp();
+            long fetchStarted = StartFetchDuration();
             long watermarkUpdateSequence;
 
             FetchResponse response;
@@ -11018,14 +11018,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         BeginConsumeOneFetchUse(pending);
         try
         {
-            IReadOnlyList<Header> headers = LazyConsumeHeaders.Create(
-                pooledHeaders,
-                pooledHeaderCount,
-                pending,
-                pending.HeaderGeneration);
             return StartConsumeActivity(
                 pending,
-                headers,
+                pooledHeaders.AsSpan(0, pooledHeaderCount),
                 offset,
                 isValueNull,
                 isProcessSpan: false);
@@ -12126,41 +12121,49 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         get; set;
     }
 
-    private void EmitFetchMetrics(PendingFetchData fetch)
+    private static void EmitFetchMetrics(PendingFetchData fetch)
     {
         if (!fetch.TryConsumeMetricDelta(out long messageCount, out long bytesConsumed))
         {
             return;
         }
 
-        if (!_metricTagsCache.TryGetValue(fetch.Topic, out TagList metricTags))
-        {
-            metricTags = Diagnostics.DekafDiagnostics.ClientMetricTags(
-                Diagnostics.DekafDiagnostics.OperationNamePoll, fetch.Topic);
-            _metricTagsCache[fetch.Topic] = metricTags;
-        }
-
-        Diagnostics.DekafMetrics.MessagesReceived.Add(messageCount, metricTags);
-        Diagnostics.DekafMetrics.BytesReceived.Add(bytesConsumed, metricTags);
+        // The three-tag overloads keep the tags in an inline struct: no TagList copy, no cache.
+        KeyValuePair<string, object?> topicTag = Diagnostics.DekafDiagnostics.DestinationTag(fetch.Topic);
+        Diagnostics.DekafMetrics.MessagesReceived.Add(
+            messageCount,
+            Diagnostics.DekafDiagnostics.MessagingSystemTag,
+            Diagnostics.DekafDiagnostics.PollOperationTag,
+            topicTag);
+        Diagnostics.DekafMetrics.BytesReceived.Add(
+            bytesConsumed,
+            Diagnostics.DekafDiagnostics.MessagingSystemTag,
+            Diagnostics.DekafDiagnostics.PollOperationTag,
+            topicTag);
     }
 
-    private void RecordFetchDuration(long fetchStarted, int brokerId)
+    /// <summary>
+    /// Starts a fetch-duration measurement, or returns 0 when no listener records it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long StartFetchDuration()
     {
-        if (!Diagnostics.DekafMetrics.FetchDuration.Enabled)
+        return Diagnostics.DekafMetrics.FetchDuration.Enabled ? Stopwatch.GetTimestamp() : 0;
+    }
+
+    private static void RecordFetchDuration(long fetchStarted, int brokerId)
+    {
+        // A listener that subscribed mid-fetch has no start timestamp to measure from.
+        if (fetchStarted == 0 || !Diagnostics.DekafMetrics.FetchDuration.Enabled)
         {
             return;
         }
 
         Diagnostics.DekafMetrics.FetchDuration.Record(
             Stopwatch.GetElapsedTime(fetchStarted).TotalSeconds,
-            GetFetchDurationMetricTags(brokerId));
-    }
-
-    private TagList GetFetchDurationMetricTags(int brokerId)
-    {
-        return _fetchDurationMetricTagsCache.GetOrAdd(
-            brokerId,
-            static id => new TagList { { Diagnostics.DekafDiagnostics.DekafBrokerId, id } });
+            new KeyValuePair<string, object?>(
+                Diagnostics.DekafDiagnostics.DekafBrokerId,
+                Diagnostics.BrokerMetrics.BrokerIdTagValue(brokerId)));
     }
 
     public void Seek(TopicPartitionOffset offset)
@@ -16939,7 +16942,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             request.SessionId = fetchSessionBuild?.SessionId ?? 0;
             request.SessionEpoch = fetchSessionBuild?.SessionEpoch ?? -1;
 
-            long fetchStarted = Stopwatch.GetTimestamp();
+            long fetchStarted = StartFetchDuration();
 
             try
             {
@@ -17247,7 +17250,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [MethodImpl(MethodImplOptions.NoInlining)]
     private System.Diagnostics.Activity? StartConsumeActivity(
         PendingFetchData pending,
-        IReadOnlyList<Header>? headers,
+        ReadOnlySpan<Header> headers,
         long offset,
         bool isTombstone,
         bool isProcessSpan)
@@ -17273,33 +17276,64 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ActivityKind activityKind = isProcessSpan
             ? System.Diagnostics.ActivityKind.Consumer
             : System.Diagnostics.ActivityKind.Client;
-        System.Diagnostics.Activity? activity;
+        System.Diagnostics.Activity? activity = null;
+        // Activity.Current is an AsyncLocal: write it only when there is a caller span to hide
+        // from the root consumer span, or a started span to take back out of Current. If an
+        // ActivityStarted callback throws, StartActivity has already made the span current
+        // but never returns it, so the exceptional exit always restores.
+        bool started = false;
         Activity? savedActivity = System.Diagnostics.Activity.Current;
-        System.Diagnostics.Activity.Current = null;
+        if (savedActivity is not null)
+        {
+            System.Diagnostics.Activity.Current = null;
+        }
+
         try
         {
             if (producerContext.HasValue)
             {
-                activity = Diagnostics.DekafDiagnostics.Source.StartActivity(
-                    activityName,
-                    activityKind,
-                    parentContext: default(System.Diagnostics.ActivityContext),
-                    tags: null,
-                    links: [new System.Diagnostics.ActivityLink(producerContext.Value)]);
+                // Samplers and Activity.Create copy the links during StartActivity, so a
+                // thread-local one-element array serves every traced record on this thread.
+                // Take it out of the slot while in use: a Sample callback that consumes from
+                // another consumer re-enters here and must not overwrite this record's link.
+                System.Diagnostics.ActivityLink[] links = s_consumeActivityLink ?? new System.Diagnostics.ActivityLink[1];
+                s_consumeActivityLink = null;
+                links[0] = new System.Diagnostics.ActivityLink(producerContext.Value);
+                try
+                {
+                    activity = Diagnostics.DekafDiagnostics.Source.StartActivity(
+                        activityName,
+                        activityKind,
+                        parentContext: default(System.Diagnostics.ActivityContext),
+                        tags: null,
+                        links: links);
+                    started = true;
+                }
+                finally
+                {
+                    // Do not keep the producer's tracestate reachable from the thread.
+                    links[0] = default;
+                    s_consumeActivityLink = links;
+                }
             }
             else
             {
                 activity = Diagnostics.DekafDiagnostics.Source.StartActivity(
                     activityName,
                     activityKind);
+                started = true;
             }
         }
         finally
         {
-            System.Diagnostics.Activity.Current = savedActivity;
+            if (savedActivity is not null || activity is not null || !started)
+            {
+                System.Diagnostics.Activity.Current = savedActivity;
+            }
         }
 
-        if (activity is not null)
+        // Propagation-only spans (head sampling declined) export no tags; skip their boxing and lookups.
+        if (activity is { IsAllDataRequested: true })
         {
             activity.SetTag(Diagnostics.DekafDiagnostics.MessagingSystem, Diagnostics.DekafDiagnostics.MessagingSystemValue);
             activity.SetTag(Diagnostics.DekafDiagnostics.MessagingDestinationName, pending.Topic);

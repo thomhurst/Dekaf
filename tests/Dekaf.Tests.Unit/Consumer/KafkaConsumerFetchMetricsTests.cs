@@ -1,13 +1,7 @@
-using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Reflection;
 using Dekaf.Consumer;
 using Dekaf.Diagnostics;
-using Dekaf.Metadata;
-using Dekaf.Networking;
-using Dekaf.Serialization;
-using NSubstitute;
 
 namespace Dekaf.Tests.Unit.Consumer;
 
@@ -15,24 +9,60 @@ public sealed class KafkaConsumerFetchMetricsTests
 {
     [Test]
     [NotInParallel("MeterListener")]
-    public async Task RecordFetchDuration_WhenDisabled_DoesNotCreateBrokerTags()
+    public async Task RecordFetchDuration_WhenEnabled_ReusesBoxedBrokerId()
     {
-        await using KafkaConsumer<string, string> consumer = CreateConsumer();
+        int expectedBrokerId = BitConverter.ToInt32(Guid.NewGuid().ToByteArray());
+        List<object> brokerIds = [];
 
-        InvokeRecordFetchDuration(consumer, brokerId: 7);
+        using MeterListener listener = StartFetchDurationListener((tags) =>
+        {
+            if (GetTag(tags, DekafDiagnostics.DekafBrokerId) is int metricBrokerId &&
+                metricBrokerId == expectedBrokerId)
+            {
+                brokerIds.Add(GetTag(tags, DekafDiagnostics.DekafBrokerId)!);
+            }
+        });
 
-        await Assert.That(GetFetchDurationMetricTagsCache(consumer).Count).IsEqualTo(0);
+        await Assert.That(DekafMetrics.FetchDuration.Enabled).IsTrue();
+
+        long started = InvokeStartFetchDuration();
+        InvokeRecordFetchDuration(started, expectedBrokerId);
+        InvokeRecordFetchDuration(started, expectedBrokerId);
+
+        await Assert.That(started).IsNotEqualTo(0L);
+        await Assert.That(brokerIds.Count).IsEqualTo(2);
+        // The broker id is boxed once per broker, not once per fetch.
+        await Assert.That(ReferenceEquals(brokerIds[0], brokerIds[1])).IsTrue();
+        await Assert.That(ReferenceEquals(brokerIds[0], BrokerMetrics.BrokerIdTagValue(expectedBrokerId))).IsTrue();
     }
 
     [Test]
     [NotInParallel("MeterListener")]
-    public async Task RecordFetchDuration_WhenEnabled_ReusesBrokerTags()
+    public async Task RecordFetchDuration_WithoutStartTimestamp_RecordsNothing()
     {
+        // A listener that subscribes mid-fetch must not record a duration measured from 0.
         int expectedBrokerId = BitConverter.ToInt32(Guid.NewGuid().ToByteArray());
-        double? duration = null;
-        int? brokerId = null;
+        int recorded = 0;
 
-        using var listener = new MeterListener();
+        using MeterListener listener = StartFetchDurationListener((tags) =>
+        {
+            if (GetTag(tags, DekafDiagnostics.DekafBrokerId) is int metricBrokerId &&
+                metricBrokerId == expectedBrokerId)
+            {
+                recorded++;
+            }
+        });
+
+        InvokeRecordFetchDuration(0, expectedBrokerId);
+
+        await Assert.That(recorded).IsEqualTo(0);
+    }
+
+    private delegate void TagsCallback(ReadOnlySpan<KeyValuePair<string, object?>> tags);
+
+    private static MeterListener StartFetchDurationListener(TagsCallback onMeasurement)
+    {
+        var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, meterListener) =>
         {
             if (instrument.Meter.Name == DekafDiagnostics.MeterName &&
@@ -41,67 +71,35 @@ public sealed class KafkaConsumerFetchMetricsTests
                 meterListener.EnableMeasurementEvents(instrument);
             }
         };
-        listener.SetMeasurementEventCallback<double>((instrument, measurement, tags, _) =>
+        listener.SetMeasurementEventCallback<double>((instrument, _, tags, _) =>
         {
-            if (instrument.Name == "dekaf.consumer.fetch.duration" &&
-                GetTag(tags, DekafDiagnostics.DekafBrokerId) is int metricBrokerId &&
-                metricBrokerId == expectedBrokerId)
+            if (instrument.Name == "dekaf.consumer.fetch.duration")
             {
-                duration = measurement;
-                brokerId = metricBrokerId;
+                onMeasurement(tags);
             }
         });
         listener.Start();
-
-        await Assert.That(DekafMetrics.FetchDuration.Enabled).IsTrue();
-
-        await using KafkaConsumer<string, string> consumer = CreateConsumer();
-
-        InvokeRecordFetchDuration(consumer, expectedBrokerId);
-        InvokeRecordFetchDuration(consumer, expectedBrokerId);
-
-        await Assert.That(duration).IsNotNull();
-        await Assert.That(brokerId).IsEqualTo(expectedBrokerId);
-        await Assert.That(GetFetchDurationMetricTagsCache(consumer).Count).IsEqualTo(1);
+        return listener;
     }
 
-    private static KafkaConsumer<string, string> CreateConsumer()
+    private static long InvokeStartFetchDuration()
     {
-        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
-        var metadataManager = new MetadataManager(connectionPool, ["localhost:9092"]);
-        return new KafkaConsumer<string, string>(
-            new ConsumerOptions
-            {
-                BootstrapServers = ["localhost:9092"],
-                GroupId = "metrics-test"
-            },
-            Serializers.String,
-            Serializers.String,
-            connectionPool,
-            metadataManager);
+        MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
+            "StartFetchDuration",
+            BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new InvalidOperationException("StartFetchDuration method not found.");
+
+        return (long)method.Invoke(null, null)!;
     }
 
-    private static void InvokeRecordFetchDuration(
-        KafkaConsumer<string, string> consumer,
-        int brokerId)
+    private static void InvokeRecordFetchDuration(long started, int brokerId)
     {
         MethodInfo method = typeof(KafkaConsumer<string, string>).GetMethod(
             "RecordFetchDuration",
-            BindingFlags.NonPublic | BindingFlags.Instance)
+            BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new InvalidOperationException("RecordFetchDuration method not found.");
 
-        method.Invoke(consumer, [Stopwatch.GetTimestamp(), brokerId]);
-    }
-
-    private static ConcurrentDictionary<int, TagList> GetFetchDurationMetricTagsCache(
-        KafkaConsumer<string, string> consumer)
-    {
-        FieldInfo field = typeof(KafkaConsumer<string, string>).GetField(
-            "_fetchDurationMetricTagsCache",
-            BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException("_fetchDurationMetricTagsCache field not found.");
-
-        return (ConcurrentDictionary<int, TagList>)field.GetValue(consumer)!;
+        method.Invoke(null, [started, brokerId]);
     }
 
     private static object? GetTag(ReadOnlySpan<KeyValuePair<string, object?>> tags, string key)

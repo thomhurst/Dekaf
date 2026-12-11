@@ -76,6 +76,9 @@ internal static class BrokerMetrics
                     [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]
             });
 
+    // Broker ids are few and long-lived: one boxed id per broker for every broker-scoped tag.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, object> s_brokerIds = new();
+
     internal static void RecordConnectionSuccess(int brokerId, string? clientId)
     {
         Add(ConnectionAttempts, brokerId, clientId);
@@ -215,9 +218,17 @@ internal static class BrokerMetrics
         }
     }
 
+    /// <summary>
+    /// Returns the broker id boxed once per broker, so recording a broker metric never boxes it.
+    /// </summary>
+    internal static object BrokerIdTagValue(int brokerId)
+    {
+        return s_brokerIds.GetOrAdd(brokerId, static id => id);
+    }
+
     private static TagList CreateTags(int brokerId, string? clientId)
     {
-        var tags = new TagList { { DekafDiagnostics.DekafBrokerId, brokerId } };
+        var tags = new TagList { { DekafDiagnostics.DekafBrokerId, BrokerIdTagValue(brokerId) } };
         if (clientId is not null)
         {
             tags.Add(DekafDiagnostics.MessagingClientId, clientId);
