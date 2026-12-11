@@ -175,6 +175,48 @@ public class DekafOutboxPublisherTests
     }
 
     [Test]
+    public async Task Publish_CancelledSynchronouslyDuringShutdown_StopsSubmissionWithoutRecordingError()
+    {
+        using var cts = new CancellationTokenSource();
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
+            .Returns(
+                _ => new ValueTask<RecordMetadata>(Metadata),
+                call =>
+                {
+                    cts.Cancel();
+                    throw new OperationCanceledException(call.Arg<CancellationToken>());
+                });
+        await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
+
+        OutboxPublishResult result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName, cts.Token);
+
+        // A synchronous shutdown cancellation matches the awaited one: no error, the
+        // already-started record still counts, and nothing is submitted past it.
+        await Assert.That(result.FirstError).IsNull();
+        await Assert.That(result.AckedCount).IsEqualTo(1);
+        await producer.ReceivedWithAnyArgs(2)
+            .ProduceAsync(default(ProducerMessage<byte[]?, byte[]?>)!, CancellationToken.None);
+    }
+
+    [Test]
+    public async Task Publish_SynchronousCancellationWithoutShutdown_IsReportedAsError()
+    {
+        var failure = new OperationCanceledException("not ours");
+        IKafkaProducer<byte[]?, byte[]?> producer = Substitute.For<IKafkaProducer<byte[]?, byte[]?>>();
+        producer.ProduceAsync(Arg.Any<ProducerMessage<byte[]?, byte[]?>>(), Arg.Any<CancellationToken>())
+            .Returns(
+                _ => new ValueTask<RecordMetadata>(Metadata),
+                _ => throw failure);
+        await using var publisher = new DekafOutboxPublisher(producer, ownsProducer: false);
+
+        OutboxPublishResult result = await publisher.PublishAsync([Row(1), Row(2), Row(3)], HeaderName);
+
+        await Assert.That(result.FirstError).IsEqualTo(failure);
+        await Assert.That(result.AckedCount).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Publish_SynchronousProduceThrow_StillAwaitsAlreadyStartedTasks()
     {
         var failure = new ObjectDisposedException("producer");

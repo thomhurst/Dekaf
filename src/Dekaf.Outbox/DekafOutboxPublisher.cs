@@ -133,6 +133,14 @@ public sealed class DekafOutboxPublisher : IOutboxPublisher
 
                 startedCount++;
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Shutdown thrown synchronously is treated like the awaited case below: no
+                // error is recorded, this row and later rows retry on the next start, and the
+                // tasks already started are still awaited.
+                activity?.Stop();
+                break;
+            }
             catch (Exception ex)
             {
                 if (activity is not null)
