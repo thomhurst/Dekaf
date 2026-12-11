@@ -150,6 +150,142 @@ public sealed class KafkaConnectionPipelinedTests
     }
 
     [Test]
+    public async Task PendingRequests_AddSkipsCorrelationIdWhoseSlotIsTaken()
+    {
+        var connection = new KafkaConnection("localhost", 9092);
+        int next = GetPrivateField<int>(connection, "_nextCorrelationId") + 1;
+
+        // A long-lived request (a long-poll fetch, say) holds the slot of the next ID.
+        await ReservePendingRequestSlotAsync(connection);
+        var longLived = new PooledPendingRequest();
+        longLived.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        AddPendingRequest(connection, next + PendingRequestTableSize(connection), longLived);
+
+        await ReservePendingRequestSlotAsync(connection);
+        var request = new PooledPendingRequest();
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        int correlationId = AddPendingRequest(connection, request);
+
+        await Assert.That(correlationId).IsEqualTo(next + 1);
+        await Assert.That(GetPendingRequest(connection, correlationId)).IsSameReferenceAs(request);
+        await Assert.That(GetPendingRequest(connection, next + PendingRequestTableSize(connection))).IsSameReferenceAs(longLived);
+        await Assert.That(GetPendingRequest(connection, next)).IsNull();
+
+        await Assert.That(TryRemovePendingRequest(connection, correlationId)).IsTrue();
+        await Assert.That(TryRemovePendingRequest(connection, next + PendingRequestTableSize(connection))).IsTrue();
+        await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(0);
+        await connection.DisposeAsync();
+    }
+
+    [Test]
+    public async Task PendingRequests_StaleRemoval_DoesNotRemoveReusedRequestInSameSlot()
+    {
+        var connection = new KafkaConnection("localhost", 9092);
+        int tableSize = PendingRequestTableSize(connection);
+        var request = new PooledPendingRequest();
+
+        await ReservePendingRequestSlotAsync(connection);
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        AddPendingRequest(connection, 7, request);
+        await Assert.That(TryRemovePendingRequest(connection, 7)).IsTrue();
+
+        // The pooled instance is reused for a request whose ID maps to the same slot.
+        request.Reset();
+        await ReservePendingRequestSlotAsync(connection);
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        AddPendingRequest(connection, 7 + tableSize, request);
+
+        // A late owner of the first registration must neither find nor remove the second.
+        await Assert.That(TryRemovePendingRequest(connection, 7)).IsFalse();
+        await Assert.That(GetPendingRequest(connection, 7)).IsNull();
+        await Assert.That(GetPendingRequest(connection, 7 + tableSize)).IsSameReferenceAs(request);
+        await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(1);
+
+        await Assert.That(TryRemovePendingRequest(connection, 7 + tableSize)).IsTrue();
+        await Assert.That(TryRemovePendingRequest(connection, 7 + tableSize)).IsFalse();
+        await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(0);
+        await connection.DisposeAsync();
+    }
+
+    [Test]
+    public async Task CorrelationIds_AreSeededPerConnectionFromSeparateEpochs()
+    {
+        var first = new KafkaConnection("localhost", 9092);
+        var second = new KafkaConnection("localhost", 9092);
+
+        int firstSeed = GetPrivateField<int>(first, "_nextCorrelationId");
+        int secondSeed = GetPrivateField<int>(second, "_nextCorrelationId");
+
+        // Other tests create connections concurrently, so only the spacing is fixed.
+        await Assert.That(unchecked(secondSeed - firstSeed) % (1 << 20)).IsEqualTo(0);
+        await Assert.That(secondSeed).IsNotEqualTo(firstSeed);
+
+        await first.DisposeAsync();
+        await second.DisposeAsync();
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task PendingRequests_ConcurrentReserveAndRelease_NeverExceedsCapacityOrLosesWakeups(
+        CancellationToken cancellationToken)
+    {
+        var connection = new KafkaConnection("localhost", 9092);
+        int capacity = GetPrivateField<int>(connection, "_maxPendingRequests");
+        int workers = capacity * 3;
+        const int Iterations = 200;
+        int maxObserved = 0;
+
+        try
+        {
+            var tasks = new Task[workers];
+            for (int w = 0; w < workers; w++)
+            {
+                tasks[w] = Task.Run(async () =>
+                {
+                    var request = new PooledPendingRequest();
+                    for (int i = 0; i < Iterations; i++)
+                    {
+                        await ReservePendingRequestSlotAsync(connection);
+                        int count = GetPrivateField<int>(connection, "_pendingRequestCount");
+                        InterlockedMax(ref maxObserved, count);
+
+                        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+                        int correlationId = AddPendingRequest(connection, request);
+                        if (GetPendingRequest(connection, correlationId) != request)
+                        {
+                            throw new InvalidOperationException($"Request {correlationId} is not registered.");
+                        }
+
+                        if (i % 7 == 0)
+                        {
+                            await Task.Yield();
+                        }
+
+                        if (!TryRemovePendingRequest(connection, correlationId))
+                        {
+                            throw new InvalidOperationException($"Request {correlationId} was removed by another owner.");
+                        }
+
+                        request.Reset();
+                    }
+                }, cancellationToken);
+            }
+
+            await Task.WhenAll(tasks).WaitAsync(cancellationToken);
+
+            await Assert.That(maxObserved).IsLessThanOrEqualTo(capacity);
+            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(0);
+            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestSlotWaiterCount")).IsEqualTo(0);
+            PooledPendingRequest?[] table = GetPrivateField<PooledPendingRequest?[]>(connection, "_pendingRequestTable");
+            await Assert.That(table.All(static slot => slot is null)).IsTrue();
+        }
+        finally
+        {
+            await connection.DisposeAsync();
+        }
+    }
+
+    [Test]
     public async Task PendingRequests_DisposeCancelsBlockedSlotWaiters()
     {
         var connection = new KafkaConnection("localhost", 9092);
@@ -524,21 +660,21 @@ public sealed class KafkaConnectionPipelinedTests
     [Arguments(false)]
     [Arguments(true)]
     [Timeout(10_000)]
-    public async Task PendingRequests_ConnectionTeardown_CompletesOutsideShardLock(
+    public async Task PendingRequests_ConnectionTeardown_LetsInlineOwnersRemoveTheirEntries(
         bool dispose, CancellationToken cancellationToken)
     {
         var connection = new KafkaConnection("localhost", 9092);
         using var stream = new ScriptedReadStream([]);
         using ResponseFrameReader frameReader = CreateFrameReader(stream);
         SetPrivateField(connection, "_frameReader", frameReader);
-        Array shards = GetPrivateField<Array>(connection, "_pendingRequestShards");
-        var inlineCompletions = new Task<(Exception Error, bool LockHeld, bool Removed)>[32];
+        var inlineCompletions = new Task<(Exception Error, bool Removed)>[32];
         var ordinaryRequests = new Task<PooledResponseBuffer>[16];
 
         try
         {
-            // Two inline completions and one ordinary waiter per shard. Inline owners
-            // remove their entries, as PooledPipelinedResponse does on connection failure.
+            // Inline completions interleaved with ordinary waiters. Inline owners remove their
+            // entries while the teardown scan is still running, as PooledPipelinedResponse does
+            // on connection failure.
             for (int i = 0; i < inlineCompletions.Length + ordinaryRequests.Length; i++)
             {
                 int correlationId = i;
@@ -554,9 +690,7 @@ public sealed class KafkaConnectionPipelinedTests
                     continue;
                 }
 
-                object shard = shards.GetValue(correlationId % shards.Length)!;
-                object gate = shard.GetType().GetProperty("Gate")!.GetValue(shard)!;
-                var completion = new TaskCompletionSource<(Exception, bool, bool)>(
+                var completion = new TaskCompletionSource<(Exception, bool)>(
                     TaskCreationOptions.RunContinuationsAsynchronously);
                 inlineCompletions[i] = completion.Task;
                 System.Runtime.CompilerServices.ValueTaskAwaiter<PooledResponseBuffer> awaiter = request.AsValueTask().GetAwaiter();
@@ -569,9 +703,8 @@ public sealed class KafkaConnectionPipelinedTests
                     }
                     catch (Exception error)
                     {
-                        bool lockHeld = Monitor.IsEntered(gate);
                         bool removed = TryRemovePendingRequest(connection, correlationId);
-                        completion.TrySetResult((error, lockHeld, removed));
+                        completion.TrySetResult((error, removed));
                     }
                 });
             }
@@ -580,10 +713,9 @@ public sealed class KafkaConnectionPipelinedTests
                 ? connection.DisposeAsync().AsTask()
                 : StartReceiveLoop(connection, cancellationToken);
 
-            foreach (Task<(Exception Error, bool LockHeld, bool Removed)> completion in inlineCompletions)
+            foreach (Task<(Exception Error, bool Removed)> completion in inlineCompletions)
             {
-                (Exception Error, bool LockHeld, bool Removed) result = await completion.WaitAsync(cancellationToken);
-                await Assert.That(result.LockHeld).IsFalse();
+                (Exception Error, bool Removed) result = await completion.WaitAsync(cancellationToken);
                 await Assert.That(result.Removed).IsTrue();
                 if (dispose)
                 {
@@ -830,18 +962,65 @@ public sealed class KafkaConnectionPipelinedTests
     private static void AddPendingRequest(KafkaConnection connection, int correlationId, PooledPendingRequest request)
     {
         MethodInfo method = typeof(KafkaConnection).GetMethod(
+            "TryAddPendingRequest",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        if (!(bool)method.Invoke(connection, [correlationId, request])!)
+        {
+            throw new InvalidOperationException($"The pending-request slot for correlation id {correlationId} is taken.");
+        }
+    }
+
+    private static int AddPendingRequest(KafkaConnection connection, PooledPendingRequest request)
+    {
+        MethodInfo method = typeof(KafkaConnection).GetMethod(
             "AddPendingRequest",
             BindingFlags.NonPublic | BindingFlags.Instance)!;
-        method.Invoke(connection, [correlationId, request]);
+        return (int)method.Invoke(connection, [request])!;
     }
 
     private static bool TryRemovePendingRequest(KafkaConnection connection, int correlationId)
     {
-        MethodInfo method = typeof(KafkaConnection).GetMethod(
-            "TryRemovePendingRequest",
-            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo method = typeof(KafkaConnection)
+            .GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
+            .Single(static method => method.Name == "TryRemovePendingRequest"
+                && method.GetParameters()[0].ParameterType == typeof(int));
         object?[] args = [correlationId, null];
         return (bool)method.Invoke(connection, args)!;
+    }
+
+    private static PooledPendingRequest? GetPendingRequest(KafkaConnection connection, int correlationId)
+    {
+        object?[] arguments = [correlationId, null];
+        bool found = (bool)typeof(KafkaConnection)
+            .GetMethod("TryGetPendingRequest", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(connection, arguments)!;
+        if (!found)
+        {
+            return null;
+        }
+
+        object entry = arguments[1]!;
+        return (PooledPendingRequest)entry.GetType().GetProperty("Request")!.GetValue(entry)!;
+    }
+
+    private static int PendingRequestTableSize(KafkaConnection connection)
+    {
+        return GetPrivateField<PooledPendingRequest?[]>(connection, "_pendingRequestTable").Length;
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int current = Volatile.Read(ref target);
+        while (value > current)
+        {
+            int observed = Interlocked.CompareExchange(ref target, value, current);
+            if (observed == current)
+            {
+                return;
+            }
+
+            current = observed;
+        }
     }
 
     private static Task StartReceiveLoop(KafkaConnection connection, CancellationToken cancellationToken)

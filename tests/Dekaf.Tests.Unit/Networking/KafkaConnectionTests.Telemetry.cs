@@ -98,20 +98,24 @@ public sealed partial class KafkaConnectionTests
         Action writeStarted = () => Interlocked.Increment(ref writes);
         SemaphoreSlim? held = null;
         int heldCount = 0;
+        int heldSlots = 0;
         try
         {
             if (wait == "broker throttle")
             {
                 GetPrivateField<BrokerThrottleState>(connection, "_brokerThrottleState").Observe(60_000);
             }
-            else
+            else if (wait == "write lock")
             {
-                held = GetPrivateField<SemaphoreSlim>(connection,
-                    wait == "write lock" ? "_writeLock" : "_pendingRequestSlots");
+                held = GetPrivateField<SemaphoreSlim>(connection, "_writeLock");
                 while (held.Wait(0, cancellationToken))
                 {
                     heldCount++;
                 }
+            }
+            else
+            {
+                heldSlots = HoldPendingRequestSlots(connection);
             }
 
             Task send = pipelined
@@ -125,7 +129,7 @@ public sealed partial class KafkaConnectionTests
             await Assert.That(exception!.CancellationToken.IsCancellationRequested).IsTrue();
             await Assert.That(writes).IsEqualTo(0);
             await Assert.That(client.GetStream().DataAvailable).IsFalse();
-            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(0);
+            await Assert.That(GetPrivateField<int>(connection, "_pendingRequestCount")).IsEqualTo(heldSlots);
         }
         finally
         {
@@ -133,6 +137,8 @@ public sealed partial class KafkaConnectionTests
             {
                 held!.Release(heldCount);
             }
+
+            ReleasePendingRequestSlots(connection, heldSlots);
         }
     }
 

@@ -137,17 +137,17 @@ public sealed partial class KafkaConnection :
     // When null, the connection creates and owns its own per-connection pool.
     private readonly PipeMemoryPool? _sharedPipeMemoryPool;
 
-    // IMPORTANT: Use global correlation ID counter to prevent TCP port reuse issues.
-    // When connections are rapidly closed and reopened, the OS may reuse local TCP ports.
-    // If a late packet from an old connection arrives on a new connection with matching
-    // correlation ID, it could be incorrectly matched to the wrong pending request.
-    // Using globally unique correlation IDs prevents this issue.
+    // Each connection draws correlation IDs from its own sequence, seeded from a process-wide
+    // epoch once per connection. When connections are rapidly closed and reopened, the OS may
+    // reuse local TCP ports; seeding each connection 2^20 IDs apart keeps a late packet from an
+    // old connection from matching a request on its replacement, without a process-wide atomic
+    // per request.
+    private const int CorrelationIdEpochStride = 1 << 20;
 
     // Cap on cancelled correlation IDs to prevent unbounded growth when brokers
     // silently drop responses for timed-out requests. The tracker evicts oldest IDs
     // so recent cancellations continue suppressing late responses after the cap is hit.
     private const int MaxCancelledCorrelationIds = 10_000;
-    private const int PendingRequestShardCount = 16;
     // SASL handshake/auth responses are small; this pre-auth path must not honor untrusted large frame claims.
     private const int MaxSaslResponseFrameSize = 1024 * 1024;
     private const int MessageSizePrefixLength = 4;
@@ -161,15 +161,24 @@ public sealed partial class KafkaConnection :
     // 1 KiB bucket; the framer starts larger when its first pass counts more bytes.
     internal const int SegmentedProduceMetadataInitialCapacity = 1024 - MessageSizePrefixLength;
     private const int RequestHeaderSizeSlack = 128;
-    private static int s_globalCorrelationId;
-    private readonly PendingRequestShard[] _pendingRequestShards;
-    private readonly SemaphoreSlim _pendingRequestSlots;
+    private static int s_correlationIdEpoch;
+    // Pending requests indexed by correlationId & _pendingRequestSlotMask. The table has at
+    // least twice as many slots as _maxPendingRequests, so a sender always finds a free slot
+    // within a few correlation IDs; an ID whose slot is still taken by an older request is
+    // skipped (see AddPendingRequest).
+    private readonly PooledPendingRequest?[] _pendingRequestTable;
+    private readonly int _pendingRequestSlotMask;
+    private readonly int _maxPendingRequests;
+    // Wakes reservations that found every slot taken. Released only while a waiter is
+    // registered, so the uncontended path never touches it. Never disposed: a request that
+    // completes after disposal still releases its slot.
+    private readonly SemaphoreSlim _pendingRequestSlotWaiters = new(0);
     private readonly CancellationTokenSource _pendingRequestSlotCts = new();
-    private readonly TaskCompletionSource _pendingRequestSlotOperationsDrained =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource? _pendingRequestsDrained;
-    private int _pendingRequestSlotOperationCount;
-    private int _pendingRequestSlotsClosed;
+    private int _pendingRequestSlotWaiterCount;
+    private int _nextCorrelationId;
+    // Reserved and registered requests. A reservation increments it before the request is
+    // registered, so it bounds the occupied slots of _pendingRequestTable.
     private int _pendingRequestCount;
     private int _leaseCount;
     private int _activeOperationCount;
@@ -194,12 +203,17 @@ public sealed partial class KafkaConnection :
     // 1 while the receive loop waits for response-memory admission. The broker has answered,
     // so OnReceiveTimeout treats the wait as progress instead of silence (issue #3816).
     private int _responseAdmissionWaiting;
-    // Published under the pending-request shard lock before a selected pool can reserve.
-    // Cancellation cannot remove that request before the renewal drain sees admission.
+    // Published, then the request re-checked, before a selected pool can reserve. A
+    // cancellation that removes the request either is seen by that check or sees this flag,
+    // so the reauthentication drain cannot miss an admission in progress.
     private int _responseAdmissionInProgress;
     private TaskCompletionSource? _reauthenticationResponsesDrained;
     // Receive-loop only: the request whose frame GetResponseFrameAdmission last bounded.
     private PendingRequestEntry _admissionRequest;
+    // Receive-loop only: the request GetResponseFrameAdmission found for the frame being read,
+    // so DispatchResponse does not look it up again.
+    private PendingRequestEntry _admittedResponseRequest;
+    private int _admittedResponseCorrelationId;
     // 1 while a receive-timeout callback is scheduled or executing. Invariant: a pending
     // request implies armed — established by StampReceiveTimeoutDeadline's CAS and the
     // dormant handoff in OnReceiveTimeout. Not reset on teardown; _disposed guards every
@@ -315,23 +329,6 @@ public sealed partial class KafkaConnection :
         } = version;
     }
 
-    private sealed class PendingRequestShard
-    {
-        public PendingRequestShard(int capacity)
-        {
-            Requests = new Dictionary<int, PendingRequestEntry>(capacity);
-        }
-
-        public object Gate
-        {
-            get;
-        } = new();
-        public Dictionary<int, PendingRequestEntry> Requests
-        {
-            get;
-        }
-    }
-
     /// <remarks>
     /// <paramref name="bufferMemory"/>, <paramref name="connectionsPerBroker"/> and
     /// <paramref name="brokerCount"/> previously sized the input pipe's backpressure
@@ -372,8 +369,10 @@ public sealed partial class KafkaConnection :
         _options = options ?? new ConnectionOptions();
         _reauthenticationGate = _options.SaslMechanism == SaslMechanism.None ? null : new SaslReauthenticationGate();
         PoolSizing.ConnectionPoolSizes connectionSizes = PoolSizing.ForConnection(_options.MaxInFlightRequestsPerConnection);
-        _pendingRequestShards = CreatePendingRequestShards(connectionSizes.PendingRequests);
-        _pendingRequestSlots = new SemaphoreSlim(connectionSizes.PendingRequests, connectionSizes.PendingRequests);
+        _maxPendingRequests = connectionSizes.PendingRequests;
+        _pendingRequestTable = new PooledPendingRequest?[GetPendingRequestTableSize(_maxPendingRequests)];
+        _pendingRequestSlotMask = _pendingRequestTable.Length - 1;
+        _nextCorrelationId = unchecked(Interlocked.Add(ref s_correlationIdEpoch, CorrelationIdEpochStride) - CorrelationIdEpochStride);
         _pendingRequestPool = new PendingRequestPool(connectionSizes.PendingRequests);
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<KafkaConnection>.Instance;
         _responseBufferPool = responseBufferPool;
@@ -445,24 +444,29 @@ public sealed partial class KafkaConnection :
         _sharedPipeMemoryPool = sharedPipeMemoryPool;
     }
 
-    private static PendingRequestShard[] CreatePendingRequestShards(int capacity)
+    private static int GetPendingRequestTableSize(int maxPendingRequests)
     {
-        int shardCount = Math.Min(PendingRequestShardCount, capacity);
-        int capacityPerShard = Math.Max(1, (capacity + shardCount - 1) / shardCount);
-        var shards = new PendingRequestShard[shardCount];
-
-        for (int i = 0; i < shards.Length; i++)
+        // A power of two at least twice the pending-request limit: at most half the slots are
+        // taken, so a new request skips few correlation IDs even behind a long-poll fetch.
+        int size = 2;
+        while (size < maxPendingRequests * 2)
         {
-            shards[i] = new PendingRequestShard(capacityPerShard);
+            size <<= 1;
         }
 
-        return shards;
+        return size;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private PendingRequestShard GetPendingRequestShard(int correlationId)
+    private ref PooledPendingRequest? GetPendingRequestSlot(int correlationId)
     {
-        return _pendingRequestShards[(int)((uint)correlationId % (uint)_pendingRequestShards.Length)];
+        return ref _pendingRequestTable[correlationId & _pendingRequestSlotMask];
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int NextCorrelationId()
+    {
+        return Interlocked.Increment(ref _nextCorrelationId);
     }
 
     public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
@@ -1225,28 +1229,28 @@ public sealed partial class KafkaConnection :
                 }
 
                 Touch();
-                int correlationId = Interlocked.Increment(ref s_globalCorrelationId);
                 short headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
                 short responseHeaderVersion = KafkaMessageMetadata<TRequest, TResponse>.GetResponseHeaderVersion(apiVersion);
 
                 await ReservePendingRequestSlotAsync(cancellationToken).ConfigureAwait(false);
                 PooledPendingRequest pending = _pendingRequestPool.Rent();
-                IResponseMemoryPool? responseMemoryPool = request is FetchRequest fetchRequest
-                    ? fetchRequest.ResponseMemoryPool
-                    : null;
-                pending.Initialize(
-                    responseHeaderVersion,
-                    cancellationToken,
-                    registerCancellation: false,
-                    checkCrcs: request is FetchRequest { CheckCrcs: true },
-                    maxDecompressedBatchBytes: request is FetchRequest fetch
-                        ? fetch.MaxDecompressedBatchBytes
-                        : RecordBatch.DefaultMaxDecompressedBatchBytes,
-                    responseMemoryPool: responseMemoryPool,
-                    admissionConnection: this);
+                int correlationId;
                 try
                 {
-                    AddPendingRequest(correlationId, pending);
+                    IResponseMemoryPool? responseMemoryPool = request is FetchRequest fetchRequest
+                        ? fetchRequest.ResponseMemoryPool
+                        : null;
+                    pending.Initialize(
+                        responseHeaderVersion,
+                        cancellationToken,
+                        registerCancellation: false,
+                        checkCrcs: request is FetchRequest { CheckCrcs: true },
+                        maxDecompressedBatchBytes: request is FetchRequest fetch
+                            ? fetch.MaxDecompressedBatchBytes
+                            : RecordBatch.DefaultMaxDecompressedBatchBytes,
+                        responseMemoryPool: responseMemoryPool,
+                        admissionConnection: this);
+                    correlationId = AddPendingRequest(pending);
                 }
                 catch
                 {
@@ -1255,7 +1259,7 @@ public sealed partial class KafkaConnection :
                     throw;
                 }
 
-                ThrowIfDisposedAfterAddingPendingRequest(correlationId);
+                ThrowIfDisposedAfterAddingPendingRequest(pending, correlationId);
 
                 try
                 {
@@ -1299,9 +1303,9 @@ public sealed partial class KafkaConnection :
                     // Clean up pending request on any failure (write lock cancelled, write failed,
                     // or response error). AwaitAndParseResponseAsync has its own finally that also
                     // tries TryRemove — the second attempt harmlessly returns false.
-                    if (TryRemovePendingRequest(correlationId, out PendingRequestEntry removed))
+                    if (TryRemovePendingRequest(pending, correlationId))
                     {
-                        _pendingRequestPool.Return(removed.Request);
+                        _pendingRequestPool.Return(pending);
                     }
 
                     throw;
@@ -1556,7 +1560,7 @@ public sealed partial class KafkaConnection :
             }
 
             Touch();
-            int correlationId = Interlocked.Increment(ref s_globalCorrelationId);
+            int correlationId = NextCorrelationId();
             short headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
 
             // Don't register a pending request - we won't receive a response
@@ -1754,31 +1758,31 @@ public sealed partial class KafkaConnection :
                 }
 
                 Touch();
-                int correlationId = Interlocked.Increment(ref s_globalCorrelationId);
                 short headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
                 short responseHeaderVersion = KafkaMessageMetadata<TRequest, TResponse>.GetResponseHeaderVersion(apiVersion);
 
                 await ReservePendingRequestSlotAsync(cancellationToken).ConfigureAwait(false);
                 PooledPendingRequest pending = _pendingRequestPool.Rent();
-                IResponseMemoryPool? responseMemoryPool = request is FetchRequest fetchRequest
-                    ? fetchRequest.ResponseMemoryPool
-                    : null;
-                // The pipelined wrapper performs bounded internal parsing, then only signals the
-                // sender. Resume it in the receive dispatch frame to avoid a ThreadPool round trip.
-                pending.Initialize(
-                    responseHeaderVersion,
-                    cancellationToken,
-                    registerCancellation: false,
-                    checkCrcs: request is FetchRequest { CheckCrcs: true },
-                    maxDecompressedBatchBytes: request is FetchRequest fetch
-                        ? fetch.MaxDecompressedBatchBytes
-                        : RecordBatch.DefaultMaxDecompressedBatchBytes,
-                    runContinuationsAsynchronously: false,
-                    responseMemoryPool: responseMemoryPool,
-                    admissionConnection: this);
+                int correlationId;
                 try
                 {
-                    AddPendingRequest(correlationId, pending);
+                    IResponseMemoryPool? responseMemoryPool = request is FetchRequest fetchRequest
+                        ? fetchRequest.ResponseMemoryPool
+                        : null;
+                    // The pipelined wrapper performs bounded internal parsing, then only signals the
+                    // sender. Resume it in the receive dispatch frame to avoid a ThreadPool round trip.
+                    pending.Initialize(
+                        responseHeaderVersion,
+                        cancellationToken,
+                        registerCancellation: false,
+                        checkCrcs: request is FetchRequest { CheckCrcs: true },
+                        maxDecompressedBatchBytes: request is FetchRequest fetch
+                            ? fetch.MaxDecompressedBatchBytes
+                            : RecordBatch.DefaultMaxDecompressedBatchBytes,
+                        runContinuationsAsynchronously: false,
+                        responseMemoryPool: responseMemoryPool,
+                        admissionConnection: this);
+                    correlationId = AddPendingRequest(pending);
                 }
                 catch
                 {
@@ -1787,7 +1791,7 @@ public sealed partial class KafkaConnection :
                     throw;
                 }
 
-                ThrowIfDisposedAfterAddingPendingRequest(correlationId);
+                ThrowIfDisposedAfterAddingPendingRequest(pending, correlationId);
 
                 try
                 {
@@ -1820,9 +1824,9 @@ public sealed partial class KafkaConnection :
                     RecordRequestFailure(ex, cancellationToken);
 
                     // On failure, ensure we clean up the pending request
-                    if (TryRemovePendingRequest(correlationId, out PendingRequestEntry removed))
+                    if (TryRemovePendingRequest(pending, correlationId))
                     {
-                        _pendingRequestPool.Return(removed.Request);
+                        _pendingRequestPool.Return(pending);
                     }
 
                     throw;
@@ -1847,13 +1851,12 @@ public sealed partial class KafkaConnection :
         int correlationId,
         bool responseReceived)
     {
-        if (!TryRemovePendingRequest(correlationId, out PendingRequestEntry removed))
+        if (!TryRemovePendingRequest(pending, correlationId))
         {
             return;
         }
 
-        Debug.Assert(ReferenceEquals(removed.Request, pending));
-        _pendingRequestPool.Return(removed.Request);
+        _pendingRequestPool.Return(pending);
         if (!responseReceived)
         {
             _cancelledCorrelationIds.TryAdd(correlationId);
@@ -1881,13 +1884,14 @@ public sealed partial class KafkaConnection :
         where TResponse : IKafkaResponse
     {
         private const int MaxPoolSize = 256;
-        private const int ConsumerActive = 0;
-        private const int ConsumerAbandoned = 1;
-        private const int ConsumerReturned = 2;
+        // Readiness bits of _returnState. ConsumerReady also means the consumer is done
+        // (it read the result, or an abandoned consumer's result was discarded);
+        // ConsumerAbandoned without ConsumerReady means the completion still has to discard it.
         private const int CompletionReady = 1;
         private const int ConsumerReady = 2;
         private const int ExternalOwnerRetained = 4;
         private const int ExternalOwnerReady = 8;
+        private const int ConsumerAbandoned = 16;
         private const int ReturnReady = CompletionReady | ConsumerReady;
         private const int ReturnReadinessMask = 0xff;
         private const int ReturnGenerationShift = 8;
@@ -1920,11 +1924,11 @@ public sealed partial class KafkaConnection :
         private bool _canceled;
         private long _telemetryStartTimestamp;
         private ClientTelemetryMetricCollector? _telemetryMetricCollector;
-        private int _consumerState;
         private int _ownershipGeneration;
-        // Packs a non-wrapping per-source generation with readiness bits. External release
-        // validates generation and claims ownership in one CAS, preventing pool-reset ABA races.
-        // The source is retired before its 24-bit generation can wrap.
+        // Packs a non-wrapping per-source generation with readiness and consumer-state bits.
+        // External release validates generation and claims ownership in one CAS, preventing
+        // pool-reset ABA races. A consumed response costs one CAS on the completion side and
+        // one on the consumer side. The source is retired before its 24-bit generation can wrap.
         private int _returnState;
 
         private PooledPipelinedResponse()
@@ -1980,7 +1984,6 @@ public sealed partial class KafkaConnection :
             _telemetryMetricCollector = telemetryMetricCollector;
             _cancellationToken = cancellationToken;
             _canceled = false;
-            _consumerState = ConsumerActive;
             _returnState = PackReturnState(_ownershipGeneration, readiness: 0);
             connection.LogWaitingForResponse(correlationId);
 
@@ -2070,10 +2073,6 @@ public sealed partial class KafkaConnection :
                 connection.CompletePipelinedResponse(pending, _correlationId, responseReceived);
             }
 
-            bool returnAbandoned = Interlocked.CompareExchange(
-                ref _consumerState,
-                ConsumerReturned,
-                ConsumerAbandoned) == ConsumerAbandoned;
             short token = _core.Version;
             Volatile.Read(ref PipelinedResponseBeforePublishTestHook)?.Invoke();
             if (exception is null)
@@ -2086,43 +2085,78 @@ public sealed partial class KafkaConnection :
                 _core.SetException(exception);
             }
 
-            // Abandon can win after the pre-publication check. Claim it again only after
-            // publishing the terminal result. The return handshake prevents an active
-            // consumer from pooling/re-renting this source until this completion frame has
-            // finished both checks, avoiding an ABA race on _consumerState.
-            returnAbandoned |= Interlocked.CompareExchange(
-                ref _consumerState,
-                ConsumerReturned,
-                ConsumerAbandoned) == ConsumerAbandoned;
-            if (returnAbandoned)
+            // One CAS marks the completion ready and, when the consumer abandoned the response
+            // first, claims the consumer side too. Until CompletionReady is set nothing can pool
+            // this source, so discarding the abandoned result before the CAS is safe; an abandon
+            // that lands after the CAS sees CompletionReady and discards the result itself.
+            int state = Volatile.Read(ref _returnState);
+            while (true)
             {
-                try
+                int readiness = GetReturnReadiness(state);
+                int signal = CompletionReady;
+                if ((readiness & (ConsumerAbandoned | ConsumerReady)) == ConsumerAbandoned)
                 {
-                    _ = _core.GetResult(token);
-                }
-                catch
-                {
-                    // Abandoned callers intentionally discard terminal errors.
+                    DiscardResult(token);
+                    signal |= ConsumerReady;
                 }
 
-                SignalReturnReady(ConsumerReady);
+                int observed = Interlocked.CompareExchange(ref _returnState, state | signal, state);
+                if (observed == state)
+                {
+                    ReturnIfReady(state, state | signal);
+                    return;
+                }
+
+                state = observed;
             }
+        }
 
-            SignalReturnReady(CompletionReady);
+        private void DiscardResult(short token)
+        {
+            try
+            {
+                _ = _core.GetResult(token);
+            }
+            catch
+            {
+                // Abandoned callers intentionally discard terminal errors.
+            }
         }
 
         public void Abandon(short token)
         {
-            if (token != _core.Version
-                || Interlocked.CompareExchange(
-                    ref _consumerState,
-                    ConsumerAbandoned,
-                    ConsumerActive) != ConsumerActive)
+            if (token != _core.Version)
             {
                 return;
             }
 
-            ReturnIfAbandoned();
+            int state = Volatile.Read(ref _returnState);
+            while (true)
+            {
+                int readiness = GetReturnReadiness(state);
+                if ((readiness & (ConsumerAbandoned | ConsumerReady)) != 0)
+                {
+                    return;
+                }
+
+                // A published completion leaves the result to the consumer: discard it here.
+                // Otherwise the completion discards it when it signals CompletionReady.
+                int signal = ConsumerAbandoned;
+                if ((readiness & CompletionReady) != 0)
+                {
+                    DiscardResult(token);
+                    signal |= ConsumerReady;
+                }
+
+                int observed = Interlocked.CompareExchange(ref _returnState, state | signal, state);
+                if (observed == state)
+                {
+                    ReturnIfReady(state, state | signal);
+                    return;
+                }
+
+                state = observed;
+            }
         }
 
         public bool TryRetainExternalOwner(int generation)
@@ -2177,35 +2211,6 @@ public sealed partial class KafkaConnection :
             return false;
         }
 
-        private void ReturnIfAbandoned()
-        {
-            if (_core.GetStatus(_core.Version) == ValueTaskSourceStatus.Pending
-                || Interlocked.CompareExchange(
-                    ref _consumerState,
-                    ConsumerReturned,
-                    ConsumerAbandoned) != ConsumerAbandoned)
-            {
-                return;
-            }
-
-            try
-            {
-                _ = _core.GetResult(_core.Version);
-            }
-            catch
-            {
-                // Abandoned callers intentionally discard terminal errors.
-            }
-
-            SignalReturnReady(ConsumerReady);
-        }
-
-        private void SignalReturnReady(int readiness)
-        {
-            int previous = Interlocked.Or(ref _returnState, readiness);
-            ReturnIfReady(previous, previous | readiness);
-        }
-
         private void ReturnIfReady(int previousState, int state)
         {
             int previous = GetReturnReadiness(previousState);
@@ -2219,6 +2224,22 @@ public sealed partial class KafkaConnection :
             if ((previous & required) != required && (readiness & required) == required)
             {
                 ReturnToPool();
+            }
+        }
+
+        private void SignalConsumerReady()
+        {
+            int state = Volatile.Read(ref _returnState);
+            while ((GetReturnReadiness(state) & (ConsumerAbandoned | ConsumerReady)) == 0)
+            {
+                int observed = Interlocked.CompareExchange(ref _returnState, state | ConsumerReady, state);
+                if (observed == state)
+                {
+                    ReturnIfReady(state, state | ConsumerReady);
+                    return;
+                }
+
+                state = observed;
             }
         }
 
@@ -2301,13 +2322,7 @@ public sealed partial class KafkaConnection :
             }
             finally
             {
-                if (Interlocked.CompareExchange(
-                    ref _consumerState,
-                    ConsumerReturned,
-                    ConsumerActive) == ConsumerActive)
-                {
-                    SignalReturnReady(ConsumerReady);
-                }
+                SignalConsumerReady();
             }
         }
 
@@ -3676,7 +3691,8 @@ public sealed partial class KafkaConnection :
     {
         LogReceivedResponse(correlationId, responseData.Length);
 
-        if (TryGetPendingRequest(correlationId, out PendingRequestEntry pending))
+        if (TryTakeAdmittedResponseRequest(correlationId, out PendingRequestEntry pending)
+            || TryGetPendingRequest(correlationId, out pending))
         {
             _hasReceivedResponse = true;
             if (isBufferedView && !pending.Request.CanParseResponseInPlace(pending.Version))
@@ -3707,28 +3723,50 @@ public sealed partial class KafkaConnection :
 
     private ResponseFrameAdmission GetResponseFrameAdmission(int correlationId)
     {
-        PendingRequestShard shard = GetPendingRequestShard(correlationId);
-        lock (shard.Gate)
+        if (!TryGetPendingRequest(correlationId, out PendingRequestEntry pending)
+            || !pending.Request.TryGetResponseMemoryPool(pending.Version, out IResponseMemoryPool? memoryPool))
         {
-            if (!shard.Requests.TryGetValue(correlationId, out PendingRequestEntry pending))
-            {
-                return ResponseFrameAdmission.Discarded;
-            }
-
-            if (!pending.Request.TryGetResponseMemoryPool(pending.Version, out IResponseMemoryPool? memoryPool))
-            {
-                return ResponseFrameAdmission.Discarded;
-            }
-
-            if (memoryPool is null)
-            {
-                return ResponseFrameAdmission.Unrestricted;
-            }
-
-            _admissionRequest = pending;
-            Volatile.Write(ref _responseAdmissionInProgress, 1);
-            return new ResponseFrameAdmission(memoryPool, Discard: false);
+            return ResponseFrameAdmission.Discarded;
         }
+
+        if (memoryPool is not null)
+        {
+            // Publish the admission before re-checking the request. A cancellation that
+            // removes it either fails this check or, after its own full-fence removal, sees the
+            // flag and leaves the reauthentication drain to the end of this admission.
+            _admissionRequest = pending;
+            Interlocked.Exchange(ref _responseAdmissionInProgress, 1);
+            if (!pending.Request.IsPendingAs(correlationId))
+            {
+                _admissionRequest = default;
+                Volatile.Write(ref _responseAdmissionInProgress, 0);
+                TrySignalReauthenticationResponsesDrained();
+                return ResponseFrameAdmission.Discarded;
+            }
+        }
+
+        _admittedResponseRequest = pending;
+        _admittedResponseCorrelationId = correlationId;
+        return memoryPool is null
+            ? ResponseFrameAdmission.Unrestricted
+            : new ResponseFrameAdmission(memoryPool, Discard: false);
+    }
+
+    /// <summary>
+    /// Takes the request <see cref="GetResponseFrameAdmission"/> found for this frame when it is
+    /// still registered under <paramref name="correlationId"/>. Receive loop only.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryTakeAdmittedResponseRequest(int correlationId, out PendingRequestEntry entry)
+    {
+        entry = _admittedResponseRequest;
+        if (entry.Request is null)
+        {
+            return false;
+        }
+
+        _admittedResponseRequest = default;
+        return _admittedResponseCorrelationId == correlationId && entry.Request.IsPendingAs(correlationId);
     }
 
     /// <summary>
@@ -3777,106 +3815,125 @@ public sealed partial class KafkaConnection :
         LogUnknownCorrelationId(correlationId);
     }
 
+    /// <summary>
+    /// Reserves one of the connection's <see cref="_maxPendingRequests"/> pending-request
+    /// slots. The uncontended path is one CAS on <see cref="_pendingRequestCount"/>; only a
+    /// full connection, or one with waiters queued ahead, waits on
+    /// <see cref="_pendingRequestSlotWaiters"/>.
+    /// </summary>
     private ValueTask ReservePendingRequestSlotAsync(CancellationToken cancellationToken)
     {
-        if (!TryEnterPendingRequestSlotOperation())
+        if (Volatile.Read(ref _disposed) != 0)
         {
             throw new ObjectDisposedException(nameof(KafkaConnection));
         }
 
-        try
+        cancellationToken.ThrowIfCancellationRequested();
+        if (Volatile.Read(ref _pendingRequestSlotWaiterCount) != 0 || !TryReservePendingRequestSlot())
         {
-            if (Volatile.Read(ref _disposed) != 0)
-            {
-                throw new ObjectDisposedException(nameof(KafkaConnection));
-            }
-
-            if (_pendingRequestSlots.Wait(0, cancellationToken))
-            {
-                if (Volatile.Read(ref _disposed) == 0)
-                {
-                    return default;
-                }
-
-                _pendingRequestSlots.Release();
-                throw new ObjectDisposedException(nameof(KafkaConnection));
-            }
+            return ReservePendingRequestSlotSlowAsync(cancellationToken);
         }
-        catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _pendingRequestSlotsClosed) != 0)
+
+        if (Volatile.Read(ref _disposed) != 0)
         {
+            ReleasePendingRequestSlot();
             throw new ObjectDisposedException(nameof(KafkaConnection));
         }
-        finally
+
+        return default;
+    }
+
+    private bool TryReservePendingRequestSlot()
+    {
+        int count = Volatile.Read(ref _pendingRequestCount);
+        while (count < _maxPendingRequests)
         {
-            ExitPendingRequestSlotOperation();
+            // Stamp before the count makes the request visible: a timeout callback that sees
+            // the new count also sees a deadline measured from this send (see OnReceiveTimeout).
+            StampReceiveTimeoutDeadline();
+            int observed = Interlocked.CompareExchange(ref _pendingRequestCount, count + 1, count);
+            if (observed == count)
+            {
+                ArmReceiveTimeoutIfDormant();
+                return true;
+            }
+
+            count = observed;
         }
 
-        return ReservePendingRequestSlotSlowAsync(cancellationToken);
+        return false;
     }
 
     private async ValueTask ReservePendingRequestSlotSlowAsync(CancellationToken cancellationToken)
     {
-        if (!TryEnterPendingRequestSlotOperation())
-        {
-            throw new ObjectDisposedException(nameof(KafkaConnection));
-        }
-
+        // Registering first pairs with ReleasePendingRequestSlot: a release either sees this
+        // waiter and signals, or this waiter's next attempt sees the released slot.
+        Interlocked.Increment(ref _pendingRequestSlotWaiterCount);
+        CancellationTokenSource? linkedCts = null;
         try
         {
-            if (Volatile.Read(ref _disposed) != 0)
+            while (true)
             {
-                throw new ObjectDisposedException(nameof(KafkaConnection));
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    throw new ObjectDisposedException(nameof(KafkaConnection));
+                }
+
+                if (TryReservePendingRequestSlot())
+                {
+                    if (Volatile.Read(ref _disposed) == 0)
+                    {
+                        return;
+                    }
+
+                    ReleasePendingRequestSlot();
+                    throw new ObjectDisposedException(nameof(KafkaConnection));
+                }
+
+                linkedCts ??= CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken,
+                    _pendingRequestSlotCts.Token);
+                await _pendingRequestSlotWaiters.WaitAsync(linkedCts.Token).ConfigureAwait(false);
             }
-
-            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken,
-                _pendingRequestSlotCts.Token);
-
-            await _pendingRequestSlots.WaitAsync(linkedCts.Token).ConfigureAwait(false);
-
-            if (Volatile.Read(ref _disposed) == 0)
-            {
-                return;
-            }
-
-            _pendingRequestSlots.Release();
-            throw new ObjectDisposedException(nameof(KafkaConnection));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw new OperationCanceledException(cancellationToken);
         }
-        catch (OperationCanceledException) when (Volatile.Read(ref _disposed) != 0 && !cancellationToken.IsCancellationRequested)
-        {
-            throw new ObjectDisposedException(nameof(KafkaConnection));
-        }
-        catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _pendingRequestSlotsClosed) != 0)
+        catch (OperationCanceledException) when (Volatile.Read(ref _disposed) != 0)
         {
             throw new ObjectDisposedException(nameof(KafkaConnection));
         }
         finally
         {
-            ExitPendingRequestSlotOperation();
+            linkedCts?.Dispose();
+            Interlocked.Decrement(ref _pendingRequestSlotWaiterCount);
         }
     }
 
+    /// <summary>
+    /// Releases a reservation taken by <see cref="ReservePendingRequestSlotAsync"/>, after its
+    /// request (if any) has left the pending-request table.
+    /// </summary>
     private void ReleasePendingRequestSlot()
     {
-        if (!TryEnterPendingRequestSlotOperation())
+        int remaining = Interlocked.Decrement(ref _pendingRequestCount);
+        Debug.Assert(remaining >= 0);
+
+        if (remaining == 0)
         {
-            return;
+            TrySignalReauthenticationResponsesDrained();
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                Volatile.Read(ref _pendingRequestsDrained)?.TrySetResult();
+            }
         }
 
-        try
+        // No timer work on the response path: the armed timer evaluates the stamped deadline
+        // when it fires and goes dormant if nothing is pending.
+        if (Volatile.Read(ref _pendingRequestSlotWaiterCount) != 0)
         {
-            _pendingRequestSlots.Release();
-        }
-        catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _pendingRequestSlotsClosed) != 0)
-        {
-        }
-        finally
-        {
-            ExitPendingRequestSlotOperation();
+            _pendingRequestSlotWaiters.Release();
         }
     }
 
@@ -3911,96 +3968,89 @@ public sealed partial class KafkaConnection :
         }
     }
 
-    private bool TryEnterPendingRequestSlotOperation()
+    /// <summary>
+    /// Registers a request under a reserved slot and returns its correlation ID. An ID whose
+    /// slot an older request still holds is skipped; the reservation guarantees a free slot.
+    /// </summary>
+    private int AddPendingRequest(PooledPendingRequest request)
     {
-        if (Volatile.Read(ref _pendingRequestSlotsClosed) != 0)
+        while (true)
         {
-            return false;
+            int correlationId = NextCorrelationId();
+            if (TryAddPendingRequest(correlationId, request))
+            {
+                return correlationId;
+            }
         }
+    }
 
-        Interlocked.Increment(ref _pendingRequestSlotOperationCount);
-        if (Volatile.Read(ref _pendingRequestSlotsClosed) == 0)
+    private bool TryAddPendingRequest(int correlationId, PooledPendingRequest request)
+    {
+        // The key is written before the slot publishes the request, so a reader that finds the
+        // request through the slot sees the key for this registration.
+        request.SetPendingKey(correlationId);
+        if (Interlocked.CompareExchange(ref GetPendingRequestSlot(correlationId), request, null) is null)
         {
             return true;
         }
 
-        ExitPendingRequestSlotOperation();
+        request.ClearPendingKey();
         return false;
     }
 
-    private void ExitPendingRequestSlotOperation()
-    {
-        int count = Interlocked.Decrement(ref _pendingRequestSlotOperationCount);
-        Debug.Assert(count >= 0);
-
-        if (count == 0 && Volatile.Read(ref _pendingRequestSlotsClosed) != 0)
-        {
-            _pendingRequestSlotOperationsDrained.TrySetResult();
-        }
-    }
-
-    private Task ClosePendingRequestSlotsAsync()
-    {
-        Volatile.Write(ref _pendingRequestSlotsClosed, 1);
-
-        return Volatile.Read(ref _pendingRequestSlotOperationCount) == 0
-            ? Task.CompletedTask
-            : _pendingRequestSlotOperationsDrained.Task;
-    }
-
-    private void AddPendingRequest(int correlationId, PooledPendingRequest request)
-    {
-        PendingRequestShard shard = GetPendingRequestShard(correlationId);
-        lock (shard.Gate)
-        {
-            if (!shard.Requests.TryAdd(correlationId, new PendingRequestEntry(request, request.Version)))
-            {
-                throw new InvalidOperationException($"Duplicate pending request correlation id {correlationId}.");
-            }
-        }
-
-        Interlocked.Increment(ref _pendingRequestCount);
-        StampReceiveTimeoutDeadline();
-    }
-
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryGetPendingRequest(int correlationId, out PendingRequestEntry entry)
     {
-        PendingRequestShard shard = GetPendingRequestShard(correlationId);
-        lock (shard.Gate)
+        PooledPendingRequest? request = Volatile.Read(ref GetPendingRequestSlot(correlationId));
+        if (request is not null && request.TryGetPendingVersion(correlationId, out short version))
         {
-            return shard.Requests.TryGetValue(correlationId, out entry);
+            entry = new PendingRequestEntry(request, version);
+            return true;
         }
+
+        entry = default;
+        return false;
     }
 
     private bool TryRemovePendingRequest(int correlationId, out PendingRequestEntry entry)
     {
-        bool removed;
-        PendingRequestShard shard = GetPendingRequestShard(correlationId);
-        lock (shard.Gate)
+        PooledPendingRequest? request = Volatile.Read(ref GetPendingRequestSlot(correlationId));
+        if (request is not null && request.TryReleasePendingKey(correlationId, out short version))
         {
-            removed = shard.Requests.Remove(correlationId, out entry);
+            OnPendingRequestRemoved(correlationId);
+            entry = new PendingRequestEntry(request, version);
+            return true;
         }
 
-        if (removed)
+        entry = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Removes <paramref name="request"/> if it is still registered under
+    /// <paramref name="correlationId"/>. Exactly one caller wins; the winner returns the request
+    /// to its pool. A request that was removed and reused carries another correlation ID, so a
+    /// late caller cannot remove its new registration.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryRemovePendingRequest(PooledPendingRequest request, int correlationId)
+    {
+        if (!request.TryReleasePendingKey(correlationId, out _))
         {
-            int remaining = Interlocked.Decrement(ref _pendingRequestCount);
-            Debug.Assert(remaining >= 0);
-
-            if (remaining == 0)
-            {
-                TrySignalReauthenticationResponsesDrained();
-                if (Volatile.Read(ref _disposed) != 0)
-                {
-                    Volatile.Read(ref _pendingRequestsDrained)?.TrySetResult();
-                }
-            }
-
-            // No timer work on the response path: the armed timer evaluates the
-            // stamped deadline when it fires and goes dormant if nothing is pending.
-            ReleasePendingRequestSlot();
+            return false;
         }
 
-        return removed;
+        OnPendingRequestRemoved(correlationId);
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void OnPendingRequestRemoved(int correlationId)
+    {
+        // Only the winner of the key release writes the slot, and no request can claim it
+        // until this write, so the slot still holds the removed request here.
+        Volatile.Write(ref GetPendingRequestSlot(correlationId), null);
+        ReleasePendingRequestSlot();
     }
 
     private int GetPendingRequestCount()
@@ -4126,26 +4176,42 @@ public sealed partial class KafkaConnection :
     }
 
     /// <summary>
-    /// Extends the receive-timeout deadline for a newly pending request. The deadline is a
-    /// plain stamp — the timer is only armed when it was dormant, so steady traffic costs
-    /// two volatile writes and one uncontended CAS per request instead of a lock plus
-    /// <see cref="Timer.Change(TimeSpan, TimeSpan)"/> on every send and response
-    /// (worst-case TimerQueue churn at in-flight depth ≤ 1). When the timer fires early
-    /// it re-arms for the stamped remainder (see <see cref="OnReceiveTimeout"/>), so the
-    /// deadline stays authoritative.
+    /// Extends the receive-timeout deadline for a request about to become pending. The
+    /// deadline is a plain stamp — the timer is only armed when it was dormant (see
+    /// <see cref="ArmReceiveTimeoutIfDormant"/>), so steady traffic costs one volatile write
+    /// per request instead of a lock plus <see cref="Timer.Change(TimeSpan, TimeSpan)"/> on
+    /// every send and response (worst-case TimerQueue churn at in-flight depth ≤ 1). When the
+    /// timer fires early it re-arms for the stamped remainder (see
+    /// <see cref="OnReceiveTimeout"/>), so the deadline stays authoritative.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void StampReceiveTimeoutDeadline()
     {
-        Volatile.Write(ref _receiveTimeoutExpired, 0);
-        Volatile.Write(ref _receiveTimeoutDeadlineTimestamp, GetReceiveTimeoutDeadlineTimestamp());
+        if (Volatile.Read(ref _receiveTimeoutExpired) != 0)
+        {
+            Volatile.Write(ref _receiveTimeoutExpired, 0);
+        }
 
-        // Full-fence RMW even when it fails: pairs with the dormant handoff in
-        // OnReceiveTimeout so either this CAS arms the timer or the callback observes the
-        // deadline stamped above. Do not weaken to a test-and-test-and-set: without the
-        // RMW the deadline store (release) and the armed load (acquire) may reorder, and
-        // a callback reclaiming the armed slot could evaluate a stale past deadline with
-        // a request pending and spuriously expire the connection.
-        if (Interlocked.CompareExchange(ref _receiveTimeoutArmed, 1, 0) == 0)
+        Volatile.Write(ref _receiveTimeoutDeadlineTimestamp, GetReceiveTimeoutDeadlineTimestamp());
+    }
+
+    /// <summary>
+    /// Arms the receive-timeout timer if it is dormant. Call only after the full-fence
+    /// increment of <see cref="_pendingRequestCount"/> that follows
+    /// <see cref="StampReceiveTimeoutDeadline"/>: that RMW orders the deadline store and the
+    /// count before the armed load below, pairing with the dormant handoff in
+    /// <see cref="OnReceiveTimeout"/>. Either this load sees the timer dormant and arms it, or
+    /// the callback's exchange preceded it and the callback's re-check sees the pending request
+    /// and its deadline. Do not move this before the increment: without that RMW the deadline
+    /// store and the armed load may reorder, and a callback reclaiming the armed slot could
+    /// evaluate a stale past deadline with a request pending and spuriously expire the
+    /// connection.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void ArmReceiveTimeoutIfDormant()
+    {
+        if (Volatile.Read(ref _receiveTimeoutArmed) == 0
+            && Interlocked.CompareExchange(ref _receiveTimeoutArmed, 1, 0) == 0)
         {
             ArmReceiveTimeoutTimer(_options.RequestTimeout);
         }
@@ -4218,8 +4284,11 @@ public sealed partial class KafkaConnection :
                 return;
             }
 
+            // Count before deadline: a send stamps its deadline before its count increment, so a
+            // pending request seen here comes with a deadline no older than its send.
+            bool hasPendingRequests = HasPendingRequests();
             long deadlineTimestamp = Volatile.Read(ref _receiveTimeoutDeadlineTimestamp);
-            if (HasPendingRequests() && deadlineTimestamp != 0)
+            if (hasPendingRequests && deadlineTimestamp != 0)
             {
                 long now = Stopwatch.GetTimestamp();
                 // This timer also owns per-request timeouts (ArmDeadline): it wakes at the
@@ -4275,9 +4344,9 @@ public sealed partial class KafkaConnection :
             }
 
             // Nothing pending: go dormant instead of rescheduling. The full-fence
-            // exchange pairs with StampReceiveTimeoutDeadline's CAS — either a
-            // concurrent send's CAS re-arms the timer after this release, or the
-            // re-check below observes its stamped deadline and this callback
+            // exchange pairs with a send's count increment and ArmReceiveTimeoutIfDormant —
+            // either that send sees the timer dormant and re-arms it after this release, or
+            // the re-check below observes its count and stamped deadline and this callback
             // reclaims the armed slot and loops to evaluate it.
             Interlocked.Exchange(ref _receiveTimeoutArmed, 0);
             if (!HasPendingRequests() || Volatile.Read(ref _receiveTimeoutDeadlineTimestamp) == 0)
@@ -4302,63 +4371,43 @@ public sealed partial class KafkaConnection :
     private long ExpireRequestDeadlines(long now)
     {
         long earliestDeadline = long.MaxValue;
-        PendingRequestEntry[]? expired = null;
-        int expiredCount = 0;
-        try
+        PooledPendingRequest?[] table = _pendingRequestTable;
+        for (int i = 0; i < table.Length; i++)
         {
-            foreach (PendingRequestShard shard in _pendingRequestShards)
+            PooledPendingRequest? request = Volatile.Read(ref table[i]);
+            if (request is null)
             {
-                lock (shard.Gate)
-                {
-                    foreach (KeyValuePair<int, PendingRequestEntry> pair in shard.Requests)
-                    {
-                        PooledPendingRequest request = pair.Value.Request;
-                        long deadline = request.DeadlineTimestamp;
-                        if (deadline == 0)
-                        {
-                            continue;
-                        }
-
-                        if (deadline - now > 0)
-                        {
-                            earliestDeadline = Math.Min(earliestDeadline, deadline);
-                            continue;
-                        }
-
-                        // The entry is in the table, so the request is not back in its pool:
-                        // consume the deadline for this version before completing outside the lock.
-                        request.ClearDeadline();
-                        if (expired is null || expiredCount == expired.Length)
-                        {
-                            PendingRequestEntry[] grown = ArrayPool<PendingRequestEntry>.Shared.Rent(
-                                Math.Max(expiredCount * 2, shard.Requests.Count));
-                            if (expired is not null)
-                            {
-                                Array.Copy(expired, grown, expiredCount);
-                                ArrayPool<PendingRequestEntry>.Shared.Return(expired, clearArray: true);
-                            }
-
-                            expired = grown;
-                        }
-
-                        expired[expiredCount++] = pair.Value;
-                    }
-                }
+                continue;
             }
 
-            // Complete outside the shard locks: an inline continuation removes its entry.
-            for (int i = 0; i < expiredCount; i++)
+            long key = request.PendingKey;
+            if (!PooledPendingRequest.IsRegisteredKey(key))
             {
-                PendingRequestEntry entry = expired![i];
-                entry.Request.OnDeadlineExpired(entry.Version);
+                continue;
             }
-        }
-        finally
-        {
-            if (expired is not null)
+
+            long deadline = request.DeadlineTimestamp;
+            if (deadline == 0)
             {
-                ArrayPool<PendingRequestEntry>.Shared.Return(expired, clearArray: true);
+                continue;
             }
+
+            if (deadline - now > 0)
+            {
+                earliestDeadline = Math.Min(earliestDeadline, deadline);
+                continue;
+            }
+
+            // The deadline belongs to the registration read above only if the request is still
+            // registered after reading it: a reused request re-arms after a new registration.
+            // Consuming it by value then leaves a later registration's deadline alone.
+            if (request.PendingKey != key || !request.TryConsumeDeadline(deadline))
+            {
+                continue;
+            }
+
+            // No lock is held, so an inline continuation may remove its entry from here.
+            request.OnDeadlineExpired(PooledPendingRequest.GetPendingKeyVersion(key));
         }
 
         return earliestDeadline;
@@ -4416,17 +4465,17 @@ public sealed partial class KafkaConnection :
 
     /// <summary>
     /// After adding a pending request, double-check that the connection hasn't been disposed.
-    /// Closes the race where FailAllPendingRequests iterates the dictionary between our first
-    /// _disposed check and the dictionary add. If _disposed was written between the two checks,
-    /// FailAllPendingRequests may have already iterated past our entry.
+    /// Closes the race where FailAllPendingRequests scans the table between our first
+    /// _disposed check and the slot CAS that published the request. The CAS is a full fence,
+    /// so either this read sees _disposed or the scan sees the request.
     /// </summary>
-    private void ThrowIfDisposedAfterAddingPendingRequest(int correlationId)
+    private void ThrowIfDisposedAfterAddingPendingRequest(PooledPendingRequest request, int correlationId)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
-            if (TryRemovePendingRequest(correlationId, out PendingRequestEntry removed))
+            if (TryRemovePendingRequest(request, correlationId))
             {
-                _pendingRequestPool.Return(removed.Request);
+                _pendingRequestPool.Return(request);
             }
 
             throw new ObjectDisposedException(nameof(KafkaConnection));
@@ -4435,43 +4484,24 @@ public sealed partial class KafkaConnection :
 
     private void FailAllPendingRequests(Exception ex)
     {
-        // Do NOT remove from _pendingRequests here. The awaiter's finally block in
+        // Do NOT remove from the table here. The awaiter's finally block in
         // AwaitAndParseResponseAsync (or the catch in SendAsync/SendPipelinedAsync)
         // will TryRemove and return the request to the pool.
         //
         // If we remove here, the awaiter can't find the request in the table,
         // so it never returns it to the pool — causing a pool leak that forces
         // constant allocation of new PooledPendingRequest objects.
-        foreach (PendingRequestShard shard in _pendingRequestShards)
+        //
+        // Pipelined completions run inline and remove their entries; the scan holds no lock,
+        // so they can. TrySetException completes only the registration read here: a request
+        // removed and reused meanwhile has a new version.
+        PooledPendingRequest?[] table = _pendingRequestTable;
+        for (int i = 0; i < table.Length; i++)
         {
-            PendingRequestEntry[] snapshot;
-            int count;
-            lock (shard.Gate)
+            PooledPendingRequest? request = Volatile.Read(ref table[i]);
+            if (request is not null && request.TryGetPendingVersion(out short version))
             {
-                count = shard.Requests.Count;
-                if (count == 0)
-                {
-                    continue;
-                }
-
-                snapshot = ArrayPool<PendingRequestEntry>.Shared.Rent(count);
-                shard.Requests.Values.CopyTo(snapshot, 0);
-            }
-
-            try
-            {
-                // Pipelined completions run inline and remove their entries. Complete
-                // a snapshot outside the lock so no live enumerator can be invalidated
-                // on .NET Framework, and no continuation runs under the shard lock.
-                for (int i = 0; i < count; i++)
-                {
-                    PendingRequestEntry slot = snapshot[i];
-                    slot.Request.TrySetException(slot.Version, ex);
-                }
-            }
-            finally
-            {
-                ArrayPool<PendingRequestEntry>.Shared.Return(snapshot, clearArray: true);
+                request.TrySetException(version, ex);
             }
         }
     }
@@ -5411,7 +5441,7 @@ public sealed partial class KafkaConnection :
             throw new InvalidOperationException("Not connected");
         }
 
-        int correlationId = Interlocked.Increment(ref s_globalCorrelationId);
+        int correlationId = NextCorrelationId();
         short headerVersion = KafkaMessageMetadata<TRequest, TResponse>.GetRequestHeaderVersion(apiVersion);
 
         // Write to stream directly (no pipe yet). Use the pooled serializer path instead
@@ -5896,7 +5926,6 @@ public sealed partial class KafkaConnection :
     {
         MarkDisposed(reason);
         Volatile.Write(ref _connected, 0);
-        Task pendingRequestSlotOperationsDrained = ClosePendingRequestSlotsAsync();
         CancelPendingRequestSlotWaiters();
 
         if (_logger.IsEnabled(LogLevel.Debug))
@@ -5997,13 +6026,11 @@ public sealed partial class KafkaConnection :
         Volatile.Read(ref PendingRequestDrainStartedTestHook)?.Invoke();
 
         // Each registered request has an owning send path that removes and returns its
-        // source after observing completion. Wait for those owners before disposing the
-        // slot semaphore; resetting sources here would invalidate delayed ValueTask awaiters.
+        // source after observing completion. Wait for those owners; resetting sources here
+        // would invalidate delayed ValueTask awaiters. _pendingRequestSlotCts and the slot
+        // waiter semaphore are not disposed: neither holds a timer or wait handle, and a send
+        // that raced disposal may still link to the token or release a slot.
         await pendingRequestsDrained.ConfigureAwait(false);
-
-        await pendingRequestSlotOperationsDrained.ConfigureAwait(false);
-        _pendingRequestSlots.Dispose();
-        _pendingRequestSlotCts.Dispose();
 
         _cancelledCorrelationIds.Clear();
     }
@@ -7325,15 +7352,22 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
 
     private const int InPlaceResponseReady = 1;
 
+    private const long PendingKeyRegistered = 1;
+
     private ManualResetValueTaskSourceCore<PooledResponseBuffer> _core = new() { RunContinuationsAsynchronously = true };
     private short _responseHeaderVersion;
     private CancellationTokenRegistration _cancellationRegistration;
     private CancellationToken _cancellationToken;
     // Stopwatch timestamp at which the connection's timeout timer expires this request, or 0
     // when the request has no connection-owned deadline (the caller's token is the timeout).
-    // Written by the request owner before the timer can read it; cleared under the
-    // pending-request shard lock once the timer has consumed it.
+    // Written by the request owner before the timer can read it; consumed by value
+    // (TryConsumeDeadline) once the timer has expired it.
     private long _deadlineTimestamp;
+    // While registered in a connection's pending-request table: the correlation ID (high 32
+    // bits), the core version it was registered with (bits 16-31) and PendingKeyRegistered.
+    // 0 otherwise. Readers validate a slot's request against it, and removal claims it with
+    // one CAS, so exactly one remover owns returning the request to its pool.
+    private long _pendingKey;
     // Set before the timeout is published, read by the awaiter after the await throws.
     private bool _timedOut;
     private KafkaConnection? _admissionConnection;
@@ -7416,17 +7450,102 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
 
     /// <summary>
     /// The connection-owned deadline, or 0 when none is armed or the timer consumed it.
-    /// Read under the pending-request shard lock.
     /// </summary>
     internal long DeadlineTimestamp => Volatile.Read(ref _deadlineTimestamp);
 
     /// <summary>
-    /// Consumes the deadline so the connection's timer does not expire this request again
-    /// (a deferred timeout stays consumed). Called under the pending-request shard lock.
+    /// Consumes <paramref name="observedDeadline"/> so the connection's timer does not expire
+    /// this request again (a deferred timeout stays consumed). Compares by value, so a deadline
+    /// armed by a later registration of this pooled instance is left alone.
     /// </summary>
-    internal void ClearDeadline()
+    internal bool TryConsumeDeadline(long observedDeadline)
     {
-        Volatile.Write(ref _deadlineTimestamp, 0);
+        return Interlocked.CompareExchange(ref _deadlineTimestamp, 0, observedDeadline) == observedDeadline;
+    }
+
+    /// <summary>
+    /// The registration key, or 0 when the request is not in a pending-request table.
+    /// </summary>
+    internal long PendingKey => Volatile.Read(ref _pendingKey);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsRegisteredKey(long key)
+    {
+        return (key & PendingKeyRegistered) != 0;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static short GetPendingKeyVersion(long key)
+    {
+        return unchecked((short)(key >> 16));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsKeyFor(long key, int correlationId)
+    {
+        return IsRegisteredKey(key) && (int)(key >> 32) == correlationId;
+    }
+
+    /// <summary>
+    /// Records the registration under <paramref name="correlationId"/> for the current version.
+    /// Written before the connection publishes the request in its table.
+    /// </summary>
+    internal void SetPendingKey(int correlationId)
+    {
+        long key = ((long)correlationId << 32) | ((long)(ushort)_core.Version << 16) | PendingKeyRegistered;
+        Volatile.Write(ref _pendingKey, key);
+    }
+
+    /// <summary>
+    /// Clears a key whose registration never published (its table slot was taken).
+    /// </summary>
+    internal void ClearPendingKey()
+    {
+        Volatile.Write(ref _pendingKey, 0);
+    }
+
+    /// <summary>
+    /// True while this request is registered under <paramref name="correlationId"/>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool IsPendingAs(int correlationId)
+    {
+        return IsKeyFor(Volatile.Read(ref _pendingKey), correlationId);
+    }
+
+    /// <summary>
+    /// Gets the version this request was registered with under <paramref name="correlationId"/>.
+    /// The key is read once, so the correlation ID and version belong to one registration.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool TryGetPendingVersion(int correlationId, out short version)
+    {
+        long key = Volatile.Read(ref _pendingKey);
+        version = GetPendingKeyVersion(key);
+        return IsKeyFor(key, correlationId);
+    }
+
+    /// <summary>
+    /// Gets the version of the current registration, whatever its correlation ID.
+    /// </summary>
+    internal bool TryGetPendingVersion(out short version)
+    {
+        long key = Volatile.Read(ref _pendingKey);
+        version = GetPendingKeyVersion(key);
+        return IsRegisteredKey(key);
+    }
+
+    /// <summary>
+    /// Ends the registration under <paramref name="correlationId"/>. Returns true for exactly
+    /// one caller per registration.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool TryReleasePendingKey(int correlationId, out short version)
+    {
+        long key = Volatile.Read(ref _pendingKey);
+        version = GetPendingKeyVersion(key);
+        return IsKeyFor(key, correlationId)
+            && Interlocked.CompareExchange(ref _pendingKey, 0, key) == key;
     }
 
     /// <summary>
@@ -7739,6 +7858,12 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
             }
 
             ReadOnlySpan<byte> span = pooledBuffer.Data.Span[offset..];
+            if (span[0] == 0)
+            {
+                // Almost every response header has no tagged fields: a single zero count byte.
+                return pooledBuffer.Slice(offset + 1);
+            }
+
             (int tagCount, int bytesRead, bool tagCountSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
             if (!tagCountSuccess)
             {
