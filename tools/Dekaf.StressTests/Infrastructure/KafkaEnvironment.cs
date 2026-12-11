@@ -100,12 +100,14 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         foreach (string raw in lines)
         {
             string line = raw.Trim();
+
             if (line.Length == 0 || line[0] == '#')
             {
                 continue;
             }
 
             int separator = line.IndexOf('=');
+
             if (separator <= 0)
             {
                 throw new FormatException($"Expected KEY=VALUE in {RetentionConfigFileName}: '{line}'");
@@ -184,6 +186,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     internal static (string Listeners, string AdvertisedListeners) MultiBrokerListeners(int nodeId, bool hostNetwork)
     {
         int clientPort = MultiBrokerClientPort(nodeId);
+
         if (!hostNetwork)
         {
             return ("PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:29092",
@@ -352,6 +355,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
             }
 
             var builder = new KafkaBuilder(image?.FullName ?? KafkaImage);
+
             if (enableTelemetryReceiver)
             {
                 builder = builder.WithPortBinding(TelemetryReceiverPort, true);
@@ -449,6 +453,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
         IFutureDockerImage? image = enableTelemetryReceiver ? await BuildTelemetryImageAsync().ConfigureAwait(false) : null;
         INetwork? network = null;
+
         if (!s_brokerHostNetwork)
         {
             network = new NetworkBuilder()
@@ -459,6 +464,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         }
 
         var brokerConfig = new List<KeyValuePair<string, string>>(s_retentionConfig.Value);
+
         if (brokerCount == 1)
         {
             // The defaults (3 replicas, min ISR 2) cannot be met by one broker.

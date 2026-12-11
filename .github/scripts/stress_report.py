@@ -605,6 +605,10 @@ def format_throughput_table(results, title, include_ratio=False):
     # because a cross-CPU throughput or CPU difference is hardware, not client behaviour.
     hosts = {host_cpu_label(r) for r in results}
     mixed_hosts = len(hosts) > 1
+    # A row without CPU metadata (an older result or a failed probe) makes the hosts
+    # unknown, not different; only distinct recorded CPUs prove a hardware difference.
+    different_cpus = len(hosts - {None}) > 1
+    missing_cpu_metadata = mixed_hosts and None in hosts
     header = "| Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |"
     divider = "|--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|"
     if include_ratio:
@@ -654,10 +658,14 @@ def format_throughput_table(results, title, include_ratio=False):
 
     lines.append("")
 
-    if mixed_hosts:
+    if different_cpus:
         lines.append("*⚠️ These rows ran on different host CPUs. Throughput and CPU differences between rows "
                      "on different hosts reflect hardware as well as the client; Comparison Ratio compares each row "
                      "only with the Confluent control from its own job and VM.*")
+        lines.append("")
+    if missing_cpu_metadata:
+        lines.append("*⚠️ Some rows do not record their host CPU (`unknown`), so these rows may not share hardware. "
+                     "Comparison Ratio compares each row only with the Confluent control from its own job and VM.*")
         lines.append("")
 
     if any(median_interval_rate(r) is not None for r in results):

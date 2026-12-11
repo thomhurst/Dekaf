@@ -522,6 +522,7 @@ class StressReportTests(unittest.TestCase):
         self.assertTrue(rows["| Dekaf (3conn)"].endswith("| AMD Ryzen 9 7950X3D 16-Core Processor (L3 32768K) |"))
         self.assertTrue(rows["| Confluent"].endswith("| AMD EPYC 9454P 48-Core Processor (L3 32768K) |"))
         self.assertIn("ran on different host CPUs", report)
+        self.assertNotIn("do not record their host CPU", report)
         self.assertIn("| 3.12x |", rows["| Dekaf"])
         self.assertIn("| - | AMD Ryzen", rows["| Dekaf (3conn)"])
 
@@ -570,8 +571,11 @@ class StressReportTests(unittest.TestCase):
 
         lines = format_throughput_table([known, stress_result("Confluent", effective_rate=1000)], "Producer Throughput")
 
+        report = "\n".join(lines)
         confluent_row = next(line for line in lines if line.startswith("| Confluent"))
         self.assertTrue(confluent_row.endswith("| unknown |"))
+        self.assertIn("do not record their host CPU", report)
+        self.assertNotIn("ran on different host CPUs", report)
 
     def test_throughput_table_falls_back_to_headline_rate_without_median(self):
         lines = format_throughput_table(
