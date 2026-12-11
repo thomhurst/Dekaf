@@ -484,6 +484,80 @@ public sealed class HeaderRoutingDeserializerTests
         };
     }
 
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(3)]
+    [Arguments(64)]
+    public async Task Deserialize_EveryRouteResolvesAcrossProbeCollisions(int routeCount)
+    {
+        // Route tables hold at most half their slots, so dozens of routes force shared
+        // probe sequences; every value must still find its own child.
+        var routes = new HeaderDeserializerRoute<string>[routeCount];
+        for (int i = 0; i < routeCount; i++)
+        {
+            routes[i] = new HeaderDeserializerRoute<string>(
+                Encoding.UTF8.GetBytes($"type-{i}"),
+                new PrefixDeserializer($"route-{i}"));
+        }
+
+        var router = new HeaderRoutingDeserializer<string>("event-type", new PrefixDeserializer("fallback"), routes);
+        SerializationContext context = CreateContext();
+
+        for (int i = 0; i < routeCount; i++)
+        {
+            Header[] headers = [new Header("event-type", Encoding.UTF8.GetBytes($"type-{i}"))];
+            await Assert.That(router.DeserializeWithHeaders("payload"u8.ToArray(), context, headers))
+                .IsEqualTo($"route-{i}:payload");
+        }
+
+        Header[] unknown = [new Header("event-type", Encoding.UTF8.GetBytes($"type-{routeCount}"))];
+        Header[] empty = [new Header("event-type", Array.Empty<byte>())];
+        await Assert.That(router.DeserializeWithHeaders("payload"u8.ToArray(), context, unknown))
+            .IsEqualTo("fallback:payload");
+        await Assert.That(router.DeserializeWithHeaders("payload"u8.ToArray(), context, empty))
+            .IsEqualTo("fallback:payload");
+    }
+
+    [Test]
+    public async Task Constructor_DuplicateRouteValuesThrow()
+    {
+        await Assert.That(() => new HeaderRoutingDeserializer<string>(
+            "event-type",
+            new PrefixDeserializer("fallback"),
+            new HeaderDeserializerRoute<string>("a"u8.ToArray(), new PrefixDeserializer("first")),
+            new HeaderDeserializerRoute<string>("b"u8.ToArray(), new PrefixDeserializer("second")),
+            new HeaderDeserializerRoute<string>("a"u8.ToArray(), new PrefixDeserializer("third"))))
+            .Throws<ArgumentException>();
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    public async Task RoutingPlan_TryGetSlotMatchesEqualNamesByValue(int nameCount)
+    {
+        IDeserializer<string> router = new PrefixDeserializer("leaf");
+        for (int i = nameCount - 1; i >= 0; i--)
+        {
+            router = new HeaderRoutingDeserializer<string>($"name-{i}", router);
+        }
+
+        RecordHeaderRoutingPlan plan = RecordHeaderRoutingPlan.Create(new PrefixDeserializer("key"), router)!;
+
+        await Assert.That(plan.Count).IsEqualTo(nameCount);
+        for (int i = 0; i < nameCount; i++)
+        {
+            // Decoded wire keys are equal to, but never the same instance as, configured names.
+            string decoded = new string($"name-{i}".AsSpan());
+            await Assert.That(plan.TryGetSlot(decoded, out int slot)).IsTrue();
+            await Assert.That(slot).IsEqualTo(i);
+        }
+
+        await Assert.That(plan.TryGetSlot($"name-{nameCount}", out _)).IsFalse();
+        await Assert.That(plan.TryGetSlot("name", out _)).IsFalse();
+    }
+
     private sealed class PrefixDeserializer(string prefix) : IDeserializer<string>
     {
         public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)

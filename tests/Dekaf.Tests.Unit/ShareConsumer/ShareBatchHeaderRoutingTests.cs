@@ -1,6 +1,6 @@
 using System.Buffers;
-using System.IO.Hashing;
 using System.Text;
+using Dekaf.Internal;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
 using Dekaf.Protocol.Records;
@@ -35,12 +35,12 @@ public sealed class ShareBatchHeaderRoutingTests
     [Test]
     public async Task ConfiguredNames_DistinguishCollidingDictionaryHashes()
     {
-        const string First = "collision-169050";
-        const string Second = "collision-178685";
+        const string First = "collision-38125";
+        const string Second = "collision-85061";
         byte[] firstBytes = Encoding.UTF8.GetBytes(First);
         byte[] secondBytes = Encoding.UTF8.GetBytes(Second);
-        await Assert.That(unchecked((int)XxHash64.HashToUInt64(firstBytes)))
-            .IsEqualTo(unchecked((int)XxHash64.HashToUInt64(secondBytes)));
+        await Assert.That(unchecked((int)Utf8StringInternCache.Hash(firstBytes)))
+            .IsEqualTo(unchecked((int)Utf8StringInternCache.Hash(secondBytes)));
 
         var firstRouter = new HeaderRoutingDeserializer<int>(First, Serializers.Int32,
             new HeaderDeserializerRoute<int>("selected"u8.ToArray(), Serializers.Int32));

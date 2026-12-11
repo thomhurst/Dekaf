@@ -75,4 +75,54 @@ public sealed class Utf8StringInternCacheTests
         await Assert.That(overflowAgain).IsEqualTo("overflow");
         await Assert.That(overflowAgain).IsNotSameReferenceAs(overflow);
     }
+
+    [Test]
+    public async Task Intern_FastTableSlotConflictsReturnEachCachedValue()
+    {
+        // "key-1" and "key-12" share a fast-table slot, so alternating lookups overwrite it.
+        byte[] first = "key-1"u8.ToArray();
+        byte[] second = "key-12"u8.ToArray();
+        int mask = Utf8StringInternCache.FastTableSlots - 1;
+        await Assert.That((int)Utf8StringInternCache.Hash(first) & mask)
+            .IsEqualTo((int)Utf8StringInternCache.Hash(second) & mask);
+
+        var cache = new Utf8StringInternCache(maxCachedEntries: 8, maxCachedBytes: 64);
+        string firstValue = cache.Intern(first);
+        string secondValue = cache.Intern(second);
+
+        for (int i = 0; i < 4; i++)
+        {
+            await Assert.That(cache.Intern(first)).IsSameReferenceAs(firstValue);
+            await Assert.That(cache.Intern(second)).IsSameReferenceAs(secondValue);
+            await Assert.That(cache.TryGetCached(first, out string cached, out _)).IsTrue();
+            await Assert.That(cached).IsSameReferenceAs(firstValue);
+        }
+
+        await Assert.That(firstValue).IsEqualTo("key-1");
+        await Assert.That(secondValue).IsEqualTo("key-12");
+    }
+
+    [Test]
+    public async Task Intern_FastTableNeverReturnsEntryForDifferentBytes()
+    {
+        var cache = new Utf8StringInternCache(maxCachedEntries: 1, maxCachedBytes: 64);
+        string cached = cache.Intern("key-1"u8);
+
+        // "key-12" maps to the cached entry's slot but must decode its own bytes.
+        string other = cache.Intern("key-12"u8);
+        bool hit = cache.TryGetCached("key-12"u8, out _, out ulong hash);
+
+        await Assert.That(cached).IsEqualTo("key-1");
+        await Assert.That(other).IsEqualTo("key-12");
+        await Assert.That(hit).IsFalse();
+        await Assert.That(hash).IsEqualTo(Utf8StringInternCache.Hash("key-12"u8));
+        await Assert.That(cache.Intern("key-1"u8)).IsSameReferenceAs(cached);
+    }
+
+    [Test]
+    public async Task Hash_UsesXxHash3()
+    {
+        await Assert.That(Utf8StringInternCache.Hash("topic-name"u8))
+            .IsEqualTo(System.IO.Hashing.XxHash3.HashToUInt64("topic-name"u8));
+    }
 }

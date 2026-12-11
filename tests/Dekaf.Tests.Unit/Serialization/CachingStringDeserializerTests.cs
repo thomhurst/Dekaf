@@ -115,6 +115,37 @@ public class CachingStringDeserializerTests
     }
 
     [Test]
+    public async Task ComputeHash_UsesFull128BitXxHash()
+    {
+        byte[] data = "partition-key-42"u8.ToArray();
+        UInt128 expected = System.IO.Hashing.XxHash128.HashToUInt128(data);
+
+        CachingStringDeserializer.Hash128Key key = CachingStringDeserializer.ComputeHash(data);
+
+        await Assert.That(key.Low).IsEqualTo((ulong)expected);
+        await Assert.That(key.High).IsEqualTo((ulong)(expected >> 64));
+        await Assert.That(key.GetHashCode()).IsEqualTo(unchecked((int)(ulong)expected));
+    }
+
+    [Test]
+    public async Task Hash128Key_EqualHashCodesWithDifferentHighWordsStayDistinct()
+    {
+        var first = new CachingStringDeserializer.Hash128Key(0x1234_5678UL, 1);
+        var second = new CachingStringDeserializer.Hash128Key(0x1234_5678UL, 2);
+        var entries = new Dictionary<CachingStringDeserializer.Hash128Key, string>
+        {
+            [first] = "first",
+            [second] = "second"
+        };
+
+        await Assert.That(first.GetHashCode()).IsEqualTo(second.GetHashCode());
+        await Assert.That(first.Equals(second)).IsFalse();
+        await Assert.That(first.Equals((object)new CachingStringDeserializer.Hash128Key(0x1234_5678UL, 1))).IsTrue();
+        await Assert.That(entries[first]).IsEqualTo("first");
+        await Assert.That(entries[second]).IsEqualTo("second");
+    }
+
+    [Test]
     public async Task NewDeserializer_StartsDisabled_PlainDecodes()
     {
         CachingStringDeserializer sut = CreateKeyCache();

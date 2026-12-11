@@ -1,3 +1,4 @@
+using System.IO.Hashing;
 using System.Runtime.CompilerServices;
 
 namespace Dekaf.Serialization;
@@ -38,6 +39,9 @@ public sealed class HeaderRoutingDeserializer<T> :
     private readonly string _headerName;
     private readonly IDeserializer<T> _fallbackDeserializer;
     private readonly RouteEntry[] _routes;
+    // Open-addressed index into _routes: slot holds route index + 1, 0 marks an empty slot.
+    // Capacity is a power of two at least twice the route count, so probes stay short.
+    private readonly int[] _routeTable;
 
     public HeaderRoutingDeserializer(
         string headerName,
@@ -66,17 +70,24 @@ public sealed class HeaderRoutingDeserializer<T> :
                 RecordHeaderDeserializer.WrapIfNeeded(route.Deserializer));
         }
 
-        SortRoutes(_routes);
+        _routeTable = new int[GetRouteTableCapacity(_routes.Length)];
+        int mask = _routeTable.Length - 1;
         for (int i = 0; i < _routes.Length; i++)
         {
-            ref readonly RouteEntry candidate = ref _routes[i];
-            for (int j = i + 1; j < _routes.Length && _routes[j].Hash == candidate.Hash; j++)
+            ref readonly RouteEntry route = ref _routes[i];
+            int slot = (int)route.Hash & mask;
+            while (_routeTable[slot] != 0)
             {
-                if (candidate.Value.AsSpan().SequenceEqual(_routes[j].Value))
+                ref readonly RouteEntry existing = ref _routes[_routeTable[slot] - 1];
+                if (existing.Hash == route.Hash && existing.Value.AsSpan().SequenceEqual(route.Value))
                 {
                     throw new ArgumentException("Header route values must be unique.", nameof(routes));
                 }
+
+                slot = (slot + 1) & mask;
             }
+
+            _routeTable[slot] = i + 1;
         }
     }
 
@@ -330,42 +341,21 @@ public sealed class HeaderRoutingDeserializer<T> :
     private bool TryGetDeserializer(ReadOnlySpan<byte> value, out IDeserializer<T> deserializer)
     {
         ulong hash = Hash(value);
-        int low = 0;
-        int high = _routes.Length - 1;
-        while (low <= high)
+        int[] table = _routeTable;
+        int mask = table.Length - 1;
+        int slot = (int)hash & mask;
+        RouteEntry[] routes = _routes;
+        int index;
+        while ((index = table[slot]) != 0)
         {
-            int middle = (int)((uint)(low + high) >> 1);
-            ulong candidateHash = _routes[middle].Hash;
-            if (candidateHash < hash)
+            ref readonly RouteEntry route = ref routes[index - 1];
+            if (route.Hash == hash && value.SequenceEqual(route.Value))
             {
-                low = middle + 1;
+                deserializer = route.Deserializer;
+                return true;
             }
-            else if (candidateHash > hash)
-            {
-                high = middle - 1;
-            }
-            else
-            {
-                for (int i = middle; i >= 0 && _routes[i].Hash == hash; i--)
-                {
-                    if (value.SequenceEqual(_routes[i].Value))
-                    {
-                        deserializer = _routes[i].Deserializer;
-                        return true;
-                    }
-                }
 
-                for (int i = middle + 1; i < _routes.Length && _routes[i].Hash == hash; i++)
-                {
-                    if (value.SequenceEqual(_routes[i].Value))
-                    {
-                        deserializer = _routes[i].Deserializer;
-                        return true;
-                    }
-                }
-
-                break;
-            }
+            slot = (slot + 1) & mask;
         }
 
         deserializer = null!;
@@ -375,32 +365,19 @@ public sealed class HeaderRoutingDeserializer<T> :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong Hash(ReadOnlySpan<byte> value)
     {
-        const ulong OffsetBasis = 14695981039346656037UL;
-        const ulong Prime = 1099511628211UL;
-        ulong hash = OffsetBasis;
-        for (int i = 0; i < value.Length; i++)
-        {
-            hash ^= value[i];
-            hash *= Prime;
-        }
-
-        return hash;
+        return XxHash3.HashToUInt64(value);
     }
 
-    private static void SortRoutes(RouteEntry[] routes)
+    private static int GetRouteTableCapacity(int routeCount)
     {
-        for (int i = 1; i < routes.Length; i++)
+        // At least one empty slot always remains, so a miss terminates its probe.
+        int capacity = 2;
+        while (capacity < routeCount * 2)
         {
-            RouteEntry route = routes[i];
-            int j = i - 1;
-            while (j >= 0 && routes[j].Hash > route.Hash)
-            {
-                routes[j + 1] = routes[j];
-                j--;
-            }
-
-            routes[j + 1] = route;
+            capacity <<= 1;
         }
+
+        return capacity;
     }
 
     private readonly record struct RouteEntry(ulong Hash, byte[] Value, IDeserializer<T> Deserializer);

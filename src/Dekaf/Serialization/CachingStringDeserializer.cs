@@ -1,4 +1,6 @@
+#if !NET
 using System.Buffers.Binary;
+#endif
 using System.Collections.Concurrent;
 using System.IO.Hashing;
 using System.Numerics;
@@ -236,16 +238,51 @@ internal sealed class CachingStringDeserializer : ISerde<string>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Hash128Key ComputeHash(ReadOnlySpan<byte> data)
+    internal static Hash128Key ComputeHash(ReadOnlySpan<byte> data)
     {
+#if NET
+        UInt128 hash = XxHash128.HashToUInt128(data);
+        return new Hash128Key((ulong)hash, (ulong)(hash >> 64));
+#else
         Span<byte> hash = stackalloc byte[16];
         XxHash128.Hash(data, hash);
         return new Hash128Key(
-            BinaryPrimitives.ReadUInt64LittleEndian(hash),
-            BinaryPrimitives.ReadUInt64LittleEndian(hash[sizeof(ulong)..]));
+            BinaryPrimitives.ReadUInt64BigEndian(hash[sizeof(ulong)..]),
+            BinaryPrimitives.ReadUInt64BigEndian(hash));
+#endif
     }
 
-    private readonly record struct Hash128Key(ulong Low, ulong High);
+    /// <summary>128-bit cache key. XxHash128 output is uniformly distributed, so the low
+    /// 32 bits are a complete hash code; folding in the high half would only add work to
+    /// every dictionary probe.</summary>
+    internal readonly struct Hash128Key(ulong low, ulong high) : IEquatable<Hash128Key>
+    {
+        internal ulong Low
+        {
+            get;
+        } = low;
+        internal ulong High
+        {
+            get;
+        } = high;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Equals(Hash128Key other)
+        {
+            return Low == other.Low && High == other.High;
+        }
+
+        public override bool Equals(object? obj)
+        {
+            return obj is Hash128Key other && Equals(other);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public override int GetHashCode()
+        {
+            return (int)Low;
+        }
+    }
 
     private sealed class CacheGeneration
     {
