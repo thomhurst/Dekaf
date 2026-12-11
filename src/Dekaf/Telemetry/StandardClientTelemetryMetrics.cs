@@ -123,6 +123,12 @@ internal sealed class StandardClientTelemetryMetrics
         }
     }
 
+    /// <summary>Whether a subscribed measurement reads the latency of <paramref name="apiKey"/> requests.</summary>
+    internal bool IsRequestMeasured(ApiKey apiKey)
+    {
+        return GetRequestMeasurement(apiKey) is not null;
+    }
+
     private Measurement? GetRequestMeasurement(ApiKey apiKey)
     {
         return apiKey switch

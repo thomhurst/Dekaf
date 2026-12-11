@@ -407,7 +407,7 @@ internal sealed partial class ClientTelemetryManager : IAsyncDisposable
 
     private void ApplySubscription(ClientTelemetrySubscription subscription)
     {
-        _metricCollector?.Subscribe(subscription.RequestedMetrics);
+        _metricCollector?.Subscribe(subscription.RequestedMetrics, subscription.DeltaTemporality);
         Volatile.Write(ref _subscription, subscription);
     }
 

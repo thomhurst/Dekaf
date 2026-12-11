@@ -288,6 +288,160 @@ public sealed class ClientTelemetryMetricCollectorTests
         await Assert.That(snapshot.Metrics.Count).IsEqualTo(0);
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task EmptySubscription_SkipsRequestLatencyAndBrokerThrottle(bool producer)
+    {
+        var collector = new ClientTelemetryMetricCollector(producer
+            ? ClientTelemetryClientRole.Producer : ClientTelemetryClientRole.Consumer);
+        await Assert.That(collector.ShouldRecordRequestLatency(ApiKey.Fetch)).IsTrue();
+
+        collector.Subscribe([], deltaTemporality: true);
+        await Assert.That(collector.ShouldRecordRequestLatency(ApiKey.Produce)).IsFalse();
+        await Assert.That(collector.ShouldRecordRequestLatency(ApiKey.Fetch)).IsFalse();
+        await Assert.That(collector.ShouldRecordRequestLatency(ApiKey.OffsetCommit)).IsFalse();
+        collector.RecordRequestLatency(1, Stopwatch.GetTimestamp(), ApiKey.Fetch);
+        collector.RecordRequestLatency(1, TimeSpan.FromMilliseconds(10));
+        collector.RecordBrokerThrottle(0);
+        collector.RecordBrokerThrottle(7);
+
+        // A later subscription reads only what was recorded after it.
+        collector.Subscribe([string.Empty], deltaTemporality: true);
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(true, string.Empty));
+        await Assert.That(snapshot.Metrics.Any(m =>
+            m.Name.Contains(".node.request.latency.", StringComparison.Ordinal) ||
+            m.Name.Contains(".throttle.time.", StringComparison.Ordinal))).IsFalse();
+        // Delivery diagnostics keep the maximum throttle observed while unsubscribed.
+        await Assert.That(collector.MaxObservedBrokerThrottleTimeMs).IsEqualTo(7);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task RolesWithoutBuiltInRequestMetrics_NeverRecordRequestLatencyOrThrottle(bool admin)
+    {
+        var collector = new ClientTelemetryMetricCollector(admin
+            ? ClientTelemetryClientRole.Admin : ClientTelemetryClientRole.ShareConsumer);
+        collector.Subscribe([string.Empty]);
+
+        await Assert.That(collector.ShouldRecordRequestLatency(ApiKey.Fetch)).IsFalse();
+        await Assert.That(collector.ShouldRecordRequestLatency(ApiKey.ShareFetch)).IsFalse();
+        collector.RecordBrokerThrottle(0);
+        await Assert.That(collector.MaxObservedBrokerThrottleTimeMs).IsEqualTo(0);
+        collector.RecordBrokerThrottle(9);
+        await Assert.That(collector.MaxObservedBrokerThrottleTimeMs).IsEqualTo(9);
+    }
+
+    [Test]
+    public async Task StandardLatencyOnlySubscription_TimesOnlyMeasuredRequests()
+    {
+        var collector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Consumer);
+        collector.Subscribe([StandardClientTelemetryMetrics.FetchPrefix], deltaTemporality: false);
+
+        await Assert.That(collector.ShouldRecordRequestLatency(ApiKey.Fetch)).IsTrue();
+        await Assert.That(collector.ShouldRecordRequestLatency(ApiKey.OffsetCommit)).IsFalse();
+        await Assert.That(collector.ShouldRecordRequestLatency(ApiKey.Metadata)).IsFalse();
+        collector.RecordRequestLatency(1, Stopwatch.GetTimestamp(), ApiKey.Fetch);
+
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(false, string.Empty));
+        await Assert.That(Metric(snapshot, StandardClientTelemetryMetrics.FetchPrefix + "avg").Value).IsGreaterThanOrEqualTo(0d);
+        await Assert.That(snapshot.Metrics.Any(m => m.Name.Contains(".node.", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task Disabled_SkipsRequestTimingAndKeepsMaxObservedThrottle()
+    {
+        var collector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Producer);
+        collector.Disable();
+        collector.Subscribe([string.Empty], deltaTemporality: false);
+
+        await Assert.That(collector.ShouldRecordRequestLatency(ApiKey.Produce)).IsFalse();
+        collector.RecordBrokerThrottle(0);
+        collector.RecordBrokerThrottle(12);
+        await Assert.That(collector.MaxObservedBrokerThrottleTimeMs).IsEqualTo(12);
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(false, string.Empty));
+        await Assert.That(snapshot.Metrics.Any(m => m.Name.Contains(".throttle.time.", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task SubscribedTemporality_RecordsOnlyTheHalfThePushReads(bool deltaTemporality)
+    {
+        var collector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Producer);
+        collector.Subscribe([string.Empty], deltaTemporality);
+        collector.RecordRequestLatency(1, TimeSpan.FromMilliseconds(10));
+        collector.RecordBrokerThrottle(0);
+        collector.RecordBrokerThrottle(0);
+        collector.RecordBrokerThrottle(30);
+
+        ClientTelemetryMetricSnapshot read = collector.Collect(Subscription(deltaTemporality, string.Empty));
+        // Unthrottled responses still count toward the average.
+        await Assert.That(Metric(read, ClientTelemetryMetricNames.ProducerProduceThrottleTimeAvg).Value).IsEqualTo(10d);
+        await Assert.That(Metric(read, ClientTelemetryMetricNames.ProducerProduceThrottleTimeMax).Value).IsEqualTo(30d);
+        await Assert.That(Metric(read, ClientTelemetryMetricNames.ProducerNodeRequestLatencyMax, "1").Value)
+            .IsEqualTo(10d).Within(0.001d);
+
+        ClientTelemetryMetricSnapshot unread = collector.Collect(Subscription(!deltaTemporality, string.Empty));
+        await Assert.That(unread.Metrics.Any(m =>
+            m.Name.Contains(".node.request.latency.", StringComparison.Ordinal) ||
+            m.Name == ClientTelemetryMetricNames.ProducerProduceThrottleTimeAvg)).IsFalse();
+        await Assert.That(collector.MaxObservedBrokerThrottleTimeMs).IsEqualTo(30);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task TemporalityChange_NewlyReadHalfCoversOnlySamplesFromTheChange(bool toDelta)
+    {
+        var collector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Producer);
+        collector.RecordRequestLatency(1, TimeSpan.FromMilliseconds(100));
+        collector.RecordBrokerThrottle(100);
+        collector.Subscribe([string.Empty], deltaTemporality: !toDelta);
+        collector.Subscribe([string.Empty], deltaTemporality: toDelta);
+        collector.RecordRequestLatency(1, TimeSpan.FromMilliseconds(10));
+        collector.RecordBrokerThrottle(10);
+
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(toDelta, string.Empty));
+        await Assert.That(Metric(snapshot, ClientTelemetryMetricNames.ProducerNodeRequestLatencyAvg, "1").Value)
+            .IsEqualTo(10d).Within(0.001d);
+        await Assert.That(Metric(snapshot, ClientTelemetryMetricNames.ProducerNodeRequestLatencyMax, "1").Value)
+            .IsEqualTo(10d).Within(0.001d);
+        await Assert.That(Metric(snapshot, ClientTelemetryMetricNames.ProducerProduceThrottleTimeAvg).Value).IsEqualTo(10d);
+        await Assert.That(Metric(snapshot, ClientTelemetryMetricNames.ProducerProduceThrottleTimeMax).Value).IsEqualTo(10d);
+        await Assert.That(collector.MaxObservedBrokerThrottleTimeMs).IsEqualTo(100);
+    }
+
+    [Test]
+    public async Task ThrottleObservedWhileUnrequested_StaysOutOfTheTelemetryMaximum()
+    {
+        var collector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Producer);
+        collector.Subscribe([], deltaTemporality: false);
+        collector.RecordBrokerThrottle(100);
+        collector.Subscribe([string.Empty], deltaTemporality: false);
+        collector.RecordBrokerThrottle(0);
+
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(false, string.Empty));
+        await Assert.That(Metric(snapshot, ClientTelemetryMetricNames.ProducerProduceThrottleTimeAvg).Value).IsEqualTo(0d);
+        await Assert.That(Metric(snapshot, ClientTelemetryMetricNames.ProducerProduceThrottleTimeMax).Value).IsEqualTo(0d);
+        await Assert.That(collector.MaxObservedBrokerThrottleTimeMs).IsEqualTo(100);
+    }
+
+    [Test]
+    public async Task DisabledConsumer_IgnoresALaterStandardLatencySubscription()
+    {
+        var collector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Consumer);
+        collector.Disable();
+        collector.Subscribe([StandardClientTelemetryMetrics.FetchPrefix], deltaTemporality: false);
+
+        await Assert.That(collector.ShouldRecordRequestLatency(ApiKey.Fetch)).IsFalse();
+        collector.RecordRequestLatency(1, Stopwatch.GetTimestamp(), ApiKey.Fetch);
+        ClientTelemetryMetricSnapshot snapshot = collector.Collect(Subscription(false, string.Empty));
+        await Assert.That(snapshot.Metrics.Any(m =>
+            m.Name.StartsWith(StandardClientTelemetryMetrics.FetchPrefix, StringComparison.Ordinal))).IsFalse();
+    }
+
     private static ClientTelemetrySubscription Subscription(
         bool deltaTemporality,
         params string[] requestedMetrics)

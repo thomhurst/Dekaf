@@ -1,11 +1,15 @@
 using System.Diagnostics;
 using BenchmarkDotNet.Attributes;
+using Dekaf.Networking;
 using Dekaf.Protocol;
 using Dekaf.Telemetry;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
-/// <summary>Steady-state batch/request/wait recording with and without a broker subscription.</summary>
+/// <summary>
+/// Steady-state batch/request/wait recording and per-response broker throttle observation, with a
+/// subscription that requests every consumer metric and one that requests none.
+/// </summary>
 [MemoryDiagnoser]
 public class StandardClientTelemetryBenchmarks
 {
@@ -13,6 +17,7 @@ public class StandardClientTelemetryBenchmarks
     private StandardClientTelemetryMetrics _consumer = null!;
     private ClientTelemetryMetricCollector _collector = null!;
     private ClientTelemetrySubscription _subscription = null!;
+    private BrokerThrottleState _throttle = null!;
     private readonly List<ClientTelemetryMetric> _metrics = new(2);
     private long _created, _drained;
 
@@ -33,6 +38,13 @@ public class StandardClientTelemetryBenchmarks
             _producer.Subscribe([StandardClientTelemetryMetrics.ProducerPrefix], 0);
             _collector.Subscribe([StandardClientTelemetryMetrics.ConsumerPrefix]);
         }
+        else
+        {
+            // A broker without a metrics plugin answers with no requested metrics.
+            _collector.Subscribe([]);
+        }
+
+        _throttle = new BrokerThrottleState(_collector);
 
         _created = Stopwatch.GetTimestamp();
         _drained = _created + Stopwatch.Frequency / 1000;
@@ -82,6 +94,12 @@ public class StandardClientTelemetryBenchmarks
     {
         long started = Stopwatch.GetTimestamp();
         _collector.RecordRequestLatency(-1, started, ApiKey.Fetch);
+    }
+
+    [Benchmark]
+    public void UnthrottledResponse()
+    {
+        _throttle.Observe(0);
     }
 
     [Benchmark]

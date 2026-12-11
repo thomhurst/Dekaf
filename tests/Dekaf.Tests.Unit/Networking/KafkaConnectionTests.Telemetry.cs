@@ -184,6 +184,65 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(cancelledContext.WriteStarted).IsTrue();
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [NotInParallel("PipelinedApiVersionsPool")]
+    [Timeout(10_000)]
+    public async Task UnsubscribedRequestLatency_IsNotRecordedWhenSubscriptionArrivesBeforeTheResponse(
+        bool pipelined, CancellationToken cancellationToken)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using var connection = new KafkaConnection(1, IPAddress.Loopback.ToString(), port);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+        var collector = new ClientTelemetryMetricCollector(ClientTelemetryClientRole.Producer);
+        collector.Subscribe([], deltaTemporality: true);
+        string[] latency = [ClientTelemetryMetricNames.ProducerNodeRequestLatencyMax];
+        var subscription = new ClientTelemetrySubscription(Guid.NewGuid(), 1, 0, 1000, 1024, true, latency);
+        int writes = 0;
+        Action writeStarted = () => Interlocked.Increment(ref writes);
+
+        // Sent while nothing reads node latency: no start timestamp, so a subscription that
+        // arrives before the response must not turn the missing start into a latency sample.
+        Task<ApiVersionsResponse> unsubscribed = SendAsync();
+        int correlationId = await ReadCorrelationIdAsync();
+        collector.Subscribe(latency, deltaTemporality: true);
+        await RespondAsync(correlationId);
+        await Assert.That((await unsubscribed).ErrorCode).IsEqualTo(ErrorCode.None);
+        await Assert.That(collector.Collect(subscription).Metrics.Count).IsEqualTo(0);
+
+        Task<ApiVersionsResponse> subscribed = SendAsync();
+        await RespondAsync(await ReadCorrelationIdAsync());
+        await Assert.That((await subscribed).ErrorCode).IsEqualTo(ErrorCode.None);
+        IReadOnlyList<ClientTelemetryMetric> metrics = collector.Collect(subscription).Metrics;
+        await Assert.That(metrics.Count).IsEqualTo(1);
+        await Assert.That(metrics[0].Value).IsLessThan(10_000d);
+
+        async Task<ApiVersionsResponse> SendAsync()
+        {
+            return pipelined
+                ? await (await connection.SendPipelinedWithTelemetryAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
+                    TelemetryControlRequest(), 3, collector, writeStarted, cancellationToken)).AsValueTask()
+                : await connection.SendWithTelemetryAsync<ApiVersionsRequest, ApiVersionsResponse>(
+                    TelemetryControlRequest(), 3, collector, writeStarted, cancellationToken);
+        }
+
+        async Task<int> ReadCorrelationIdAsync()
+        {
+            byte[] frame = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+            return BinaryPrimitives.ReadInt32BigEndian(frame.AsSpan(4, 4));
+        }
+
+        async Task RespondAsync(int id)
+        {
+            await client.GetStream().WriteAsync(BuildApiVersionsV3ResponseFrame(id), cancellationToken);
+        }
+    }
+
     private static ApiVersionsRequest TelemetryControlRequest()
     {
         return new()
