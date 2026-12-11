@@ -38,7 +38,13 @@ public sealed class NoneCompressionCodec : ICompressionCodec
 /// </summary>
 public sealed class GzipCompressionCodec : ICompressionCodecWithLevel
 {
+    private const string InvalidDataMessage = "Invalid Gzip payload.";
+
     private readonly CompressionLevel _compressionLevel;
+#if NET11_0_OR_GREATER
+    // The zlib level GZipStream picks for _compressionLevel, so both paths emit the same format and ratio.
+    private readonly int _zlibLevel;
+#endif
 
     /// <summary>
     /// Creates a new Gzip compression codec with the specified .NET compression level.
@@ -47,6 +53,9 @@ public sealed class GzipCompressionCodec : ICompressionCodecWithLevel
     public GzipCompressionCodec(CompressionLevel compressionLevel = CompressionLevel.Fastest)
     {
         _compressionLevel = compressionLevel;
+#if NET11_0_OR_GREATER
+        _zlibLevel = ToZlibLevel(compressionLevel);
+#endif
     }
 
     /// <summary>
@@ -75,6 +84,9 @@ public sealed class GzipCompressionCodec : ICompressionCodecWithLevel
                 CompressionLevel.SmallestSize
 #endif
         };
+#if NET11_0_OR_GREATER
+        _zlibLevel = ToZlibLevel(_compressionLevel);
+#endif
     }
 
     public CompressionType Type => CompressionType.Gzip;
@@ -85,6 +97,73 @@ public sealed class GzipCompressionCodec : ICompressionCodecWithLevel
         return new GzipCompressionCodec(compressionLevel);
     }
 
+#if NET11_0_OR_GREATER
+    private static int ToZlibLevel(CompressionLevel compressionLevel)
+    {
+        return compressionLevel switch
+        {
+            CompressionLevel.NoCompression => 0,
+            CompressionLevel.Fastest => 1,
+            CompressionLevel.Optimal => 6,
+            CompressionLevel.SmallestSize => 9,
+            _ => throw new ArgumentOutOfRangeException(nameof(compressionLevel), compressionLevel, "Unknown compression level."),
+        };
+    }
+
+    public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+    {
+        using var encoder = new GZipEncoder(_zlibLevel);
+        var adapter = new GZipSpanEncoder(encoder);
+        SpanCompression.Compress(ref adapter, source, destination);
+    }
+
+    public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+    {
+        using var decoder = new GZipDecoder();
+        var adapter = new GZipSpanDecoder(decoder);
+        SpanCompression.Decompress(ref adapter, source, destination, InvalidDataMessage);
+    }
+
+    private readonly struct GZipSpanEncoder(GZipEncoder encoder) : ISpanEncoder
+    {
+        public OperationStatus Compress(
+            ReadOnlySpan<byte> source,
+            Span<byte> destination,
+            out int bytesConsumed,
+            out int bytesWritten,
+            bool isFinalBlock)
+        {
+            return encoder.Compress(source, destination, out bytesConsumed, out bytesWritten, isFinalBlock);
+        }
+    }
+
+    private readonly struct GZipSpanDecoder(GZipDecoder decoder) : ISpanDecoder
+    {
+        private const byte GzipMagic1 = 0x1F;
+        private const byte GzipMagic2 = 0x8B;
+
+        public OperationStatus Decompress(
+            ReadOnlySpan<byte> source,
+            Span<byte> destination,
+            out int bytesConsumed,
+            out int bytesWritten)
+        {
+            return decoder.Decompress(source, destination, out bytesConsumed, out bytesWritten);
+        }
+
+        // Like GZipStream: decode concatenated gzip members, and ignore trailing bytes that do not start one.
+        public bool TryStartNextStream(ReadOnlySpan<byte> remaining)
+        {
+            if (remaining[0] != GzipMagic1 || (remaining.Length > 1 && remaining[1] != GzipMagic2))
+            {
+                return false;
+            }
+
+            decoder.Reset();
+            return true;
+        }
+    }
+#else
     public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
         var outputStream = BufferWriterStream.Rent(destination);
@@ -122,6 +201,7 @@ public sealed class GzipCompressionCodec : ICompressionCodecWithLevel
             ReadOnlySequenceStream.Return(inputStream);
         }
     }
+#endif
 
 #if NETSTANDARD2_0
     private static void WriteSegment(Stream stream, ReadOnlyMemory<byte> segment)
@@ -147,6 +227,8 @@ public sealed class GzipCompressionCodec : ICompressionCodecWithLevel
 #endif
 }
 
+#if !NET11_0_OR_GREATER
+// The stream path that net10.0 and netstandard2.0 use for Gzip; net11.0 uses SpanCompression.
 internal static class CompressionStreamCopy
 {
     private const int BufferSize = 8192;
@@ -156,10 +238,7 @@ internal static class CompressionStreamCopy
     private const int MinimumReadSize = 256;
 #endif
 
-    internal static void CopyToBufferWriter(
-        Stream source,
-        IBufferWriter<byte> destination,
-        string? invalidDataMessage = null)
+    internal static void CopyToBufferWriter(Stream source, IBufferWriter<byte> destination)
     {
 #if NETSTANDARD2_0
         byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
@@ -167,7 +246,7 @@ internal static class CompressionStreamCopy
         {
             while (true)
             {
-                int bytesRead = Read(source, buffer, invalidDataMessage);
+                int bytesRead = source.Read(buffer, 0, buffer.Length);
                 if (bytesRead == 0)
                 {
                     break;
@@ -193,7 +272,7 @@ internal static class CompressionStreamCopy
             if (room >= MinimumReadSize)
             {
                 Span<byte> span = destination.GetSpan();
-                int bytesRead = Read(source, span, invalidDataMessage);
+                int bytesRead = source.Read(span);
                 if (bytesRead == 0)
                 {
                     break;
@@ -204,7 +283,7 @@ internal static class CompressionStreamCopy
                 continue;
             }
 
-            int probed = Read(source, probe, invalidDataMessage);
+            int probed = source.Read(probe);
             if (probed == 0)
             {
                 break;
@@ -217,32 +296,6 @@ internal static class CompressionStreamCopy
         }
 #endif
     }
-
-#if NETSTANDARD2_0
-    private static int Read(Stream source, byte[] buffer, string? invalidDataMessage)
-    {
-        try
-        {
-            return source.Read(buffer, 0, buffer.Length);
-        }
-        catch (InvalidOperationException exception) when (invalidDataMessage is not null)
-        {
-            throw new InvalidDataException(invalidDataMessage, exception);
-        }
-    }
-#else
-    private static int Read(Stream source, Span<byte> buffer, string? invalidDataMessage)
-    {
-        try
-        {
-            return source.Read(buffer);
-        }
-        catch (InvalidOperationException exception) when (invalidDataMessage is not null)
-        {
-            throw new InvalidDataException(invalidDataMessage, exception);
-        }
-    }
-#endif
 }
 
 /// <summary>
@@ -460,3 +513,4 @@ internal sealed class ReadOnlySequenceStream : Stream
         throw new NotSupportedException();
     }
 }
+#endif

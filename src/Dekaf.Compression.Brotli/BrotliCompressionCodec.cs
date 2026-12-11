@@ -6,7 +6,7 @@ using Dekaf.Protocol.Records;
 namespace Dekaf.Compression.Brotli;
 
 /// <summary>
-/// Brotli compression codec using the built-in <see cref="BrotliStream"/> from <c>System.IO.Compression</c>.
+/// Brotli compression codec using the built-in <see cref="BrotliEncoder"/> and <see cref="BrotliDecoder"/> from <c>System.IO.Compression</c>.
 /// <para>
 /// <strong>Important:</strong> Brotli is NOT a standard Kafka compression type.
 /// Standard Kafka brokers reject produce requests that use it, so the producer builder rejects
@@ -38,7 +38,12 @@ namespace Dekaf.Compression.Brotli;
 /// </example>
 public sealed class BrotliCompressionCodec : ICompressionCodec
 {
-    private readonly CompressionLevel _compressionLevel;
+    private const string InvalidDataMessage = "Invalid Brotli payload.";
+
+    // BrotliStream's default window; with the quality below the output matches BrotliStream's.
+    private const int WindowLog2 = 22;
+
+    private readonly int _quality;
 
     /// <summary>
     /// Creates a new Brotli compression codec with the specified .NET compression level.
@@ -46,7 +51,15 @@ public sealed class BrotliCompressionCodec : ICompressionCodec
     /// <param name="compressionLevel">The .NET <see cref="CompressionLevel"/> to use. Default is <see cref="CompressionLevel.Fastest"/>.</param>
     public BrotliCompressionCodec(CompressionLevel compressionLevel = CompressionLevel.Fastest)
     {
-        _compressionLevel = compressionLevel;
+        // The quality BrotliStream picks for each level.
+        _quality = compressionLevel switch
+        {
+            CompressionLevel.NoCompression => 0,
+            CompressionLevel.Fastest => 1,
+            CompressionLevel.Optimal => 4,
+            CompressionLevel.SmallestSize => 11,
+            _ => throw new ArgumentOutOfRangeException(nameof(compressionLevel), compressionLevel, "Unknown compression level."),
+        };
     }
 
     /// <inheritdoc />
@@ -55,24 +68,75 @@ public sealed class BrotliCompressionCodec : ICompressionCodec
     /// <inheritdoc />
     public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
-        using var outputStream = new BufferWriterStream(destination);
-        using var brotliStream = new BrotliStream(outputStream, _compressionLevel, leaveOpen: true);
-
-        foreach (ReadOnlyMemory<byte> segment in source)
+        var encoder = new BrotliSpanEncoder(new BrotliEncoder(_quality, WindowLog2));
+        try
         {
-            brotliStream.Write(segment.Span);
+            SpanCompression.Compress(ref encoder, source, destination);
         }
-
-        brotliStream.Flush();
+        finally
+        {
+            encoder.Dispose();
+        }
     }
 
     /// <inheritdoc />
     public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
-        using var inputStream = new ReadOnlySequenceStream(source);
-        using var brotliStream = new BrotliStream(inputStream, CompressionMode.Decompress);
+        var decoder = new BrotliSpanDecoder(default);
+        try
+        {
+            SpanCompression.Decompress(ref decoder, source, destination, InvalidDataMessage);
+        }
+        finally
+        {
+            decoder.Dispose();
+        }
+    }
 
-        CompressionStreamCopy.CopyToBufferWriter(brotliStream, destination, "Invalid Brotli payload.");
+    // BrotliEncoder and BrotliDecoder are mutable structs: the adapters hold them by value and are passed by ref.
+    private struct BrotliSpanEncoder(BrotliEncoder encoder) : ISpanEncoder
+    {
+        private BrotliEncoder _encoder = encoder;
+
+        public OperationStatus Compress(
+            ReadOnlySpan<byte> source,
+            Span<byte> destination,
+            out int bytesConsumed,
+            out int bytesWritten,
+            bool isFinalBlock)
+        {
+            return _encoder.Compress(source, destination, out bytesConsumed, out bytesWritten, isFinalBlock);
+        }
+
+        public void Dispose()
+        {
+            _encoder.Dispose();
+        }
+    }
+
+    private struct BrotliSpanDecoder(BrotliDecoder decoder) : ISpanDecoder
+    {
+        private BrotliDecoder _decoder = decoder;
+
+        public OperationStatus Decompress(
+            ReadOnlySpan<byte> source,
+            Span<byte> destination,
+            out int bytesConsumed,
+            out int bytesWritten)
+        {
+            return _decoder.Decompress(source, destination, out bytesConsumed, out bytesWritten);
+        }
+
+        // Like BrotliStream: bytes after the end of the stream are ignored.
+        public readonly bool TryStartNextStream(ReadOnlySpan<byte> remaining)
+        {
+            return false;
+        }
+
+        public void Dispose()
+        {
+            _decoder.Dispose();
+        }
     }
 }
 
