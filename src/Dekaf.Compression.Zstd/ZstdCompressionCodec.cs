@@ -8,12 +8,15 @@ using ZstdSharp.Unsafe;
 namespace Dekaf.Compression.Zstd;
 
 /// <summary>
-/// Zstd compression codec using zero-allocation streaming APIs.
+/// Zstd compression codec: contiguous batches in one call, other input through the zero-allocation streaming APIs.
 /// </summary>
 public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
 {
     // Zstd streams in 128 KiB blocks. Output requests must not scale with an arena segment.
     private const int CompressionBlockSize = 128 * 1024;
+
+    // The output each streaming decode step asks for when a batch cannot be decoded in one call.
+    private const int DecompressionChunkSize = 16 * 1024;
 
     [ThreadStatic]
     private static Compressor? s_compressor;
@@ -76,75 +79,83 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
     public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
         Compressor compressor = GetCompressor(_compressionLevel);
+        if (source.IsSingleSegment && TryCompressSingleSegment(compressor, source.FirstSpan, destination))
+        {
+            return;
+        }
 
         SequencePosition position = source.Start;
         long remaining = source.Length;
+        ReadOnlySpan<byte> sourceSpan = default;
+        bool isFinalBlock = remaining == 0;
+        int outputSizeHint = 0;
 
-        while (source.TryGet(ref position, out ReadOnlyMemory<byte> segment))
+        while (true)
         {
-            remaining -= segment.Length;
-            bool isFinalBlock = remaining == 0;
-            ReadOnlySpan<byte> sourceSpan = segment.Span;
-
-            // Process this segment
-            int outputSizeHint = 0;
-            while (sourceSpan.Length > 0)
+            if (sourceSpan.IsEmpty && !isFinalBlock)
             {
-                outputSizeHint = outputSizeHint == 0
-                    ? Compressor.GetCompressBound(Math.Min(sourceSpan.Length, CompressionBlockSize))
-                    : outputSizeHint;
-                Span<byte> destSpan = destination.GetSpan(outputSizeHint);
-
-                OperationStatus status = compressor.WrapStream(sourceSpan, destSpan, out int bytesConsumed, out int bytesWritten, isFinalBlock: false);
-                destination.Advance(bytesWritten);
-                sourceSpan = sourceSpan[bytesConsumed..];
-
-                if (status == OperationStatus.InvalidData)
+                if (!source.TryGet(ref position, out ReadOnlyMemory<byte> segment))
                 {
-                    throw new InvalidOperationException("Zstd compression failed: invalid data");
+                    throw new InvalidOperationException("Zstd compression failed: source ended early");
                 }
 
-                if (status == OperationStatus.DestinationTooSmall && bytesConsumed == 0 && bytesWritten == 0)
-                {
-                    outputSizeHint = GrowDestinationSizeHint(outputSizeHint);
-                    continue;
-                }
-
-                outputSizeHint = 0;
+                remaining -= segment.Length;
+                isFinalBlock = remaining == 0;
+                sourceSpan = segment.Span;
+                continue;
             }
 
-            // On final segment, finalize the frame
-            if (isFinalBlock)
+            outputSizeHint = outputSizeHint == 0
+                ? Compressor.GetCompressBound(Math.Min(sourceSpan.Length, CompressionBlockSize))
+                : outputSizeHint;
+            Span<byte> destSpan = destination.GetSpan(outputSizeHint);
+
+            // The final segment ends the frame as it goes, so no separate empty flush follows it.
+            OperationStatus status = compressor.WrapStream(sourceSpan, destSpan, out int bytesConsumed, out int bytesWritten, isFinalBlock);
+            destination.Advance(bytesWritten);
+            sourceSpan = sourceSpan[bytesConsumed..];
+
+            if (status == OperationStatus.Done && isFinalBlock && sourceSpan.IsEmpty)
             {
-                int flushSizeHint = 64;
-                while (true)
-                {
-                    Span<byte> destSpan = destination.GetSpan(flushSizeHint);
-                    OperationStatus status = compressor.WrapStream(ReadOnlySpan<byte>.Empty, destSpan, out _, out int bytesWritten, isFinalBlock: true);
-                    destination.Advance(bytesWritten);
-
-                    if (status == OperationStatus.Done)
-                    {
-                        return;
-                    }
-
-                    if (status == OperationStatus.InvalidData)
-                    {
-                        throw new InvalidOperationException("Zstd compression failed: invalid data");
-                    }
-
-                    if (status == OperationStatus.DestinationTooSmall && bytesWritten == 0)
-                    {
-                        flushSizeHint = GrowDestinationSizeHint(flushSizeHint);
-                    }
-                }
+                return;
             }
+
+            if (status == OperationStatus.InvalidData)
+            {
+                throw new InvalidOperationException("Zstd compression failed: invalid data");
+            }
+
+            outputSizeHint = status == OperationStatus.DestinationTooSmall && bytesConsumed == 0 && bytesWritten == 0
+                ? GrowDestinationSizeHint(outputSizeHint)
+                : 0;
         }
+    }
+
+    // One call compresses a contiguous batch straight into the destination and records the content
+    // size in the frame header. A batch up to a block asks for its bound, so it always fits; a larger
+    // one compresses into the room the destination already has, which the producer sizes from the
+    // topic's compression ratio. When that room runs out, the frame is compressed again by streaming.
+    private static bool TryCompressSingleSegment(Compressor compressor, ReadOnlySpan<byte> source, IBufferWriter<byte> destination)
+    {
+        Span<byte> destSpan = destination.GetSpan(Compressor.GetCompressBound(Math.Min(source.Length, CompressionBlockSize)));
+        if (!compressor.TryWrap(source, destSpan, out int written))
+        {
+            compressor.ResetStream();
+            return false;
+        }
+
+        destination.Advance(written);
+        return true;
     }
 
     public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
         int windowLogMax = DefaultWindowLogMax;
+
+        // The most a declared content size may reserve up front for a one-call decode. Without a limit
+        // on the destination, a small frame must not reserve more than a decoder may keep on its say-so.
+        long singleCallLimit = RetainedDecodedBytes;
+        bool hasHeader = TryReadFirstFrameHeader(source, out long contentSize, out int windowLog, out long windowSize);
         if (destination is DetachableBufferWriter { MaxLength: < DetachableBufferWriter.Unlimited } limited)
         {
             // Never below zstd's default: compressors at levels 20 to 22 use windows up to 2^27 even for
@@ -153,13 +164,25 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
             windowLogMax = Math.Min(
                 s_platformWindowLogMax,
                 Math.Max(DefaultWindowLogMax, CeilingLog2(limited.MaxLength)));
-            if (FirstFrameNeedsMoreThan(source, limited.MaxLength, windowLogMax))
+            if (hasHeader && FrameNeedsMoreThan(limited.MaxLength, windowLogMax, contentSize, windowLog, windowSize))
             {
                 limited.ThrowLimitExceeded();
             }
+
+            singleCallLimit = limited.MaxLength;
         }
 
         Decompressor decompressor = GetDecompressor(windowLogMax);
+        if (source.IsSingleSegment
+            && contentSize >= 0
+            && contentSize <= singleCallLimit
+            && TryDecompressSingleSegment(decompressor, source.FirstSpan, (int)contentSize, destination))
+        {
+            // One call decodes straight into the destination and reserves no window, so the decoder
+            // holds no more memory than before and stays cached.
+            return;
+        }
+
         bool keep = false;
         try
         {
@@ -175,7 +198,35 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
         }
     }
 
-    /// <summary>Decodes the first frame and returns the bytes it wrote.</summary>
+    // Decodes a contiguous batch whose first frame declares its content size in one call, into exactly
+    // that many bytes. Anything else (output from later frames past that size, trailing bytes, or a
+    // corrupt frame) falls back to the streaming decode, so results and errors stay the same.
+    private static bool TryDecompressSingleSegment(Decompressor decompressor, ReadOnlySpan<byte> source, int contentSize, IBufferWriter<byte> destination)
+    {
+        Span<byte> destSpan = destination.GetSpan(contentSize)[..contentSize];
+        bool decoded;
+        int written;
+        try
+        {
+            decoded = decompressor.TryUnwrap(source, destSpan, out written);
+        }
+        catch (ZstdException)
+        {
+            decoded = false;
+            written = 0;
+        }
+
+        if (!decoded)
+        {
+            decompressor.ResetStream();
+            return false;
+        }
+
+        destination.Advance(written);
+        return true;
+    }
+
+    /// <summary>Decodes the frames in the source and returns the bytes it wrote.</summary>
     private static long DecompressFrame(Decompressor decompressor, ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
     {
         SequencePosition position = source.Start;
@@ -187,7 +238,7 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
 
             while (sourceSpan.Length > 0)
             {
-                Span<byte> destSpan = destination.GetSpan(4096);
+                Span<byte> destSpan = destination.GetSpan(DecompressionChunkSize);
 
                 OperationStatus status = decompressor.UnwrapStream(sourceSpan, destSpan, out int bytesConsumed, out int bytesWritten);
                 destination.Advance(bytesWritten);
@@ -262,12 +313,29 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
         return log;
     }
 
-    // Reads the first frame header (RFC 8878, 3.1.1.1), the only frame a batch is decoded from. A frame
-    // whose declared content size passes the limit, or whose window passes both the limit and zstd's
-    // default, is refused before the decoder reserves its window, and reported as over the limit rather
-    // than as corrupt data.
-    private static bool FirstFrameNeedsMoreThan(ReadOnlySequence<byte> source, int maxLength, int windowLogMax)
+    // A frame whose declared content size passes the limit, or whose window passes both the limit and
+    // zstd's default, is refused before the decoder reserves its window, and reported as over the
+    // limit rather than as corrupt data.
+    private static bool FrameNeedsMoreThan(int maxLength, int windowLogMax, long contentSize, int windowLog, long windowSize)
     {
+        if (windowLog == 0)
+        {
+            // A single-segment frame's window is its content.
+            return contentSize > maxLength;
+        }
+
+        return windowLog > windowLogMax
+            || windowSize > Math.Max(maxLength, 1L << DefaultWindowLogMax);
+    }
+
+    // Reads the first frame header (RFC 8878, 3.1.1.1), which sizes the decode and its limits. The
+    // content size is -1 when the header declares none or is cut short, and saturates at long's range. A
+    // single-segment frame has no window descriptor, so its window log and size are 0.
+    private static bool TryReadFirstFrameHeader(ReadOnlySequence<byte> source, out long contentSize, out int windowLog, out long windowSize)
+    {
+        contentSize = -1;
+        windowLog = 0;
+        windowSize = 0;
         Span<byte> header = stackalloc byte[MaximumFrameHeaderSize];
 
         // Skippable frames (RFC 8878, 3.1.2) carry no data; the first real frame follows them. Each
@@ -308,12 +376,10 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
         int position = 5;
         if (!singleSegment)
         {
-            byte windowDescriptor = header[position];
-            int windowLog = 10 + (windowDescriptor >> 3);
+            byte windowDescriptor = header[position++];
+            windowLog = 10 + (windowDescriptor >> 3);
             long windowBase = 1L << windowLog;
-            long windowSize = windowBase + (windowBase >> 3) * (windowDescriptor & 0x07);
-            return windowLog > windowLogMax
-                || windowSize > Math.Max(maxLength, 1L << DefaultWindowLogMax);
+            windowSize = windowBase + (windowBase >> 3) * (windowDescriptor & 0x07);
         }
 
         position += (descriptor & 0x03) switch
@@ -325,29 +391,29 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
         };
         int contentSizeBytes = contentSizeFlag switch
         {
-            0 => 1,
+            0 => singleSegment ? 1 : 0,
             1 => 2,
             2 => 4,
             _ => 8
         };
-        if (position + contentSizeBytes > length)
+        if (contentSizeBytes == 0 || position + contentSizeBytes > length)
         {
-            return false;
+            return true;
         }
 
-        ulong contentSize = 0;
+        ulong declared = 0;
         for (int index = contentSizeBytes - 1; index >= 0; index--)
         {
-            contentSize = (contentSize << 8) | header[position + index];
+            declared = (declared << 8) | header[position + index];
         }
 
         if (contentSizeFlag == 1)
         {
-            contentSize += 256;
+            declared += 256;
         }
 
-        // A single-segment frame's window is its content.
-        return contentSize > (ulong)maxLength;
+        contentSize = declared > long.MaxValue ? long.MaxValue : (long)declared;
+        return true;
     }
 
     private static int GrowDestinationSizeHint(int sizeHint)

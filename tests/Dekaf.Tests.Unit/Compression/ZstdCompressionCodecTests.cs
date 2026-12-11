@@ -162,6 +162,124 @@ public class ZstdCompressionCodecTests
 
     #endregion
 
+    #region Single-Segment Tests
+
+    [Test]
+    public async Task ZstdCompressionCodec_Compress_SingleSegment_DeclaresContentSize()
+    {
+        var codec = new ZstdCompressionCodec();
+        byte[] data = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("single segment content size ", 200)));
+
+        byte[] compressed = Compress(codec, data);
+
+        await Assert.That(ZstdSharp.Decompressor.GetDecompressedSize(compressed)).IsEqualTo((ulong)data.Length);
+    }
+
+    [Test]
+    public async Task ZstdCompressionCodec_Compress_SingleSegmentIntoSmallSpans_FallsBackToStreaming()
+    {
+        var codec = new ZstdCompressionCodec();
+        byte[] data = new byte[64 * 1024];
+        new Random(4959).NextBytes(data);
+        var destination = new RecordingBufferWriter(maxSpanLength: 64);
+
+        codec.Compress(new ReadOnlySequence<byte>(data), destination);
+
+        await Assert.That(Decompress(codec, destination.Buffer.WrittenSpan.ToArray())).IsEquivalentTo(data);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ZstdCompressionCodec_Decompress_DeclaredContentSize_DecodesInOneCall(bool windowed)
+    {
+        var codec = new ZstdCompressionCodec();
+        byte[] data = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("decoded in one call ", 4000)));
+        byte[] compressed;
+        if (windowed)
+        {
+            // A window smaller than the content gives a frame with a window descriptor and a content size.
+            using var compressor = new ZstdSharp.Compressor(3);
+            compressor.SetParameter(ZstdSharp.Unsafe.ZSTD_cParameter.ZSTD_c_windowLog, 10);
+            compressed = compressor.Wrap(data).ToArray();
+            await Assert.That(compressed[4] & 0x20).IsEqualTo(0);
+        }
+        else
+        {
+            compressed = Compress(codec, data);
+            await Assert.That(compressed[4] & 0x20).IsEqualTo(0x20);
+        }
+
+        var destination = new RecordingBufferWriter(maxSpanLength: int.MaxValue);
+        codec.Decompress(new ReadOnlySequence<byte>(compressed), destination);
+
+        await Assert.That(destination.SizeHints).IsEquivalentTo(new[] { data.Length });
+        await Assert.That(destination.Buffer.WrittenSpan.SequenceEqual(data)).IsTrue();
+    }
+
+    [Test]
+    public async Task ZstdCompressionCodec_Decompress_ConcatenatedFrames_DecodesEveryFrame()
+    {
+        // The first frame declares less than the whole output, so the one-call decode hands over to streaming.
+        var codec = new ZstdCompressionCodec();
+        byte[] first = "first frame"u8.ToArray();
+        byte[] second = "second frame"u8.ToArray();
+        byte[] compressed = [.. Compress(codec, first), .. Compress(codec, second)];
+
+        await Assert.That(Decompress(codec, compressed)).IsEquivalentTo([.. first, .. second]);
+    }
+
+    [Test]
+    public async Task ZstdCompressionCodec_Decompress_TrailingBytes_ThrowsInvalidData()
+    {
+        var codec = new ZstdCompressionCodec();
+        byte[] compressed = [.. Compress(codec, "frame with trailing bytes"u8.ToArray()), 0x01, 0x02, 0x03, 0x04];
+
+        await Assert.That(() => Decompress(codec, compressed)).ThrowsExactly<InvalidDataException>();
+    }
+
+    [Test]
+    public async Task ZstdCompressionCodec_Decompress_CorruptFrameWithContentSize_ThrowsInvalidData()
+    {
+        var codec = new ZstdCompressionCodec();
+        byte[] compressed = Compress(codec, Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("corrupt ", 500))));
+        compressed[^4] ^= 0xFF;
+
+        await Assert.That(() => Decompress(codec, compressed)).ThrowsExactly<InvalidDataException>();
+    }
+
+    private sealed class RecordingBufferWriter(int maxSpanLength) : IBufferWriter<byte>
+    {
+        public ArrayBufferWriter<byte> Buffer
+        {
+            get;
+        } = new();
+
+        public List<int> SizeHints
+        {
+            get;
+        } = [];
+
+        public void Advance(int count)
+        {
+            Buffer.Advance(count);
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            SizeHints.Add(sizeHint);
+            Memory<byte> memory = Buffer.GetMemory(sizeHint);
+            return memory[..Math.Min(maxSpanLength, memory.Length)];
+        }
+
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            return GetMemory(sizeHint).Span;
+        }
+    }
+
+    #endregion
+
     #region Context Reuse Tests
 
     [Test]

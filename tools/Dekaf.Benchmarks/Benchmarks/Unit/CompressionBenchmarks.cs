@@ -41,6 +41,8 @@ public class CompressionBenchmarks
     private CompressionCodecRegistry _registry = null!;
     private byte[] _zstdBatchWire = null!;
     private PooledResponseMemory _zstdBatchFrame = null!;
+    private byte[] _zstdStreamedBatchWire = null!;
+    private PooledResponseMemory _zstdStreamedBatchFrame = null!;
     private byte[] _gzipBatchWire = null!;
     private PooledResponseMemory _gzipBatchFrame = null!;
     private Dekaf.Consumer.FetchBufferMemoryPool _fetchBudget = null!;
@@ -69,6 +71,10 @@ public class CompressionBenchmarks
         _registry = registry;
         _zstdBatchWire = CreateBatchWire(registry, CompressionType.Zstd);
         _zstdBatchFrame = PooledResponseMemory.Create(_zstdBatchWire, _zstdBatchWire.Length, isPooled: false, offset: 0);
+        var streamedRegistry = new CompressionCodecRegistry();
+        streamedRegistry.Register(new StreamedZstdCodec());
+        _zstdStreamedBatchWire = CreateBatchWire(streamedRegistry, CompressionType.Zstd);
+        _zstdStreamedBatchFrame = PooledResponseMemory.Create(_zstdStreamedBatchWire, _zstdStreamedBatchWire.Length, isPooled: false, offset: 0);
         _gzipBatchWire = CreateBatchWire(registry, CompressionType.Gzip);
         _gzipBatchFrame = PooledResponseMemory.Create(_gzipBatchWire, _gzipBatchWire.Length, isPooled: false, offset: 0);
         _fetchBudget = new Dekaf.Consumer.FetchBufferMemoryPool(100L * 1024 * 1024);
@@ -174,6 +180,14 @@ public class CompressionBenchmarks
         return ReadFetchedBatch(_zstdBatchFrame, _zstdBatchWire);
     }
 
+    // The same batch in a frame that declares no content size, as streaming compressors (the Java
+    // client's among them) write it, so it is decoded in steps rather than in one call.
+    [Benchmark]
+    public long Zstd_FetchedStreamedBatchRead()
+    {
+        return ReadFetchedBatch(_zstdStreamedBatchFrame, _zstdStreamedBatchWire);
+    }
+
     [Benchmark]
     public long Gzip_FetchedBatchRead()
     {
@@ -230,6 +244,7 @@ public class CompressionBenchmarks
         _batch1MB.Dispose();
         _batch5MB.Dispose();
         _zstdBatchFrame.Dispose();
+        _zstdStreamedBatchFrame.Dispose();
         _gzipBatchFrame.Dispose();
         _fetchBudget.Dispose();
     }
@@ -289,5 +304,30 @@ public class CompressionBenchmarks
         }
 
         return data;
+    }
+
+    // Compresses through a stream, which writes no content size into the frame header. Setup only.
+    private sealed class StreamedZstdCodec : ICompressionCodec
+    {
+        public CompressionType Type => CompressionType.Zstd;
+
+        public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+        {
+            using var output = new MemoryStream();
+            using (var stream = new ZstdSharp.CompressionStream(output, level: 3))
+            {
+                foreach (ReadOnlyMemory<byte> segment in source)
+                {
+                    stream.Write(segment.Span);
+                }
+            }
+
+            destination.Write(output.ToArray());
+        }
+
+        public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+        {
+            throw new NotSupportedException();
+        }
     }
 }
