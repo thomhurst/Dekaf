@@ -48,6 +48,12 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
     /// </summary>
     private const int MaxGapProbes = 8;
 
+    /// <summary>
+    /// Rows the backlog sample reads with each bucket's head. A small backlog is counted by
+    /// this one query; a larger one resumes counting after it, so no row is read twice.
+    /// </summary>
+    private const int PendingHeadPageLimit = 100;
+
     private readonly IAmazonDynamoDB _client;
     private readonly DynamoDbOutboxOptions _options;
     private readonly DynamoDbOutboxSchema _schema;
@@ -548,8 +554,11 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
         long[] oldest = new long[_options.BucketCount];
         await BoundedConcurrency.ForAsync(_options.BucketCount, _options.MaxConcurrency, async (bucket, token) =>
         {
-            QueryResponse head = await _client.QueryAsync(HeadQuery(bucket, DynamoDbOutboxSchema.CreatedAtUtc), token)
-                .ConfigureAwait(false);
+            // One query reads the head and counts the first page: only the timestamps travel,
+            // and DynamoDB bills the page the same as a count of it.
+            QueryRequest request = HeadQuery(bucket, DynamoDbOutboxSchema.CreatedAtUtc);
+            request.Limit = Math.Min(PendingHeadPageLimit, _options.PendingCountLimit);
+            QueryResponse head = await _client.QueryAsync(request, token).ConfigureAwait(false);
             if (head.Items is not { Count: > 0 } items)
             {
                 return;
@@ -560,7 +569,13 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
                 oldest[bucket] = createdAt;
             }
 
-            counts[bucket] = await CountBucketAsync(bucket, token).ConfigureAwait(false);
+            long count = items.Count;
+            if (head.LastEvaluatedKey is { Count: > 0 } next && count < _options.PendingCountLimit)
+            {
+                count = await CountBucketAsync(bucket, next, count, token).ConfigureAwait(false);
+            }
+
+            counts[bucket] = count;
         }, cancellationToken).ConfigureAwait(false);
 
         long pendingCount = 0;
@@ -578,10 +593,11 @@ public sealed partial class DynamoDbOutboxStore : IOutboxStore, IOutboxLeaseRene
             pendingCount, oldestTicks == 0 ? null : new DateTimeOffset(oldestTicks, TimeSpan.Zero));
     }
 
-    private async Task<long> CountBucketAsync(int bucket, CancellationToken cancellationToken)
+    private async Task<long> CountBucketAsync(
+        int bucket, Dictionary<string, AttributeValue> startAfter, long counted, CancellationToken cancellationToken)
     {
-        long count = 0;
-        Dictionary<string, AttributeValue>? startKey = null;
+        long count = counted;
+        Dictionary<string, AttributeValue>? startKey = startAfter;
         do
         {
             QueryResponse response = await _client.QueryAsync(new QueryRequest
