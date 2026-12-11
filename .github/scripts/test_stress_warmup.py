@@ -333,7 +333,8 @@ class StressWarmupTests(unittest.TestCase):
 
     def test_workflow_isolates_comparison_hardware_fixtures_and_brokers(self):
         workflow = (Path(__file__).resolve().parents[1] / "workflows/stress-tests.yml").read_text(encoding="utf-8")
-        self.assertIn("matrix.baseline_sha != '' && 'ubuntu-latest' || 'ubicloud-standard-8'", workflow)
+        self.assertIn("runs-on: ubicloud-standard-16", workflow)
+        self.assertIn("python3 .github/scripts/stress_cpus.py", workflow)
         self.assertIn('rsync -a --delete --exclude bin --exclude obj', workflow)
         self.assertIn('git merge-base --is-ancestor "$BASELINE_SHA" "$GITHUB_SHA"', workflow)
         self.assertIn('dotnet build-server shutdown', workflow)
