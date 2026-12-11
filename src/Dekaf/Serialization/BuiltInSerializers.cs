@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Dekaf.Internal;
 
@@ -164,6 +165,45 @@ internal sealed class ByteArraySerde : ISerde<byte[]>, IInputIsolatedDeserialize
     }
 }
 
+internal static class Utf8StringWriter
+{
+    /// <summary>
+    /// Writes <paramref name="value"/> as UTF-8. The first reservation is one byte per char,
+    /// which fits ASCII; a string that does not fit reserves its exact byte count instead of
+    /// three bytes per char, so ASCII never grows the destination threefold.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void Write<TWriter>(string value, ref TWriter destination)
+        where TWriter : IBufferWriter<byte>
+#if NET9_0_OR_GREATER
+        , allows ref struct
+#endif
+    {
+        if (value.Length == 0)
+        {
+            return;
+        }
+
+        if (!Encoding.UTF8.TryGetBytes(value, destination.GetSpan(value.Length), out int bytesWritten))
+        {
+            bytesWritten = WriteExact(value, ref destination);
+        }
+
+        destination.Advance(bytesWritten);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int WriteExact<TWriter>(string value, ref TWriter destination)
+        where TWriter : IBufferWriter<byte>
+#if NET9_0_OR_GREATER
+        , allows ref struct
+#endif
+    {
+        int byteCount = Encoding.UTF8.GetByteCount(value);
+        return Encoding.UTF8.GetBytes(value, destination.GetSpan(byteCount));
+    }
+}
+
 internal sealed class StringSerde : ISerde<string>, IInputIsolatedDeserializer
 {
     public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
@@ -172,9 +212,7 @@ internal sealed class StringSerde : ISerde<string>, IInputIsolatedDeserializer
         , allows ref struct
 #endif
     {
-        Span<byte> span = destination.GetSpan(checked(value.Length * 3));
-        int bytesWritten = Encoding.UTF8.GetBytes(value, span);
-        destination.Advance(bytesWritten);
+        Utf8StringWriter.Write(value, ref destination);
     }
 
     public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
@@ -196,9 +234,7 @@ internal sealed class NullableStringSerde : ISerde<string?>, IInputIsolatedDeser
             return;
         }
 
-        Span<byte> span = destination.GetSpan(checked(value.Length * 3));
-        int bytesWritten = Encoding.UTF8.GetBytes(value, span);
-        destination.Advance(bytesWritten);
+        Utf8StringWriter.Write(value, ref destination);
     }
 
     public string? Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)

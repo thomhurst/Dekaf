@@ -46,20 +46,98 @@ public class SerializerTests
     }
 
     [Test]
-    public async Task StringSerializer_Serialize_ReservesWorstCaseAndAdvancesActualBytes()
+    public async Task StringSerializer_Serialize_Ascii_ReservesOneBytePerChar()
+    {
+        ISerde<string> serializer = Serializers.String;
+        SerializationContext context = CreateContext();
+        string value = "ascii-only";
+        var buffer = new TrackingBufferWriter(64, exactSpans: true);
+
+        serializer.Serialize(value, ref buffer, context);
+
+        await Assert.That(buffer.GetSpanCallCount).IsEqualTo(1);
+        await Assert.That(buffer.LastSizeHint).IsEqualTo(value.Length);
+        await Assert.That(buffer.WrittenMemory.ToArray().SequenceEqual(Encoding.UTF8.GetBytes(value))).IsTrue();
+    }
+
+    [Test]
+    public async Task StringSerializer_Serialize_MultiByte_ReservesExactByteCountWhenFirstSpanIsTooSmall()
     {
         ISerde<string> serializer = Serializers.String;
         SerializationContext context = CreateContext();
         string value = "A\u0800\ud83d\ude80";
         byte[] expected = Encoding.UTF8.GetBytes(value);
-        var buffer = new TrackingBufferWriter(value.Length * 3);
+        var buffer = new TrackingBufferWriter(64, exactSpans: true);
+
+        serializer.Serialize(value, ref buffer, context);
+
+        await Assert.That(buffer.GetSpanCallCount).IsEqualTo(2);
+        await Assert.That(buffer.LastSizeHint).IsEqualTo(expected.Length);
+        await Assert.That(buffer.WrittenCount).IsEqualTo(expected.Length);
+        await Assert.That(buffer.WrittenMemory.ToArray().SequenceEqual(expected)).IsTrue();
+    }
+
+    [Test]
+    public async Task StringSerializer_Serialize_LargerSpan_EncodesMultiByteInOneReservation()
+    {
+        ISerde<string> serializer = Serializers.String;
+        SerializationContext context = CreateContext();
+        string value = "A\u0800\ud83d\ude80";
+        byte[] expected = Encoding.UTF8.GetBytes(value);
+        var buffer = new TrackingBufferWriter(64);
 
         serializer.Serialize(value, ref buffer, context);
 
         await Assert.That(buffer.GetSpanCallCount).IsEqualTo(1);
-        await Assert.That(buffer.LastSizeHint).IsEqualTo(value.Length * 3);
-        await Assert.That(buffer.WrittenCount).IsEqualTo(expected.Length);
         await Assert.That(buffer.WrittenMemory.ToArray().SequenceEqual(expected)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task StringSerializers_Serialize_Empty_WritesNothingWithoutReserving(bool nullable)
+    {
+        SerializationContext context = CreateContext();
+        var buffer = new TrackingBufferWriter(8, exactSpans: true);
+
+        if (nullable)
+        {
+            Serializers.NullableString.Serialize(string.Empty, ref buffer, context);
+        }
+        else
+        {
+            Serializers.String.Serialize(string.Empty, ref buffer, context);
+        }
+
+        await Assert.That(buffer.GetSpanCallCount).IsEqualTo(0);
+        await Assert.That(buffer.WrittenCount).IsEqualTo(0);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(Utf8BoundaryStrings))]
+    public async Task StringSerializers_Serialize_ExactSpans_MatchUtf8Encoding(string value)
+    {
+        SerializationContext context = CreateContext();
+        byte[] expected = Encoding.UTF8.GetBytes(value);
+        var buffer = new TrackingBufferWriter(1024, exactSpans: true);
+        var nullableBuffer = new TrackingBufferWriter(1024, exactSpans: true);
+
+        Serializers.String.Serialize(value, ref buffer, context);
+        Serializers.NullableString.Serialize(value, ref nullableBuffer, context);
+
+        await Assert.That(buffer.WrittenMemory.ToArray().SequenceEqual(expected)).IsTrue();
+        await Assert.That(nullableBuffer.WrittenMemory.ToArray().SequenceEqual(expected)).IsTrue();
+    }
+
+    public static IEnumerable<string> Utf8BoundaryStrings()
+    {
+        yield return "a";
+        yield return new string('a', 127);
+        yield return new string('a', 128);
+        yield return new string('\u00e9', 1);
+        yield return new string('\u00e9', 64);
+        yield return "ascii-prefix-\u0800";
+        yield return string.Concat(Enumerable.Repeat("\ud83d\ude80", 40));
     }
 
     [Test]
@@ -664,7 +742,7 @@ public class SerializerTests
 
     #endregion
 
-    private sealed class TrackingBufferWriter(int capacity) : IBufferWriter<byte>
+    private sealed class TrackingBufferWriter(int capacity, bool exactSpans = false) : IBufferWriter<byte>
     {
         private readonly byte[] _buffer = new byte[capacity];
 
@@ -700,7 +778,9 @@ public class SerializerTests
         {
             GetSpanCallCount++;
             LastSizeHint = sizeHint;
-            return _buffer.AsSpan(WrittenCount);
+            return exactSpans
+                ? _buffer.AsSpan(WrittenCount, sizeHint)
+                : _buffer.AsSpan(WrittenCount);
         }
     }
 }

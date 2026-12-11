@@ -12,9 +12,10 @@ namespace Dekaf.Protocol;
 /// </summary>
 public ref struct KafkaProtocolWriter
 {
-    private const int StackallocCharThreshold = 128;
-    private const int StackallocUtf8ByteCount = StackallocCharThreshold * 4;
     private const int MaxUnsignedVarIntByteCount = 5;
+
+    // Compact string lengths (UTF-8 bytes + 1) below 0x80 encode as one varint byte.
+    private const int OneByteCompactStringLimit = 0x7F;
 
     private readonly IBufferWriter<byte> _output;
     private int _bytesWritten;
@@ -139,6 +140,7 @@ public ref struct KafkaProtocolWriter
     /// Writes an unsigned variable-length integer.
     /// Used for array lengths and string lengths in compact format.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteUnsignedVarInt(int value)
     {
         WriteVarUInt((uint)value);
@@ -270,7 +272,6 @@ public ref struct KafkaProtocolWriter
     /// <summary>
     /// Writes a string with 2-byte length prefix (legacy format).
     /// </summary>
-    [SkipLocalsInit]
     public void WriteString(string? value)
     {
         if (value is null)
@@ -286,7 +287,6 @@ public ref struct KafkaProtocolWriter
     /// Writes a string's UTF-8 bytes without any length prefix.
     /// Use when length is written separately (e.g., with VarInt).
     /// </summary>
-    [SkipLocalsInit]
     public void WriteStringContent(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -296,7 +296,6 @@ public ref struct KafkaProtocolWriter
     /// <summary>
     /// Writes a string with 2-byte length prefix (legacy format) from a span.
     /// </summary>
-    [SkipLocalsInit]
     public void WriteString(ReadOnlySpan<char> value)
     {
         WriteStringValue(value);
@@ -306,7 +305,6 @@ public ref struct KafkaProtocolWriter
     /// Writes a compact string with unsigned varint length prefix (flexible format).
     /// Length is encoded as length + 1 (0 means null).
     /// </summary>
-    [SkipLocalsInit]
     public void WriteCompactString(string? value)
     {
         if (value is null)
@@ -321,33 +319,28 @@ public ref struct KafkaProtocolWriter
     /// <summary>
     /// Writes a compact string with unsigned varint length prefix (flexible format) from a span.
     /// </summary>
-    [SkipLocalsInit]
     public void WriteCompactString(ReadOnlySpan<char> value)
     {
         WriteCompactStringValue(value);
     }
 
-    [SkipLocalsInit]
+    // The string writers first reserve one byte per char and encode straight into the output.
+    // That succeeds for ASCII (and whenever the writer hands back a larger span); only strings
+    // that do not fit take the worst-case reservation. Nothing is staged in a scratch buffer.
     private void WriteStringValue(ReadOnlySpan<char> value)
     {
-        if (value.Length <= StackallocCharThreshold)
-        {
-            Span<byte> buffer = stackalloc byte[StackallocUtf8ByteCount];
-            int byteCount = Encoding.UTF8.GetBytes(value, buffer);
-            WriteInt16((short)byteCount);
-            WriteUtf8Bytes(buffer[..byteCount]);
-            return;
-        }
-
         if (value.Length > short.MaxValue)
         {
             int byteCount = Encoding.UTF8.GetByteCount(value);
             throw new ArgumentException($"String exceeds maximum Kafka short-prefixed string length ({byteCount} bytes > {short.MaxValue}).", nameof(value));
         }
 
-        int maxByteCount = Encoding.UTF8.GetMaxByteCount(value.Length);
-        Span<byte> span = _output.GetSpan(sizeof(short) + maxByteCount);
-        int actualBytes = Encoding.UTF8.GetBytes(value, span[sizeof(short)..]);
+        Span<byte> span = _output.GetSpan(sizeof(short) + value.Length);
+        if (!Encoding.UTF8.TryGetBytes(value, span[sizeof(short)..], out int actualBytes))
+        {
+            span = _output.GetSpan(sizeof(short) + Encoding.UTF8.GetMaxByteCount(value.Length));
+            actualBytes = Encoding.UTF8.GetBytes(value, span[sizeof(short)..]);
+        }
 
         if (actualBytes > short.MaxValue)
         {
@@ -359,34 +352,34 @@ public ref struct KafkaProtocolWriter
         _bytesWritten += sizeof(short) + actualBytes;
     }
 
-    [SkipLocalsInit]
     private void WriteStringContent(ReadOnlySpan<char> value)
     {
-        if (value.Length <= StackallocCharThreshold)
+        Span<byte> span = _output.GetSpan(value.Length);
+        if (!Encoding.UTF8.TryGetBytes(value, span, out int actualBytes))
         {
-            Span<byte> buffer = stackalloc byte[StackallocUtf8ByteCount];
-            int byteCount = Encoding.UTF8.GetBytes(value, buffer);
-            WriteUtf8Bytes(buffer[..byteCount]);
-            return;
+            span = _output.GetSpan(Encoding.UTF8.GetMaxByteCount(value.Length));
+            actualBytes = Encoding.UTF8.GetBytes(value, span);
         }
 
-        int maxByteCount = Encoding.UTF8.GetMaxByteCount(value.Length);
-        Span<byte> span = _output.GetSpan(maxByteCount);
-        int actualBytes = Encoding.UTF8.GetBytes(value, span);
         _output.Advance(actualBytes);
         _bytesWritten += actualBytes;
     }
 
-    [SkipLocalsInit]
     private void WriteCompactStringValue(ReadOnlySpan<char> value)
     {
-        if (value.Length <= StackallocCharThreshold)
+        // Up to 126 UTF-8 bytes the length prefix (bytes + 1) is one varint byte, so the
+        // string is encoded straight into place after it.
+        if (value.Length < OneByteCompactStringLimit)
         {
-            Span<byte> buffer = stackalloc byte[StackallocUtf8ByteCount];
-            int byteCount = Encoding.UTF8.GetBytes(value, buffer);
-            WriteUnsignedVarInt(byteCount + 1);
-            WriteUtf8Bytes(buffer[..byteCount]);
-            return;
+            Span<byte> shortSpan = _output.GetSpan(1 + value.Length);
+            if (Encoding.UTF8.TryGetBytes(value, shortSpan[1..], out int shortBytes)
+                && shortBytes < OneByteCompactStringLimit)
+            {
+                shortSpan[0] = (byte)(shortBytes + 1);
+                _output.Advance(1 + shortBytes);
+                _bytesWritten += 1 + shortBytes;
+                return;
+            }
         }
 
         // Kafka caps every string field at short.MaxValue UTF-8 bytes, compact or not. A broker
@@ -415,20 +408,6 @@ public ref struct KafkaProtocolWriter
 
         _output.Advance(lengthBytes + actualBytes);
         _bytesWritten += lengthBytes + actualBytes;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void WriteUtf8Bytes(scoped ReadOnlySpan<byte> value)
-    {
-        if (value.Length == 0)
-        {
-            return;
-        }
-
-        Span<byte> span = _output.GetSpan(value.Length);
-        value.CopyTo(span);
-        _output.Advance(value.Length);
-        _bytesWritten += value.Length;
     }
 
     /// <summary>
@@ -626,6 +605,7 @@ public ref struct KafkaProtocolWriter
     /// <summary>
     /// Writes an empty tagged fields section (for flexible versions).
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteEmptyTaggedFields()
     {
         WriteUnsignedVarInt(0);

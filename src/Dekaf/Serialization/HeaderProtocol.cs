@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -11,6 +12,9 @@ internal static class HeaderProtocol
 {
     private const int MaxCachedKeys = 128;
     internal const int MaxCachedKeyBytes = 256;
+
+    // Lengths below this zigzag-encode to a single varint byte.
+    private const int MaxOneByteLength = 64;
     private static readonly Utf8StringInternCache s_keyCache = new(MaxCachedKeys, MaxCachedKeyBytes);
 
     internal static bool TryGetCachedKey(ReadOnlyMemory<byte> bytes, out string name, out ulong hash)
@@ -23,72 +27,17 @@ internal static class HeaderProtocol
         return s_keyCache.InternUncached(bytes.Span, hash);
     }
 
-    [SkipLocalsInit]
+    /// <summary>
+    /// Writes the header through one GetSpan/Advance pair; <see cref="Encode"/> does the encoding.
+    /// </summary>
     internal static void Write(in Header header, ref KafkaProtocolWriter writer)
     {
-        WriteKey(ref writer, header.Key);
-
-        if (header.IsValueNull)
-        {
-            writer.WriteVarInt(-1);
-            return;
-        }
-
-        switch (header.DeferredValue)
-        {
-            case null:
-                writer.WriteVarInt(header.RawValue.Length);
-                writer.WriteRawBytes(header.RawValue.Span);
-                break;
-            case Activity activity:
-                writer.WriteVarInt(Header.TraceparentLength);
-                Span<byte> traceparentDestination = writer.BufferWriter.GetSpan(Header.TraceparentLength);
-                Diagnostics.TraceContextPropagator.WriteTraceparentUnchecked(activity, traceparentDestination);
-                writer.BufferWriter.Advance(Header.TraceparentLength);
-                writer.AddBytesWritten(Header.TraceparentLength);
-                break;
-            case string traceState:
-                int traceStateLength = Encoding.UTF8.GetByteCount(traceState);
-                writer.WriteVarInt(traceStateLength);
-                Span<byte> traceStateDestination = writer.BufferWriter.GetSpan(traceStateLength);
-                Encoding.UTF8.GetBytes(traceState, traceStateDestination);
-                writer.BufferWriter.Advance(traceStateLength);
-                writer.AddBytesWritten(traceStateLength);
-                break;
-            default:
-                throw new InvalidOperationException("Unsupported deferred header value.");
-        }
-    }
-
-    private static void WriteKey(ref KafkaProtocolWriter writer, string key)
-    {
-        if (key.Length <= 128)
-        {
-            Span<byte> buffer = stackalloc byte[512];
-            int actualBytes = Encoding.UTF8.GetBytes(key, buffer);
-            writer.WriteVarInt(actualBytes);
-            if (actualBytes > 0)
-            {
-                Span<byte> outputSpan = writer.BufferWriter.GetSpan(actualBytes);
-                buffer[..actualBytes].CopyTo(outputSpan);
-                writer.BufferWriter.Advance(actualBytes);
-                writer.AddBytesWritten(actualBytes);
-            }
-
-            return;
-        }
-
-        int keyByteCount = Encoding.UTF8.GetByteCount(key);
-        writer.WriteVarInt(keyByteCount);
-        if (keyByteCount == 0)
-        {
-            return;
-        }
-
-        Span<byte> span = writer.BufferWriter.GetSpan(keyByteCount);
-        Encoding.UTF8.GetBytes(key, span);
-        writer.BufferWriter.Advance(keyByteCount);
-        writer.AddBytesWritten(keyByteCount);
+        int size = CalculateSize(in header);
+        IBufferWriter<byte> output = writer.BufferWriter;
+        int offset = 0;
+        Encode(in header, output.GetSpan(size)[..size], ref offset);
+        output.Advance(size);
+        writer.AddBytesWritten(size);
     }
 
     /// <summary>
@@ -108,29 +57,13 @@ internal static class HeaderProtocol
         return new Header(key, value, isNull: isValueNull);
     }
 
-    [SkipLocalsInit]
     internal static void Encode(in Header header, Span<byte> destination, ref int offset)
     {
-        string key = header.Key;
-        if (key.Length <= 128)
-        {
-            Span<byte> buffer = stackalloc byte[512];
-            int keyByteCount = Encoding.UTF8.GetBytes(key, buffer);
-            Record.WriteVarInt(destination, ref offset, keyByteCount);
-            buffer[..keyByteCount].CopyTo(destination[offset..]);
-            offset += keyByteCount;
-        }
-        else
-        {
-            int keyByteCount = Encoding.UTF8.GetByteCount(key);
-            Record.WriteVarInt(destination, ref offset, keyByteCount);
-            Encoding.UTF8.GetBytes(key, destination[offset..]);
-            offset += keyByteCount;
-        }
+        EncodeKey(header.Key, destination, ref offset);
 
         if (header.IsValueNull)
         {
-            Record.WriteVarInt(destination, ref offset, -1);
+            destination[offset++] = Record.NullLengthByte;
             return;
         }
 
@@ -160,6 +93,27 @@ internal static class HeaderProtocol
         offset += valueLength;
     }
 
+    /// <summary>
+    /// Writes the key length and UTF-8 key bytes. A key that encodes to fewer than 64 bytes has a
+    /// one-byte length, so it is encoded straight into place after that byte; longer keys count
+    /// their bytes first. Neither path stages the key in a scratch buffer.
+    /// </summary>
+    private static void EncodeKey(string key, Span<byte> destination, ref int offset)
+    {
+        if (key.Length < MaxOneByteLength
+            && Encoding.UTF8.TryGetBytes(key, destination[(offset + 1)..], out int shortKeyBytes)
+            && shortKeyBytes < MaxOneByteLength)
+        {
+            destination[offset] = (byte)(shortKeyBytes << 1);
+            offset += 1 + shortKeyBytes;
+            return;
+        }
+
+        int keyByteCount = Encoding.UTF8.GetByteCount(key);
+        Record.WriteVarInt(destination, ref offset, keyByteCount);
+        offset += Encoding.UTF8.GetBytes(key, destination[offset..]);
+    }
+
     internal static int CalculateSize(in Header header)
     {
         int keyBytes = Ascii.IsValid(header.Key)
@@ -169,7 +123,7 @@ internal static class HeaderProtocol
 
         if (header.IsValueNull)
         {
-            return size + Record.VarIntSize(-1);
+            return size + Record.NullLengthSize;
         }
 
         int valueLength = header.DeferredValue switch
