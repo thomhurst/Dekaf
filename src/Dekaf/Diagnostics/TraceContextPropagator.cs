@@ -122,117 +122,179 @@ internal static class TraceContextPropagator
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static ActivityContext? ExtractTraceContextSlow(IReadOnlyList<Header> headers)
     {
-        Header? traceparent = null;
-        Header? tracestate = null;
+        int traceparent = -1;
+        int tracestate = -1;
 
         for (int i = 0; i < headers.Count; i++)
         {
-            Header header = headers[i];
-            if (header.Key == TraceparentHeader)
+            string key = headers[i].Key;
+            if (key == TraceparentHeader)
             {
-                traceparent = header;
+                traceparent = i;
             }
-            else if (header.Key == TracestateHeader)
+            else if (key == TracestateHeader)
             {
-                tracestate = header;
+                tracestate = i;
             }
         }
 
-        return ParseTraceContext(traceparent, tracestate);
+        if (traceparent < 0)
+        {
+            return null;
+        }
+
+        Header parent = headers[traceparent];
+        if (!TryReadTraceparent(in parent, out ActivityTraceId traceId, out ActivitySpanId spanId, out ActivityTraceFlags flags))
+        {
+            return null;
+        }
+
+        return new ActivityContext(
+            traceId,
+            spanId,
+            flags,
+            tracestate < 0 ? null : headers[tracestate].GetValueAsString(),
+            isRemote: true);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static ActivityContext? ExtractTraceContextSlow(ReadOnlySpan<Header> headers)
     {
-        Header? traceparent = null;
-        Header? tracestate = null;
+        // Record positions rather than copying headers: the parse reads the traceparent in place.
+        int traceparent = -1;
+        int tracestate = -1;
 
-        foreach (ref readonly Header header in headers)
+        for (int i = 0; i < headers.Length; i++)
         {
-            if (header.Key == TraceparentHeader)
+            string key = headers[i].Key;
+            if (key == TraceparentHeader)
             {
-                traceparent = header;
+                traceparent = i;
             }
-            else if (header.Key == TracestateHeader)
+            else if (key == TracestateHeader)
             {
-                tracestate = header;
+                tracestate = i;
             }
         }
 
-        return ParseTraceContext(traceparent, tracestate);
-    }
-
-    [SkipLocalsInit] // Every byte in the consumed stack slice is written first.
-    private static ActivityContext? ParseTraceContext(Header? traceparent, Header? tracestate)
-    {
-        if (traceparent is not { IsValueNull: false } parent)
+        if (traceparent < 0 ||
+            !TryReadTraceparent(in headers[traceparent], out ActivityTraceId traceId, out ActivitySpanId spanId, out ActivityTraceFlags flags))
         {
             return null;
+        }
+
+        // The tracestate string is materialized only for a valid traceparent.
+        return new ActivityContext(
+            traceId,
+            spanId,
+            flags,
+            tracestate < 0 ? null : headers[tracestate].GetValueAsString(),
+            isRemote: true);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadTraceparent(
+        in Header header,
+        out ActivityTraceId traceId,
+        out ActivitySpanId spanId,
+        out ActivityTraceFlags flags)
+    {
+        if (header.IsValueNull)
+        {
+            traceId = default;
+            spanId = default;
+            flags = default;
+            return false;
+        }
+
+        // Consumed headers carry no deferred value; keep the Activity formatting and its stack
+        // buffer out of this frame.
+        if (header.DeferredValue is not null)
+        {
+            return TryReadDeferredTraceparent(in header, out traceId, out spanId, out flags);
         }
 
         // Only the fixed prefix and its extension delimiter are understood. Parse the ASCII
         // bytes in place, including arbitrarily large unknown future-version fields.
-        Span<byte> deferred = stackalloc byte[TraceparentLength];
-        scoped ReadOnlySpan<byte> bytes = parent.RawValue.Span;
-        if (parent.DeferredValue is Activity activity)
+        ReadOnlySpan<byte> bytes = header.RawValue.Span;
+        return TryParseTraceparent(bytes[..Math.Min(bytes.Length, TraceparentLength + 1)], out traceId, out spanId, out flags);
+    }
+
+    [SkipLocalsInit] // Every byte in the consumed stack slice is written first.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryReadDeferredTraceparent(
+        in Header header,
+        out ActivityTraceId traceId,
+        out ActivitySpanId spanId,
+        out ActivityTraceFlags flags)
+    {
+        if (header.DeferredValue is Activity activity)
         {
-            WriteTraceparentUnchecked(activity, deferred);
-            bytes = deferred;
+            Span<byte> formatted = stackalloc byte[TraceparentLength];
+            WriteTraceparentUnchecked(activity, formatted);
+            return TryParseTraceparent(formatted, out traceId, out spanId, out flags);
         }
 
-        return ParseTraceparent(bytes[..Math.Min(bytes.Length, TraceparentLength + 1)], tracestate);
+        ReadOnlySpan<byte> bytes = header.RawValue.Span;
+        return TryParseTraceparent(bytes[..Math.Min(bytes.Length, TraceparentLength + 1)], out traceId, out spanId, out flags);
     }
 
     /// <summary>
-    /// Parses a W3C traceparent header value into an <see cref="ActivityContext"/>.
+    /// Parses a W3C traceparent header value.
     /// Format: {version}-{traceId}-{spanId}-{traceFlags}
     /// </summary>
     [SkipLocalsInit] // IDs are consumed only after both decoders fill their entire destination.
-    private static ActivityContext? ParseTraceparent(ReadOnlySpan<byte> span, Header? tracestate)
+    private static bool TryParseTraceparent(
+        ReadOnlySpan<byte> span,
+        out ActivityTraceId traceId,
+        out ActivitySpanId spanId,
+        out ActivityTraceFlags flags)
     {
+        traceId = default;
+        spanId = default;
+        flags = default;
+
         // Minimum length: "00-" + 32 (traceId) + "-" + 16 (spanId) + "-" + 2 (flags) = 55
         if (span.Length < TraceparentLength)
         {
-            return null;
+            return false;
         }
 
         if (span[2] != (byte)'-' || span[35] != (byte)'-' || span[52] != (byte)'-')
         {
-            return null;
+            return false;
         }
 
         if (!TryParseHexByte(span[..2], out byte version) || version == 0xff)
         {
-            return null;
+            return false;
         }
 
         // Version 00 has exactly 55 characters. Higher versions may append opaque fields
         // after a dash; W3C requires readers not to interpret those unknown fields.
         if (span.Length > TraceparentLength && (version == 0 || span[TraceparentLength] != (byte)'-'))
         {
-            return null;
+            return false;
         }
 
-        if (!TryParseHexByte(span.Slice(53, 2), out byte flags))
+        if (!TryParseHexByte(span.Slice(53, 2), out byte flagByte))
         {
-            return null;
+            return false;
         }
 
-        Span<byte> traceId = stackalloc byte[16];
-        Span<byte> spanId = stackalloc byte[8];
-        if (!TryDecodeIdentifier(span.Slice(3, 32), traceId) ||
-            !TryDecodeIdentifier(span.Slice(36, 16), spanId))
+        Span<byte> traceIdBytes = stackalloc byte[16];
+        Span<byte> spanIdBytes = stackalloc byte[8];
+        if (!TryDecodeIdentifier(span.Slice(3, 32), traceIdBytes) ||
+            !TryDecodeIdentifier(span.Slice(36, 16), spanIdBytes))
         {
-            return null;
+            return false;
         }
 
         // Validate and decode once before the platform APIs materialize their owned strings.
-        return new ActivityContext(
-            ActivityTraceId.CreateFromBytes(traceId),
-            ActivitySpanId.CreateFromBytes(spanId),
-            (ActivityTraceFlags)flags,
-            tracestate?.GetValueAsString(),
-            isRemote: true);
+        traceId = ActivityTraceId.CreateFromBytes(traceIdBytes);
+        spanId = ActivitySpanId.CreateFromBytes(spanIdBytes);
+        flags = (ActivityTraceFlags)flagByte;
+        return true;
     }
 
     private static bool TryDecodeIdentifier(ReadOnlySpan<byte> hex, Span<byte> bytes)
