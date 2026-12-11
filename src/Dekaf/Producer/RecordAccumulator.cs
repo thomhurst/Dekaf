@@ -1117,8 +1117,7 @@ internal sealed class BatchArena
     /// <param name="capacity">Buffer capacity for each arena.</param>
     internal static void PreWarm(int count, int capacity)
     {
-        count = Math.Min(count, Volatile.Read(ref s_maxPoolSize));
-        int missing = Math.Max(0, count - s_pool.ApproximateCount);
+        int missing = s_pool.TakePreWarmDeficit(Math.Min(count, Volatile.Read(ref s_maxPoolSize)));
         for (int i = 0; i < missing; i++)
         {
             // Same protocol as ReturnToPool: a limit reduction between reserving and pooling
@@ -12519,8 +12518,8 @@ internal sealed class PartitionBatchPool
     private ReadyBatchPool? _readyBatchPool;
     private readonly BatchArrayReuseQueue _arrayReuseQueue;
     private int _retentionLimit;
-    // Batches admitted by Return and not yet rented or destroyed. Unlike ApproximateCount it
-    // is reserved before pooling, so concurrent returns cannot exceed RetentionLimit.
+    // Batches admitted by Return and not yet rented or destroyed. The slot is reserved before
+    // pooling, so concurrent returns cannot exceed RetentionLimit.
     private int _retainedCount;
     // Changes each time a lowered limit releases the pooled batches. A return that spans a
     // change may have been admitted under the old limit, so it releases the pool again.
@@ -12548,9 +12547,6 @@ internal sealed class PartitionBatchPool
 
     /// <summary>Capacity of the underlying storage; it only grows. See <see cref="RetentionLimit"/>.</summary>
     public int MaxPoolSize => _pool.MaxPoolSize;
-
-    /// <summary>Best-effort count of pooled batches, for diagnostics.</summary>
-    public int ApproximateCount => _pool.ApproximateCount;
 
     /// <summary>Number of rents that found the pool empty and created a batch.</summary>
     public long Misses => _pool.Misses;

@@ -11,15 +11,24 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
 /// Measures warm Reservoir rent/return and Dekaf's diagnostic wrapper.
-/// One operation is one rent/return pair.
+/// One operation is one rent/return pair. The cross-thread case rents on the benchmark thread
+/// while a second thread returns each item as soon as it is published, the shape of the
+/// producer and consumer pools, where any shared per-operation counter bounces between cores.
 /// </summary>
 [MemoryDiagnoser]
 [OperationsPerSecond]
 public class ObjectPoolMigrationBenchmarks
 {
+    private const int ItemsPerInvoke = 1024;
+
+    private readonly PooledItem[] _ring = new PooledItem[ItemsPerInvoke];
     private ConcurrentStackPool _concurrentStack = null!;
     private ObjectPool<PooledItem, PooledItemPolicy> _reservoir = null!;
     private TrackedPool _tracked = null!;
+    private Thread? _returner;
+    private long _published;
+    private long _consumed;
+    private volatile bool _stop;
 
     [Params(32, 128, 256)]
     public int Capacity
@@ -27,7 +36,7 @@ public class ObjectPoolMigrationBenchmarks
         get; set;
     }
 
-    [GlobalSetup]
+    [GlobalSetup(Targets = [nameof(ConcurrentStack), nameof(Reservoir), nameof(DekafTrackedPool)])]
     public void Setup()
     {
         _concurrentStack = new ConcurrentStackPool(Capacity);
@@ -39,6 +48,21 @@ public class ObjectPoolMigrationBenchmarks
         PooledItem item = _reservoir.Rent();
         _reservoir.Return(item);
         _tracked.PreWarm(1);
+    }
+
+    [GlobalSetup(Target = nameof(DekafPoolCrossThread))]
+    public void SetupCrossThread()
+    {
+        Setup();
+        _returner = new Thread(ReturnLoop) { IsBackground = true, Name = "object-pool-returner" };
+        _returner.Start();
+    }
+
+    [GlobalCleanup]
+    public void Cleanup()
+    {
+        _stop = true;
+        _returner?.Join();
     }
 
     [Benchmark(Baseline = true)]
@@ -63,6 +87,54 @@ public class ObjectPoolMigrationBenchmarks
         PooledItem item = _tracked.Rent();
         _tracked.Return(item);
         return item;
+    }
+
+    /// <summary>
+    /// Rent on the benchmark thread while the returner thread returns each item as it is
+    /// published: the production shape of the producer and consumer object pools.
+    /// </summary>
+    [Benchmark(OperationsPerInvoke = ItemsPerInvoke)]
+    public void DekafPoolCrossThread()
+    {
+        long published = _published;
+        int capacity = Capacity;
+        var spinner = new SpinWait();
+        for (int i = 0; i < ItemsPerInvoke; i++)
+        {
+            // Keep at most Capacity items outstanding so a warm pool never misses and the case
+            // measures rent/return, not creation of replacement items.
+            while (published - Volatile.Read(ref _consumed) >= capacity)
+            {
+                spinner.SpinOnce(sleep1Threshold: -1);
+            }
+
+            _ring[i] = _tracked.Rent();
+            Volatile.Write(ref _published, ++published);
+        }
+
+        spinner.Reset();
+        while (Volatile.Read(ref _consumed) != published)
+        {
+            spinner.SpinOnce(sleep1Threshold: -1);
+        }
+    }
+
+    private void ReturnLoop()
+    {
+        var spinner = new SpinWait();
+        long consumed = 0L;
+        while (!_stop)
+        {
+            if (consumed == Volatile.Read(ref _published))
+            {
+                spinner.SpinOnce(sleep1Threshold: -1);
+                continue;
+            }
+
+            spinner.Reset();
+            _tracked.Return(_ring[consumed % ItemsPerInvoke]);
+            Volatile.Write(ref _consumed, ++consumed);
+        }
     }
 
     public sealed class PooledItem;
