@@ -963,6 +963,38 @@ public class AcknowledgementTrackerTests
     }
 
     [Test]
+    public async Task Flush_ReplacedExplicitRunEndingAtMaxOffset_DoesNotWrap()
+    {
+        var tracker = new AcknowledgementTracker();
+        var tp = new TopicPartition("topic1", 0);
+        tracker.Acknowledge(tp, long.MaxValue - 1, AcknowledgeType.Accept, requireTracked: false);
+        tracker.Acknowledge(tp, long.MaxValue, AcknowledgeType.Accept, requireTracked: false);
+        tracker.Acknowledge(tp, long.MaxValue, AcknowledgeType.Reject, requireTracked: false);
+
+        List<AcknowledgementBatchData> batches = tracker.Flush()[tp];
+
+        await Assert.That(batches.Count).IsEqualTo(1);
+        await Assert.That((batches[0].FirstOffset, batches[0].LastOffset)).IsEqualTo((long.MaxValue - 1, long.MaxValue));
+        await Assert.That(batches[0].AcknowledgeTypes.SequenceEqual(new byte[] { 1, 3 })).IsTrue();
+    }
+
+    [Test]
+    public async Task Flush_ExplicitRunEndingAtMaxOffsetInsideDeliveredRange_DoesNotWrap()
+    {
+        var tracker = new AcknowledgementTracker();
+        var tp = new TopicPartition("topic1", 0);
+        tracker.TrackDeliveredRecords(tp, long.MaxValue - 2, long.MaxValue);
+        tracker.Acknowledge(tp, long.MaxValue - 1, AcknowledgeType.Reject);
+        tracker.Acknowledge(tp, long.MaxValue, AcknowledgeType.Reject);
+
+        List<AcknowledgementBatchData> batches = tracker.Flush()[tp];
+
+        await Assert.That(batches.Count).IsEqualTo(1);
+        await Assert.That((batches[0].FirstOffset, batches[0].LastOffset)).IsEqualTo((long.MaxValue - 2, long.MaxValue));
+        await Assert.That(batches[0].AcknowledgeTypes.SequenceEqual(new byte[] { 1, 3, 3 })).IsTrue();
+    }
+
+    [Test]
     public async Task Flush_ExplicitRunInsideDeliveredRange_OverridesOnlyThoseOffsets()
     {
         var tracker = new AcknowledgementTracker();

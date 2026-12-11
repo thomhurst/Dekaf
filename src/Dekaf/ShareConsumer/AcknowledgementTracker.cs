@@ -779,9 +779,14 @@ internal sealed class AcknowledgementTracker
                 explicitAcks = _explicitAcks = new Dictionary<long, AcknowledgeType>();
                 foreach (AckRange run in runs)
                 {
-                    for (long runOffset = run.FirstOffset; runOffset <= run.LastOffset; runOffset++)
+                    // Stop at LastOffset before incrementing, so a run ending at long.MaxValue does not wrap.
+                    for (long runOffset = run.FirstOffset; ; runOffset++)
                     {
                         explicitAcks[runOffset] = run.AcknowledgeType;
+                        if (runOffset == run.LastOffset)
+                        {
+                            break;
+                        }
                     }
                 }
 
@@ -1077,10 +1082,15 @@ internal sealed class AcknowledgementTracker
             int index = 0;
             foreach (AckRange run in runs)
             {
-                for (long offset = run.FirstOffset; offset <= run.LastOffset; offset++)
+                // Stop at LastOffset before incrementing, so a run ending at long.MaxValue does not wrap.
+                for (long offset = run.FirstOffset; ; offset++)
                 {
                     offsets[index] = offset;
                     types[index++] = (byte)run.AcknowledgeType;
+                    if (offset == run.LastOffset)
+                    {
+                        break;
+                    }
                 }
             }
 
