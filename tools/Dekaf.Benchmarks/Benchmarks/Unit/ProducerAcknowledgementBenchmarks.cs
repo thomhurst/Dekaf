@@ -12,8 +12,10 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
 /// Builds a batch of awaited records and completes it as a <c>BrokerSender</c> does for a successful
-/// response, with and without the interceptor report. <see cref="CoalesceBatches"/> adds ready batches
-/// to a produce request as the send loop's coalescing step does, with delivery diagnostics off. The
+/// response, with and without the interceptor report. <see cref="RecordsPerTimestamp"/> adjacent
+/// records share a millisecond timestamp: one for a slow producer, many for a busy one, whose records
+/// complete with the same converted timestamp. <see cref="CoalesceBatches"/> adds ready batches to a
+/// produce request as the send loop's coalescing step does, with delivery diagnostics off. The
 /// private methods are bound once through reflection, so the fixture compiles against revisions that
 /// do not expose them or that declare them static.
 /// </summary>
@@ -42,6 +44,12 @@ public class ProducerAcknowledgementBenchmarks
 
     [Params(false, true)]
     public bool Interceptors
+    {
+        get; set;
+    }
+
+    [Params(1, 16)]
+    public int RecordsPerTimestamp
     {
         get; set;
     }
@@ -113,7 +121,7 @@ public class ProducerAcknowledgementBenchmarks
             PooledValueTaskSource<RecordMetadata> source = _sourcePool.Rent();
             _tasks[i] = source.Task;
             if (!batch.TryAppendFromSpans(
-                    timestamp: 1_000 + (i / 16),
+                    timestamp: 1_000 + (i / RecordsPerTimestamp),
                     keyData: default,
                     keyIsNull: true,
                     "benchmark-value"u8,

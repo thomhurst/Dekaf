@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Reflection;
 using System.Threading.Channels;
 using BenchmarkDotNet.Attributes;
@@ -6,7 +7,9 @@ using Dekaf.Compression;
 using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Producer;
+using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
+using Dekaf.Protocol.Records;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
@@ -17,7 +20,10 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// Every entry here is unanswered, so each call measures the per-entry scan cost alone, without the
 /// response handling that follows a claim. <see cref="WakeOnResponseCompletion"/> measures the
 /// wake-up each completed response raises for the loop, and drains the event it publishes as the
-/// loop would. The send loop is stopped in setup, so the measured thread owns the pending lists, and
+/// loop would. <see cref="ProcessAnsweredResponse"/> measures handling one answered request of
+/// <see cref="PendingCount"/> batches, one per partition, behind the unanswered entries: pairing the
+/// response partitions with the batches, and storing and releasing the request's batches. The send
+/// loop is stopped in setup, so the measured thread owns the pending lists, and
 /// the sender gets a fresh open event channel, because the stopped loop completed its own. The
 /// private members are bound once through reflection, so the fixture compiles against revisions
 /// that do not expose them.
@@ -40,6 +46,10 @@ public class BrokerSenderResponseScanBenchmarks
     private Action<BrokerSender.PartitionCarryOver, CancellationToken, Dictionary<BrokerSender.ProduceResponseKey, ProduceResponsePartitionData>?> _scan = null!;
     private Action _responseCompletionCallback = null!;
     private ChannelReader<BrokerSender.SendLoopEvent> _events = null!;
+    private ReadyBatchPool _readyBatchPool = null!;
+    private TopicPartition[] _answeredPartitions = null!;
+    private PipelinedResponse<ProduceResponse> _answered;
+    private readonly RecordBatch _recordBatch = new() { Records = Array.Empty<Record>() };
 
     [Params(1, 8)]
     public int PendingCount
@@ -131,6 +141,33 @@ public class BrokerSenderResponseScanBenchmarks
         {
             throw new InvalidOperationException("A response completion must publish exactly one event.");
         }
+
+        // One topic, one partition per batch, answered in request order. A topic array larger than
+        // the response pool's limit keeps this response out of the pool, so it is reused unchanged.
+        _readyBatchPool = (ReadyBatchPool)typeof(RecordAccumulator)
+            .GetField("_readyBatchPool", Instance)!
+            .GetValue(_accumulator)!;
+        _answeredPartitions = new TopicPartition[PendingCount];
+        var partitions = new ProduceResponsePartitionData[PendingCount];
+        for (int i = 0; i < PendingCount; i++)
+        {
+            _answeredPartitions[i] = new TopicPartition("answered", i);
+            partitions[i] = new ProduceResponsePartitionData { Index = i, ErrorCode = ErrorCode.None, BaseOffset = i };
+        }
+
+        var responses = new ProduceResponseTopicData[1025];
+        responses[0] = new ProduceResponseTopicData
+        {
+            Name = "answered",
+            PartitionCount = PendingCount,
+            PartitionResponses = partitions,
+        };
+        _answered = new PipelinedResponse<ProduceResponse>(
+            Task.FromResult(new ProduceResponse { TopicCount = 1, Responses = responses }));
+        if (ProcessAnsweredResponse() != PendingCount)
+        {
+            throw new InvalidOperationException("The answered response must be claimed and its batches delivered.");
+        }
     }
 
     [Benchmark]
@@ -143,6 +180,66 @@ public class BrokerSenderResponseScanBenchmarks
         }
 
         return _pending.Count;
+    }
+
+    [Benchmark]
+    public int ProcessAnsweredResponse()
+    {
+        int count = PendingCount;
+        ReadyBatch[] batches = ArrayPool<ReadyBatch>.Shared.Rent(count);
+        int[] generations = ArrayPool<int>.Shared.Rent(count);
+        for (int i = 0; i < count; i++)
+        {
+            ReadyBatch batch = _readyBatchPool.Rent();
+            batch.Initialize(
+                _answeredPartitions[i],
+                _recordBatch,
+                completionSourcesArray: null,
+                completionSourcesCount: 0,
+                recordCount: 0,
+                dataSize: 100);
+            batch.TrySetMemoryReleased();
+            batches[i] = batch;
+            generations[i] = batch.Generation;
+        }
+
+        _pending.Add(new BrokerSender.PendingResponse(
+            _answered,
+            batches,
+            generations,
+            topicIds: null,
+            apiVersion: 9,
+            count,
+            encodedBytes: 0,
+            dataBytes: 0,
+            requestStartTime: 0,
+            default));
+        _scan(_carryOver, CancellationToken.None, _responseLookup);
+
+        // Revisions that take ownership of these arrays return them cleared; later ones copy them.
+        int delivered = batches[0] is null ? count : 0;
+        if (delivered == 0)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (batches[i].IsCurrentIncarnation(generations[i]))
+                {
+                    throw new InvalidOperationException("An answered batch must be delivered and recycled.");
+                }
+
+                delivered++;
+            }
+
+            ArrayPool<ReadyBatch>.Shared.Return(batches, clearArray: true);
+            ArrayPool<int>.Shared.Return(generations);
+        }
+
+        if (_pending.Count != PendingCount)
+        {
+            throw new InvalidOperationException("Only the answered response may be claimed.");
+        }
+
+        return delivered;
     }
 
     [Benchmark]
