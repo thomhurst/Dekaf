@@ -1450,6 +1450,13 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     /// watermark past the original commit. The commits of the group under test are left as they
     /// are, so the read still proves that the pre-crash commit survived the failover.
     /// </para>
+    /// <para>
+    /// Every read that misses offsets is recorded with its timing and the duration of the
+    /// commit that follows it. The <c>__consumer_offsets</c> partition (leader, ISR, high
+    /// watermark) and the coordinator of both groups are captured after the first of those
+    /// commits and again on failure, so a failure shows whether the commits reached the group's
+    /// partition and advanced its high watermark.
+    /// </para>
     /// An offset with a wrong value, or any error the admin client raises, still fails
     /// immediately.
     /// </summary>
@@ -1461,17 +1468,19 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         await using Admin.IAdminClient admin = kafka.CreateAdminClient();
         var visibility = System.Diagnostics.Stopwatch.StartNew();
         string highWatermarkWriteGroupId = GroupOnSameOffsetsPartition(groupId);
+        var missedReads = new List<string>();
+        string? stateAfterFirstMiss = null;
         for (int read = 1; ; read++)
         {
             IReadOnlyDictionary<TopicPartition, long> committed = await admin.ListConsumerGroupOffsetsAsync(groupId, cancellationToken)
                 .ConfigureAwait(false);
-            bool missing = false;
+            var missingPartitions = new List<int>();
             for (int partition = 0; partition < PartitionCount; partition++)
             {
                 var topicPartition = new TopicPartition(topic, partition);
                 if (!committed.TryGetValue(topicPartition, out long offset))
                 {
-                    missing = true;
+                    missingPartitions.Add(partition);
                     continue;
                 }
 
@@ -1482,36 +1491,150 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                 }
             }
 
-            if (!missing)
+            if (missingPartitions.Count == 0)
             {
                 if (read > 1)
                 {
-                    Console.WriteLine($"Committed offsets became visible on read {read}, {visibility.Elapsed.TotalMilliseconds:F0} ms after the first.");
+                    Console.WriteLine(
+                        $"Committed offsets became visible on read {read}, {visibility.Elapsed.TotalMilliseconds:F0} ms after the first. " +
+                        $"After the first miss: {stateAfterFirstMiss}. Missed reads: {FormatMissedReads(missedReads)}.");
                 }
 
                 return;
             }
 
+            string readSummary = $"read {read} at {visibility.Elapsed.TotalMilliseconds:F0} ms: {committed.Count} offsets, " +
+                $"missing [{string.Join(',', missingPartitions)}]";
             if (visibility.Elapsed > TimeSpan.FromSeconds(30))
             {
+                missedReads.Add(readSummary);
+                string stateNow = await DescribeOffsetsPartitionAsync(admin, groupId, highWatermarkWriteGroupId, cancellationToken)
+                    .ConfigureAwait(false);
                 throw new InvalidOperationException(
-                    $"Committed offsets for group {groupId} were still missing 30 s after the coordinator failed over.");
+                    $"Committed offsets for group {groupId} were still missing 30 s after the coordinator failed over. " +
+                    $"After the first miss: {stateAfterFirstMiss ?? "not captured"}. Now: {stateNow}. Missed reads: {FormatMissedReads(missedReads)}.");
             }
 
             // Advances the high watermark of the group's __consumer_offsets partition (see above).
-            await admin.AlterConsumerGroupOffsetsAsync(
-                    highWatermarkWriteGroupId,
-                    [new TopicPartitionOffset(topic, 0, read)],
-                    cancellationToken)
+            long commitStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                await admin.AlterConsumerGroupOffsetsAsync(
+                        highWatermarkWriteGroupId,
+                        [new TopicPartitionOffset(topic, 0, read)],
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                missedReads.Add(readSummary);
+                throw new InvalidOperationException(
+                    $"The commit for {highWatermarkWriteGroupId} after read {read} failed after " +
+                    $"{System.Diagnostics.Stopwatch.GetElapsedTime(commitStarted).TotalMilliseconds:F0} ms. " +
+                    $"After the first miss: {stateAfterFirstMiss ?? "not captured"}. Missed reads: {FormatMissedReads(missedReads)}.",
+                    exception);
+            }
+
+            missedReads.Add(
+                $"{readSummary}, then the other group's commit took " +
+                $"{System.Diagnostics.Stopwatch.GetElapsedTime(commitStarted).TotalMilliseconds:F0} ms");
+            stateAfterFirstMiss ??= await DescribeOffsetsPartitionAsync(admin, groupId, highWatermarkWriteGroupId, cancellationToken)
                 .ConfigureAwait(false);
             await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <summary>
+    /// Describes the <c>__consumer_offsets</c> partition that <paramref name="groupId"/> maps to:
+    /// its leader, ISR and high watermark, and the coordinator the cluster reports for
+    /// <paramref name="groupId"/> and <paramref name="highWatermarkWriteGroupId"/>, which must be
+    /// the same broker. Each lookup that fails is reported in place of its value, because the
+    /// cluster is still failing over.
+    /// </summary>
+    private static async Task<string> DescribeOffsetsPartitionAsync(
+        Admin.IAdminClient admin,
+        string groupId,
+        string highWatermarkWriteGroupId,
+        CancellationToken cancellationToken)
+    {
+        const string OffsetsTopic = "__consumer_offsets";
+        int partition = OffsetsTopicPartition(groupId);
+        var offsetsPartition = new TopicPartition(OffsetsTopic, partition);
+
+        string coordinators = $"coordinator {await CoordinatorAsync(groupId).ConfigureAwait(false)}, " +
+            $"{highWatermarkWriteGroupId} coordinator {await CoordinatorAsync(highWatermarkWriteGroupId).ConfigureAwait(false)}";
+
+        string leadership;
+        try
+        {
+            IReadOnlyDictionary<string, Admin.TopicDescription> topics = await admin.DescribeTopicsAsync([OffsetsTopic], cancellationToken)
+                .ConfigureAwait(false);
+            Metadata.PartitionInfo? info = topics.GetValueOrDefault(OffsetsTopic)?.Partitions
+                .FirstOrDefault(candidate => candidate.PartitionIndex == partition);
+            leadership = info is null
+                ? "partition not described"
+                : $"leader {info.LeaderId} epoch {info.LeaderEpoch}, isr [{string.Join(',', info.IsrNodes)}]";
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            leadership = $"leader unknown ({exception.GetType().Name}: {exception.Message})";
+        }
+
+        string highWatermark;
+        try
+        {
+            IReadOnlyDictionary<TopicPartition, Admin.ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync(
+                    [new Admin.TopicPartitionOffsetSpec { TopicPartition = offsetsPartition, Spec = Admin.OffsetSpec.Latest }],
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            highWatermark = offsets.TryGetValue(offsetsPartition, out Admin.ListOffsetsResultInfo? result)
+                ? result.Offset.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "not reported";
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            highWatermark = $"unknown ({exception.GetType().Name}: {exception.Message})";
+        }
+
+        return $"{OffsetsTopic}-{partition}: {leadership}, high watermark {highWatermark}; {groupId} {coordinators}";
+
+        async Task<string> CoordinatorAsync(string id)
+        {
+            try
+            {
+                IReadOnlyDictionary<string, Admin.GroupDescription> groups = await admin.DescribeConsumerGroupsAsync([id], cancellationToken)
+                    .ConfigureAwait(false);
+                return groups.GetValueOrDefault(id)?.CoordinatorId?.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    ?? "not reported";
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return $"unknown ({exception.GetType().Name}: {exception.Message})";
+            }
+        }
+    }
+
+    /// <summary>
+    /// The missed reads of <see cref="AssertCommittedOffsetsAfterFailoverAsync"/>: the first and
+    /// last ten, because a 30 s budget at one read every 250 ms misses about a hundred times.
+    /// </summary>
+    private static string FormatMissedReads(List<string> missedReads)
+    {
+        const int Shown = 10;
+        return missedReads.Count <= 2 * Shown
+            ? string.Join("; ", missedReads)
+            : $"{string.Join("; ", missedReads.Take(Shown))}; ({missedReads.Count - (2 * Shown)} more); " +
+                string.Join("; ", missedReads.Skip(missedReads.Count - Shown));
+    }
+
+    /// <summary>
     /// A group id whose offsets live in the same <c>__consumer_offsets</c> partition as
     /// <paramref name="groupId"/>'s. The broker maps a group to
-    /// <c>(String.hashCode(groupId) &amp; 0x7fffffff) % offsets.topic.num.partitions</c>.
+    /// <c>Utils.abs(groupId.hashCode()) % offsets.topic.num.partitions</c>
+    /// (GroupCoordinatorService.partitionFor). <c>Utils.abs</c> is <c>Math.abs</c> with
+    /// <c>Integer.MIN_VALUE</c> mapped to 0, not <c>hash &amp; 0x7fffffff</c>: the two disagree
+    /// for every negative hash code, so masking sent about half of these writes to another
+    /// partition.
     /// </summary>
     private static string GroupOnSameOffsetsPartition(string groupId)
     {
@@ -1535,7 +1658,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
             hash = unchecked((31 * hash) + c);
         }
 
-        return (hash & 0x7fffffff) % RackAwareKafkaContainer.OffsetsTopicPartitionCount;
+        return (hash == int.MinValue ? 0 : Math.Abs(hash)) % RackAwareKafkaContainer.OffsetsTopicPartitionCount;
     }
 
     private async Task AssertCommittedOffsetsAsync(
