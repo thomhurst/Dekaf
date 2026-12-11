@@ -86,6 +86,9 @@ jobs:
           # A verified fork PR can have a read-only contributor as its actor.
           github_token: ${{ secrets.GITHUB_TOKEN }}
           allowed_non_write_users: "*"
+          # The action skips fork runs by default. This job has a read-only token,
+          # a default-branch checkout and no tool that runs PR code.
+          allow_fork_prs: "true"
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ needs.target.outputs.number }}
