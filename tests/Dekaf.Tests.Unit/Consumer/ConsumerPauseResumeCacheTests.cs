@@ -600,12 +600,18 @@ public sealed class ConsumerPauseResumeCacheTests
     }
 
     [Test]
-    public async Task DirectFetch_ResumeBeforeFetchWithParkedFetch_DeliversEachOffsetOnce()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DirectFetch_ResumeBeforeFetchWithParkedFetch_DeliversEachOffsetOnce(bool recreateOtherTopic)
     {
         // Pausing parks the partly delivered fetch and rewinds the direct fetch position to the
         // consumed offset. A resume that lands after the batch loop applied the snapshot but
         // before the direct fetch must not refetch the records the parked fetch still holds.
+        // Recreating another assigned topic makes the fetch's grouping step apply that resume
+        // itself, moving the parked fetch back to the active queue before the fetch is built.
         var partition = new TopicPartition("topic-a", 0);
+        // Beyond topic-b's partition count, so its recreation needs no offset reset request.
+        var recreatedPartition = new TopicPartition("topic-b", 1);
         var requestedOffsets = new List<long>();
         IConnectionPool pool = Substitute.For<IConnectionPool>();
         IKafkaConnection connection = Substitute.For<IKafkaConnection>();
@@ -635,7 +641,45 @@ public sealed class ConsumerPauseResumeCacheTests
             Serializers.String,
             pool,
             metadataManager);
-        consumer.Assign(partition);
+        if (recreateOtherTopic)
+        {
+            metadataManager.Metadata.Update(
+                new MetadataResponse
+                {
+                    Brokers = [new BrokerMetadata { NodeId = 1, Host = "broker-1", Port = 9091 }],
+                    Topics =
+                    [
+                        new TopicMetadata
+                        {
+                            ErrorCode = ErrorCode.None,
+                            Name = recreatedPartition.Topic,
+                            TopicId = Guid.NewGuid(),
+                            Partitions =
+                            [
+                                new PartitionMetadata
+                                {
+                                    ErrorCode = ErrorCode.None,
+                                    PartitionIndex = 0,
+                                    LeaderId = 1,
+                                    LeaderEpoch = 5,
+                                    ReplicaNodes = [1],
+                                    IsrNodes = [1]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                mergeTopics: true);
+            consumer.Assign(partition, recreatedPartition);
+            // The other topic stays paused, so the fetch never resolves a leader for it.
+            consumer.Pause(recreatedPartition);
+            ((Dictionary<string, Guid>)GetField("_observedTopicIds").GetValue(consumer)!)[recreatedPartition.Topic] = Guid.NewGuid();
+        }
+        else
+        {
+            consumer.Assign(partition);
+        }
+
         GetField("_initialized").SetValue(consumer, true);
         var fetchPositions = (ConcurrentDictionary<TopicPartition, long>)GetField("_fetchPositions").GetValue(consumer)!;
         fetchPositions[partition] = 10;

@@ -15704,8 +15704,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             int pausedSnapshotVersion = Volatile.Read(ref _pausedSnapshotVersion);
+            // Capture before grouping: a topic recreation clears partitions there, which applies a
+            // pending resume and moves the parked fetches out of the paused queue.
+            TopicPartitionSet? parkedPartitions = _pausedPendingFetches.Count == 0 ? null : _deliveryPausedSnapshot;
             Dictionary<int, List<TopicPartition>> groupedPartitions = await GroupPartitionsByBrokerAsync(cancellationToken).ConfigureAwait(false);
-            Dictionary<int, List<TopicPartition>> partitionsByBroker = ExcludePartitionsWithParkedFetches(groupedPartitions);
+            Dictionary<int, List<TopicPartition>> partitionsByBroker = ExcludePartitionsWithParkedFetches(groupedPartitions, parkedPartitions);
             int fetchBufferEpoch = Volatile.Read(ref _fetchBufferEpoch);
             KeyValuePair<(int BrokerId, int ConnectionIndex), FetchSessionHandler>[] fetchSessionSnapshot = ShouldUseFetchSessions && !_fetchSessions.IsEmpty
                 ? _fetchSessions.ToArray()
@@ -15785,6 +15788,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
                 if (taskCount == 0)
                 {
+                    if (!ReferenceEquals(partitionsByBroker, groupedPartitions))
+                    {
+                        // As above: return so the caller delivers the withheld parked fetches.
+                        return;
+                    }
+
                     await DelayPausedDirectFetchAsync(
                         pausedSnapshotVersion,
                         consumeCts,
@@ -15876,20 +15885,22 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// consumed offset, so a resume published before this fetch would otherwise fetch the parked
     /// records again and deliver them twice once the parked fetch is restored. The partition is
     /// fetched again after the loop applies the resume and delivers the parked records, which
-    /// advances the position past them. Foreground only. One count check per fetch cycle while
-    /// nothing is parked; allocates only when a resume races the fetch.
+    /// advances the position past them. <paramref name="parked"/> is the applied paused snapshot,
+    /// captured before grouping while a fetch was parked, or <see langword="null"/> when none was.
+    /// Foreground only. One count check per fetch cycle while nothing is parked; allocates only
+    /// when a resume races the fetch.
     /// </summary>
-    private Dictionary<int, List<TopicPartition>> ExcludePartitionsWithParkedFetches(
-        Dictionary<int, List<TopicPartition>> partitionsByBroker)
+    private static Dictionary<int, List<TopicPartition>> ExcludePartitionsWithParkedFetches(
+        Dictionary<int, List<TopicPartition>> partitionsByBroker,
+        TopicPartitionSet? parked)
     {
-        if (_pausedPendingFetches.Count == 0)
+        if (parked is null)
         {
             return partitionsByBroker;
         }
 
         // Every parked fetch's partition is in the applied snapshot, and the live paused set
         // already excludes it unless a resume is pending, so this usually returns unchanged.
-        TopicPartitionSet parked = _deliveryPausedSnapshot;
         Dictionary<int, List<TopicPartition>>? filtered = null;
         foreach ((int brokerId, List<TopicPartition>? partitions) in partitionsByBroker)
         {
