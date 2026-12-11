@@ -1,8 +1,8 @@
-*.verified.txt text eol=lf
-
-# Shell scripts run on Linux CI runners and must keep LF endings.
-*.sh text eol=lf
+# Check out every text file with LF on every OS, as .editorconfig requires
+# (end_of_line = lf). Without this, Windows checkouts with core.autocrlf
+# (the default on hosted runners) get CRLF, and the build fails with IDE0055
+# because code-style warnings are errors.
+* text=auto eol=lf
 
 # Fuzz corpora are byte-exact binary regression fixtures.
 tools/Dekaf.Fuzzing/Corpus/** -text -diff
-*.ps1 text eol=lf
