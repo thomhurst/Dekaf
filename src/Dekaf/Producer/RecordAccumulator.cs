@@ -5379,7 +5379,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     // to the ConcurrentDictionary on every message. The slot mixes a topic hash into the
     // partition, since every topic numbers its partitions from 0: indexing by partition alone made
     // two topics, or more than DequeCacheSize partitions, evict each other on every message.
-    private const int DequeCacheSize = 64;
+    private const int DequeCacheIndexBits = 6;
+    private const int DequeCacheSize = 1 << DequeCacheIndexBits;
     private const int DequeCacheMask = DequeCacheSize - 1;
     private const int DequeThreadCacheWays = 2;
     private const int DequeThreadCacheSize = DequeCacheSize * DequeThreadCacheWays;
@@ -5410,21 +5411,23 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     }
 
     /// <summary>
-    /// Direct-mapped cache slot for a topic-partition. The topic hash reads only the length and
-    /// the first and last characters: O(1) per message, it separates the topic names a
-    /// multi-topic producer typically uses, and equal strings that are not the same instance
-    /// still share a slot. The odd multiplier keeps any 64 consecutive partitions of one topic in
-    /// distinct slots.
+    /// Direct-mapped cache slot for a topic-partition: a per-topic offset plus the partition.
+    /// The offset reads only the length and the first and last characters, packed into one key
+    /// and mixed by a single multiply whose top bits select the offset: O(1) per message, it
+    /// separates the topic names a multi-topic producer typically uses, and equal strings that
+    /// are not the same instance still share a slot. Adding the partition keeps any 64
+    /// consecutive partitions of one topic in distinct slots. This runs on every lookup, so it
+    /// stays to one multiply.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int GetDequeCacheIndex(string topic, int partition)
     {
         int length = topic.Length;
-        uint topicHash = length == 0
+        uint topicKey = length == 0
             ? 0u
-            : ((uint)length * 0x9E3779B1u) ^ ((uint)topic[0] * 0x85EBCA6Bu) ^ ((uint)topic[length - 1] * 0xC2B2AE35u);
-        topicHash ^= topicHash >> 13;
-        return (int)(((uint)partition * 0x9E3779B1u) ^ topicHash) & DequeCacheMask;
+            : (uint)length ^ ((uint)topic[0] << 8) ^ ((uint)topic[length - 1] << 16);
+        int topicOffset = (int)((topicKey * 0x9E3779B1u) >> (32 - DequeCacheIndexBits));
+        return (topicOffset + partition) & DequeCacheMask;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

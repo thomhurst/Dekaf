@@ -44,6 +44,14 @@ public class PartitionDequeCacheBenchmarks
             LingerMs = 0
         });
 
+        // Create the multi-topic deques first, on another thread. A thread-cache hit never
+        // rewrites the direct cache, so topics resolved after the bench-topic partitions could
+        // take their direct-cache slots; resolved on this thread, they would also take its
+        // thread-cache ways. Either would change what the other cases measure.
+        var multiTopicWarmup = new Thread(static state => ((PartitionDequeCacheBenchmarks)state!).ResolveFourTopicsRoundRobin());
+        multiTopicWarmup.Start(this);
+        multiTopicWarmup.Join();
+
         _accumulator.ResolvePartitionDequeForTest("bench-topic", partition: 0);
         _accumulator.ResolvePartitionDequeForTest("bench-topic", partition: 16);
 
@@ -72,7 +80,6 @@ public class PartitionDequeCacheBenchmarks
         RunWorkers();
         _accumulator.ResolvePartitionDequeForTest("bench-topic", partition: 1);
         _accumulator.ResolvePartitionDequeForTest("bench-topic", partition: 48);
-        ResolveFourTopicsRoundRobin();
     }
 
     [GlobalCleanup]
