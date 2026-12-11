@@ -415,16 +415,16 @@ jobs:
       matrix: ${{ fromJson(needs.select-lanes.outputs.matrix) }}
 
     name: ${{ matrix.name }}
-    # 8 vCPUs, split so the client under test is the measured bottleneck:
-    # brokers are pinned to BROKER_CPUS, the client to CLIENT_CPUS. On a shared-core
-    # runner both clients just saturate the broker and report identical numbers.
-    runs-on: ${{ matrix.baseline_sha != '' && 'ubuntu-latest' || 'ubicloud-standard-8' }}
+    # 16 vCPUs (8 physical cores), split so the client under test is the measured
+    # bottleneck: "Assign broker and client cores" pins the brokers to BROKER_CPUS
+    # and the client to CLIENT_CPUS along physical-core boundaries. On a shared-core
+    # runner both clients just saturate the broker and report identical numbers, and
+    # three RF=3 brokers on fewer cores starve their replica fetchers (#5037).
+    runs-on: ubicloud-standard-16
     timeout-minutes: ${{ matrix.timeout_minutes }}
     env:
-      BROKER_CPUS: ${{ matrix.baseline_sha != '' && '0,1' || '0-5' }}
-      CLIENT_CPUS: ${{ matrix.baseline_sha != '' && '2,3' || '6,7' }}
       # .NET 10 DATAS can shrink Server GC heap count at Gen2 boundaries on the
-      # two-core consumer runner, creating permanent throughput steps unrelated to
+      # few-core consumer client cpuset, creating permanent throughput steps unrelated to
       # either Kafka client. Pin consumer jobs to stable Server GC topology so paired
       # comparisons measure client work; producer jobs retain the runtime default.
       DOTNET_GCDynamicAdaptationMode: ${{ (startsWith(matrix.scenario, 'consumer') || startsWith(matrix.scenario, 'hosted-share')) && '0' || '1' }}
@@ -459,11 +459,28 @@ jobs:
         run: |
           # Each lane runs on its own VM; the trend gate needs the host to tell a
           # hardware change from a product change (#4256). The harness also
-          # records the model and L3 size in its result JSON.
+          # records the model and L3 size in its result JSON. `lscpu -e` lists the
+          # core of every CPU, which shows the SMT siblings behind the split below.
           lscpu
+          lscpu -e
           model="$(lscpu | sed -n 's/^Model name:[[:space:]]*//p' | head -n1)"
           l3="$(lscpu | sed -n 's/^L3 cache:[[:space:]]*//p' | head -n1)"
           echo "**Host CPU:** ${model:-unknown} (L3 ${l3:-unknown})" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Assign broker and client cores
+        run: |
+          # The client gets two whole physical cores, the brokers every other core.
+          # Splitting by the reported core of each CPU keeps SMT siblings on one
+          # side whatever order the kernel numbers them in. Multi-broker runs read
+          # STRESS_BROKER_CPUSET to give Testcontainers brokers the same cores.
+          cpus="$(lscpu -p=CPU,CORE,SOCKET | python3 .github/scripts/stress_cpus.py --client-cores 2)"
+          eval "$cpus"
+          {
+            echo "BROKER_CPUS=$BROKER_CPUS"
+            echo "CLIENT_CPUS=$CLIENT_CPUS"
+            echo "STRESS_BROKER_CPUSET=$BROKER_CPUS"
+          } >> "$GITHUB_ENV"
+          echo "**CPU split:** brokers \`$BROKER_CPUS\`, client \`$CLIENT_CPUS\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Pin products and use identical comparison fixtures
         if: matrix.baseline_sha != ''
@@ -554,6 +571,8 @@ jobs:
         run: |
           # Broker pinned to its own cores (client under test gets the rest) and log
           # dir on tmpfs so neither broker CPU starvation nor disk I/O caps ingestion.
+          # Host networking: at several GB/s of loopback traffic, the bridge network
+          # and its published-port proxy add per-byte cost outside either client.
           # mode=1777: the Kafka image runs as a non-root user, which cannot write to
           # a default root-owned tmpfs mount.
           # KAFKA_LOG_INITIAL_TASK_DELAY_MS=1000 is load-bearing — without it the broker
@@ -562,7 +581,7 @@ jobs:
           docker run -d --name kafka \
             --cpuset-cpus="${BROKER_CPUS}" \
             --tmpfs /var/lib/kafka/data:rw,size=${BROKER_TMPFS},mode=1777 \
-            -p 9092:9092 \
+            --network host \
             -e KAFKA_HEAP_OPTS="${BROKER_HEAP}" \
             -e KAFKA_NODE_ID=1 \
             -e KAFKA_PROCESS_ROLES=broker,controller \
@@ -606,8 +625,8 @@ jobs:
           # lanes; retained topics, JVM state and broker caches cannot leak across phases.
           KAFKA_BOOTSTRAP_SERVERS: ${{ matrix.brokers == 1 && matrix.baseline_sha == '' && !startsWith(matrix.scenario, 'hosted-share') && 'localhost:9092' || '' }}
           # Multi-broker runs start brokers via Testcontainers from inside the client
-          # process; these apply the same core pinning and tmpfs as the docker run above.
-          STRESS_BROKER_CPUSET: ${{ env.BROKER_CPUS }}
+          # process; these and STRESS_BROKER_CPUSET (set with the core split) apply the
+          # same core pinning and tmpfs as the docker run above.
           STRESS_BROKER_TMPFS: ${{ env.BROKER_TMPFS }}
           STRESS_BROKER_HEAP: ${{ env.BROKER_HEAP }}
           PROFILE_MODE: ${{ github.event.inputs.profile_mode || 'off' }}
