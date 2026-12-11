@@ -581,6 +581,77 @@ class StressTrendTests(unittest.TestCase):
         )
         self.assertFalse(should_fail)
 
+    def test_separate_lane_job_is_its_own_vm_for_environment_shift(self):
+        runs = []
+        for index in range(1, 4):
+            runs.append(history_run(index, client="Confluent"))
+        previous = history_run(
+            4,
+            messages_per_second=700.0,
+            client="Confluent",
+            messagesPerSecondTrend="regression",
+        )
+        runs.append(previous)
+
+        _, updated, _ = evaluate_and_update(
+            {"version": 1, "runs": runs},
+            [
+                result(client="Confluent", messages_per_second=650.0),
+                result(client="Dekaf", messages_per_second=1_000.0),
+                result(client="Dekaf (3conn)", messages_per_second=1_500.0, laneJob="variants"),
+            ],
+            "2026-07-01T02:00:00Z",
+        )
+
+        current = updated["runs"][-1]
+        flagged = {
+            observation["client"]
+            for observation in current["results"]
+            if observation.get("environmentShiftSuspected")
+        }
+        # The full-run variants job (#5038) ran on another VM, so the paired
+        # lane's regressed control says nothing about it.
+        self.assertEqual({"Confluent", "Dekaf"}, flagged)
+        variants = next(item for item in current["results"] if item["client"] == "Dekaf (3conn)")
+        self.assertEqual("variants", variants["laneJob"])
+        # The series identity ignores the job, so the row continues the 3conn
+        # history recorded while the pass still shared the paired VM.
+        self.assertEqual(
+            _identity(result(client="Dekaf (3conn)")),
+            _identity(result(client="Dekaf (3conn)", laneJob="variants")),
+        )
+        self.assertNotEqual(
+            _pair_identity(result(client="Confluent")),
+            _pair_identity(result(client="Dekaf (3conn)", laneJob="variants")),
+        )
+
+    def test_suite_wide_host_shift_downgrades_separate_lane_job_regression(self):
+        runs = self.host_shift_runs()
+        for index, run in enumerate(runs, start=1):
+            run["results"].append(history_run(
+                index, messages_per_second=2_000_000.0, cpu_micros_per_message=0.7,
+                client="Dekaf (3conn)", laneJob="variants",
+                **({"messagesPerSecondTrend": "regression"} if index == 4 else {}),
+            )["results"][0])
+        results = self.host_shift_results(self.SHIFTED_PAIRED_LANES)
+        results.append(result(1_400_000.0, 0.7, client="Dekaf (3conn)", laneJob="variants"))
+
+        evaluations, _, should_fail = evaluate_and_update(
+            {"version": 1, "runs": runs}, results, "2026-11-23T08:29:33Z",
+        )
+
+        variants_rate = next(
+            item for item in evaluations
+            if item["scenario"].startswith("producer / Dekaf (3conn) /")
+            and item["metric"] == "messagesPerSecond"
+        )
+        # Without a same-VM control, a host-pool shift downgrades the variants
+        # job's repeated regression to a warning, like any unpaired lane.
+        self.assertTrue(variants_rate["repeatedRegression"])
+        self.assertTrue(variants_rate["environmentShiftSuspected"])
+        self.assertFalse(variants_rate["failureEligible"])
+        self.assertFalse(should_fail)
+
     # Subset of run 45138753885 (#4256): all six regressed controls, two stable
     # controls, and unpaired consumer-batch. The full run has one more stable
     # control in producer-roundtrip-steady.
@@ -969,6 +1040,37 @@ class StressTrendTests(unittest.TestCase):
         dekaf_throughput = client_metric(evaluations, "messagesPerSecond", "Dekaf")
         self.assertEqual(4, dekaf_throughput["baselineCount"])
         self.assertEqual("stable", dekaf_throughput["status"])
+
+    def test_newly_balanced_lanes_continue_their_single_order_history(self):
+        # #5045 moves these lanes from one alternating order to both orders per run.
+        for scenario, brokers in (("producer", 3), ("producer-acks-all", 3), ("consumer", 1)):
+            with self.subTest(scenario=scenario, brokers=brokers):
+                lane = {"scenario": scenario, "brokerCount": brokers}
+                runs = []
+                for index in range(1, 5):
+                    run = paired_history_run(index, 2449.0, 1414.0, **lane)
+                    run["results"][1].update(lane)
+                    runs.append(run)
+                samples = [{**sample, **lane} for sample in self.order_balanced_samples()]
+
+                evaluations, updated, should_fail = evaluate_and_update(
+                    {"version": 1, "runs": runs}, samples, "2026-07-01T02:00:00Z",
+                )
+
+                for client in ("Dekaf", "Confluent"):
+                    throughput = client_metric(evaluations, "messagesPerSecond", client)
+                    self.assertEqual(4, throughput["baselineCount"])
+                    self.assertEqual("stable", throughput["status"])
+                ratio = next(
+                    item for item in evaluations
+                    if item["metric"] == "messagesPerSecondControlRatio"
+                )
+                self.assertEqual(4, ratio["baselineCount"])
+                self.assertFalse(should_fail)
+                self.assertEqual(2, sum(
+                    1 for item in updated["runs"][-1]["results"]
+                    if item.get("orderBalancedAggregate")
+                ))
 
     def test_order_balanced_aggregate_regression_flags_and_fails_when_repeated(self):
         runs = [paired_history_run(i, 2449.0, 1414.0) for i in range(1, 5)]

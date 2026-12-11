@@ -396,6 +396,7 @@ public static class Program
             : null;
 
         var hostCpu = HostCpuInfo.Read();
+        string? laneJob = Environment.GetEnvironmentVariable("STRESS_LANE_JOB");
         var allResults = new StressTestResults
         {
             RunStartedAtUtc = runStartedAt,
@@ -411,6 +412,7 @@ public static class Program
             PairedSampleCount = pairedClientOrder is not null
                 ? ReadPositiveEnvironmentInteger("STRESS_PAIRED_SAMPLE_COUNT")
                 : null,
+            LaneJob = string.IsNullOrWhiteSpace(laneJob) ? null : laneJob.Trim(),
             Results = results
         };
 

@@ -1,11 +1,40 @@
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 from stress_timeout import VALIDATION_WARMUP_SECONDS, budget
+from test_fixed_worker_pool import bash_path, workflow_script
+
+
+def select_lanes(**overrides):
+    """Run the workflow's real lane selector and return the selected matrix entries."""
+    script = 'python3() { "$TEST_PYTHON" "$@"; }\n' + workflow_script("Select lanes for this run")
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / ".github/scripts").mkdir(parents=True)
+        shutil.copyfile(Path(__file__).with_name("stress_timeout.py"), root / ".github/scripts/stress_timeout.py")
+        (root / "workflow.sh").write_text(script, encoding="utf-8", newline="\n")
+        environment = dict(
+            os.environ, EVENT_NAME="workflow_dispatch", LANE="all", FULL_RUN="false",
+            GITHUB_REF="refs/heads/main", BASELINE_SHA="", FIXED_WORKER_THREADS="0",
+            DISPATCH_SHAPE="cheap", PROFILE_MODE="off", CONSUMER_FETCH_DIAGNOSTICS="false",
+            ADAPTIVE_CONNECTIONS="false", ABA_SECOND_CANDIDATE="false", DURATION_MINUTES="15",
+            PRODUCER_WARMUP_SECONDS="180", GITHUB_OUTPUT="output.txt",
+            TEST_PYTHON=Path(sys.executable).as_posix(),
+        )
+        environment.update(overrides)
+        completed = subprocess.run([bash_path(), "-e", "-o", "pipefail", "workflow.sh"], cwd=root,
+                                   env=environment, capture_output=True, encoding="utf-8", timeout=30)
+        if completed.returncode != 0:
+            raise AssertionError(completed.stdout + completed.stderr)
+        outputs = dict(line.split("=", 1) for line in (root / "output.txt").read_text().splitlines())
+        return json.loads(outputs["matrix"])["include"], outputs
 
 
 class StressTimeoutTests(unittest.TestCase):
@@ -25,7 +54,8 @@ class StressTimeoutTests(unittest.TestCase):
         ):
             with self.subTest(baseline=bool(baseline), segments=segments, warmup=warmup):
                 selected = subprocess.run(
-                    ["jq", "-c", "--arg", "keyed_shape", "scalar", "--arg", "lane", "outbox-1b", "--arg", "client", "dekaf",
+                    ["jq", "-c", "--arg", "full_run", "false",
+                     "--arg", "keyed_shape", "scalar", "--arg", "lane", "outbox-1b", "--arg", "client", "dekaf",
                      "--arg", "shape", "cheap", "--arg", "profile_mode", "off",
                      "--arg", "baseline_sha", baseline, "--argjson", "aba_segments", str(segments),
                      selection.group("filter")],
@@ -81,6 +111,75 @@ class StressTimeoutTests(unittest.TestCase):
                         budget({"include": [lane]}, 15, warmup)
                 else:
                     self.assertEqual(expected, budget({"include": [lane]}, 15, warmup)["include"][0]["timeout_minutes"])
+
+    @unittest.skipUnless(bash_path() and shutil.which("jq"), "bash and jq are required for lane selection")
+    def test_full_run_splits_dekaf_variants_into_their_own_jobs(self):
+        selected, outputs = select_lanes(FULL_RUN="true")
+        self.assertEqual("true", outputs["prebuilt_harness"])
+        variants = {item["lane"]: item for item in selected if item.get("variants_only")}
+        paired = {item["lane"]: item for item in selected if not item.get("variants_only")}
+        split = {"producer-1b", "producer-3b", "producer-idempotent-1b", "producer-idempotent-3b"}
+        self.assertEqual(split, set(variants))
+        self.assertEqual(12, len(paired))
+        for lane in split:
+            with self.subTest(lane=lane):
+                main, extra = paired[lane], variants[lane]
+                # The paired job keeps only the order-balanced Dekaf/Confluent samples.
+                self.assertEqual(("all", 2, False, False, ""), (
+                    main["client"], main["paired_samples"], main["run_3conn"],
+                    main["run_adaptive"], main["artifact_suffix"]))
+                self.assertEqual(4, main["producer_samples"])
+                self.assertNotIn("lane_job", main)
+                self.assertEqual(("dekaf", True, True, "variants", "-variants"), (
+                    extra["client"], extra["run_3conn"], extra["run_adaptive"],
+                    extra["lane_job"], extra["artifact_suffix"]))
+                self.assertEqual(2, extra["producer_samples"])
+                self.assertLess(extra["timeout_minutes"], main["timeout_minutes"])
+        # #5045: the 3-broker producer lanes and consumer-1b balance client order too.
+        for lane in ("producer-3b", "producer-idempotent-3b", "producer-acks-all-3b", "consumer-1b"):
+            with self.subTest(lane=lane):
+                self.assertEqual(2, paired[lane]["paired_samples"])
+                self.assertEqual(4, paired[lane]["producer_samples"])
+                self.assertGreaterEqual(paired[lane]["timeout_minutes"], 4 * (15 + 3 + 3.5) + 15)
+        names = [item["name"] for item in selected]
+        self.assertEqual(len(names), len(set(names)))
+        artifacts = [f'{item["scenario"]}-{item["brokers"]}{item.get("artifact_suffix", "")}' for item in selected]
+        self.assertEqual(len(artifacts), len(set(artifacts)))
+
+    @unittest.skipUnless(bash_path() and shutil.which("jq"), "bash and jq are required for lane selection")
+    def test_manual_dispatches_keep_variants_on_the_lane_vm(self):
+        for shape, control, adaptive in (("cheap-with-3conn", True, False), ("lane-default", True, True)):
+            with self.subTest(shape=shape):
+                selected, outputs = select_lanes(LANE="producer-3b", DISPATCH_SHAPE=shape)
+                self.assertEqual("true", outputs["prebuilt_harness"])
+                self.assertEqual(1, len(selected))
+                self.assertEqual((control, adaptive), (selected[0]["run_3conn"], selected[0]["run_adaptive"]))
+                self.assertNotIn("variants_only", selected[0])
+        selected, outputs = select_lanes(LANE="producer-3b", BASELINE_SHA="a" * 40)
+        self.assertEqual("false", outputs["prebuilt_harness"])
+        self.assertNotIn("variants_only", selected[0])
+
+    def test_variants_job_budgets_only_its_own_passes(self):
+        lane = dict(scenario="producer", client="dekaf", paired_samples=1, variants_only=True,
+                    run_3conn=True, run_adaptive=True, timeout_minutes=60)
+        actual = budget({"include": [lane]}, 15, 180)["include"][0]
+        self.assertEqual(2, actual["producer_samples"])
+        self.assertEqual(60, actual["timeout_minutes"])
+
+    def test_workflow_builds_harness_once_and_variants_skip_paired_samples(self):
+        workflow = (Path(__file__).resolve().parents[1] / "workflows/stress-tests.yml").read_text(encoding="utf-8")
+        build = workflow.split("  build-harness:\n", 1)[1].split("\n  stress-test:\n", 1)[0]
+        self.assertIn("runs-on: ubuntu-latest", build)
+        self.assertIn("if: needs.select-lanes.outputs.prebuilt_harness == 'true'", build)
+        self.assertIn("tar -czf stress-harness.tar.gz tools/Dekaf.StressTests/bin tools/Dekaf.StressTests/obj", build)
+        stress = workflow.split("\n  stress-test:\n", 1)[1].split("\n  generate-summary:\n", 1)[0]
+        self.assertIn("needs: [select-lanes, build-harness]", stress)
+        self.assertIn("needs.build-harness.result == 'skipped'", stress)
+        candidate = stress.split("      - name: Build Stress Tests (candidate)\n", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("if: matrix.baseline_sha != ''", candidate)
+        self.assertIn("STRESS_LANE_JOB: ${{ matrix.lane_job }}", stress)
+        self.assertIn('if [ "${{ matrix.variants_only }}" = "true" ]; then', stress)
+        self.assertIn("for (( sample = 1; sample <= paired_samples; sample++ )); do", stress)
 
     def test_workflow_outbox_lane_enables_regular_runtime_validation(self):
         workflow = (Path(__file__).resolve().parents[1] / "workflows/stress-tests.yml").read_text(encoding="utf-8")

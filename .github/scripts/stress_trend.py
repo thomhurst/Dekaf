@@ -237,9 +237,13 @@ def _lane_identity(result):
     """The lane a result ran on: scenario, broker count and workload shape, i.e. one VM.
 
     Client, client order and connection count are intentionally excluded: every
-    client, order and connection variant of a lane shares that VM.
+    client, order and connection variant of a lane's main job shares that VM.
+    Results from a separate job of the lane (laneJob, e.g. the full-run Dekaf
+    3conn/adaptive "variants" job) ran on another VM, so they form their own
+    lane: they never pair with the main job's Confluent control. Main-job
+    identities stay unchanged so stored control-lane records still match.
     """
-    return (
+    identity = (
         str(result.get("scenario", "unknown")).casefold(),
         result.get("brokerCount", 1),
         result.get("durationMinutes"),
@@ -248,6 +252,8 @@ def _lane_identity(result):
         _roundtrip_messages(result),
         result.get("roundTripSteadySeconds"),
     )
+    lane_job = result.get("laneJob")
+    return identity + (lane_job,) if lane_job else identity
 
 
 def _pair_identity(result):
@@ -329,6 +335,10 @@ def _identity_record(result):
     record["consumerSeedBatchSizeBytes"] = _consumer_seed_batch_size(result)
     record["consumerConnectionsPerBroker"] = _consumer_connections_per_broker(result)
     record["roundTripMessages"] = _roundtrip_messages(result)
+    # Not a series identity field: it locates the VM for _lane_identity when
+    # history runs are re-evaluated, without splitting the result's series.
+    if result.get("laneJob"):
+        record["laneJob"] = result["laneJob"]
     return record
 
 
@@ -670,6 +680,8 @@ def _lane_label(result):
     roundtrip_messages = _roundtrip_messages(result)
     if roundtrip_messages is not None:
         label += f" / {roundtrip_messages} messages"
+    if result.get("laneJob"):
+        label += f" / {result['laneJob']} job"
     return label
 
 

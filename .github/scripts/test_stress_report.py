@@ -63,6 +63,14 @@ class StressReportTests(unittest.TestCase):
         self.assertEqual(1, results[0]["pairedSampleIndex"])
         self.assertEqual(2, results[0]["pairedSampleCount"])
 
+    def test_result_envelope_propagates_lane_job(self):
+        envelope = {
+            "laneJob": "variants",
+            "results": [stress_result("Dekaf (3conn)", effective_rate=1400)],
+        }
+
+        self.assertEqual("variants", results_with_run_metadata(envelope)[0]["laneJob"])
+
     def test_producer_request_diagnostics_surface_per_broker_fragmentation(self):
         value = stress_result("Dekaf", effective_rate=1400)
         value["producerDeliveryDiagnostics"] = {
