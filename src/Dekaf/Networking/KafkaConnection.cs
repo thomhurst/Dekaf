@@ -1899,7 +1899,13 @@ public sealed partial class KafkaConnection :
         // _returnState prevents pooling until this completion frame exits. Producer
         // delivery sources still dispatch application continuations asynchronously.
         private ManualResetValueTaskSourceCore<TResponse> _core;
-        private readonly Action _pendingContinuation;
+        private static readonly Action<object?> s_completePendingResponse =
+            static state => ((PooledPipelinedResponse<TRequest, TResponse>)state!).CompletePendingResponse();
+
+        // Fetch and ShareFetch responses keep their buffer after parsing, so they cannot be
+        // parsed from the connection's receive buffer.
+        private static bool ParsesResponseInPlace =>
+            KafkaMessageMetadata<TRequest, TResponse>.ApiKey is not (ApiKey.Fetch or ApiKey.ShareFetch);
         private KafkaConnection? _connection;
         private PooledPendingRequest? _pending;
         private ValueTask<PooledResponseBuffer> _pendingTask;
@@ -1919,7 +1925,6 @@ public sealed partial class KafkaConnection :
 
         private PooledPipelinedResponse()
         {
-            _pendingContinuation = CompletePendingResponse;
         }
 
         internal static int ApproximatePoolCount => Volatile.Read(ref s_poolCount);
@@ -1985,14 +1990,13 @@ public sealed partial class KafkaConnection :
             }
 
             _pendingTask = pending.AsValueTask();
-            ValueTaskAwaiter<PooledResponseBuffer> awaiter = _pendingTask.GetAwaiter();
-            if (awaiter.IsCompleted)
+            if (_pendingTask.IsCompleted)
             {
                 CompletePendingResponse();
             }
             else
             {
-                awaiter.UnsafeOnCompleted(_pendingContinuation);
+                pending.OnCompletedInline(s_completePendingResponse, this, ParsesResponseInPlace);
             }
         }
 
@@ -3432,7 +3436,7 @@ public sealed partial class KafkaConnection :
                     break;
                 }
 
-                DispatchResponse(frame.CorrelationId, frame.Buffer, reservation: null);
+                DispatchResponse(frame.CorrelationId, frame.Buffer, reservation: null, frame.IsBufferedView);
             }
 
             // While loop exited normally (no exception thrown, so no catch block runs).
@@ -3525,7 +3529,7 @@ public sealed partial class KafkaConnection :
                     continue;
                 }
 
-                DispatchResponse(frame.CorrelationId, frame.Buffer, frame.Reservation);
+                DispatchResponse(frame.CorrelationId, frame.Buffer, frame.Reservation, isBufferedView: false);
             }
 
             if (cancellationToken.IsCancellationRequested)
@@ -3601,16 +3605,28 @@ public sealed partial class KafkaConnection :
         return new(ErrorCode.NetworkException, "Connection closed by remote peer (EOF)", isRetriable: true);
     }
 
+    /// <param name="isBufferedView">True when <paramref name="responseData"/> is a view over the
+    /// frame reader's receive buffer, valid only until the next frame is read. The view is parsed
+    /// in place when the pending request's continuation will consume it synchronously inside
+    /// <see cref="PooledPendingRequest.TryComplete(short, PooledResponseBuffer, IResponseMemoryReservation?)"/>;
+    /// otherwise it is copied into pooled storage first. Unknown and cancelled responses are
+    /// dropped without a copy.</param>
     private void DispatchResponse(
         int correlationId,
         PooledResponseBuffer responseData,
-        IResponseMemoryReservation? reservation)
+        IResponseMemoryReservation? reservation,
+        bool isBufferedView)
     {
         LogReceivedResponse(correlationId, responseData.Length);
 
         if (TryGetPendingRequest(correlationId, out PendingRequestEntry pending))
         {
             _hasReceivedResponse = true;
+            if (isBufferedView && !pending.Request.CanParseResponseInPlace(pending.Version))
+            {
+                responseData = _responseBufferPool.CopyToPooledBuffer(responseData.Data.Span);
+            }
+
             if (!pending.Request.TryComplete(pending.Version, responseData, reservation))
             {
                 responseData.Dispose();
@@ -6238,17 +6254,29 @@ internal sealed class ResponseBufferPool
     private const int SizeTierBytes = 1024 * 1024;
 
     /// <summary>
-    /// Default shared instance used by producers, admin clients, and connections
-    /// that don't have consumer-specific configuration.
+    /// Managed arrays retained per size bucket by the default pools. Every connection in the
+    /// process shares these buckets, so the depth covers copies that several connections hold
+    /// at the same time; a shallower bucket overflows and allocates under that load. Managed
+    /// response arrays are smaller than <see cref="NativeMemoryThresholdBytes"/>, which bounds
+    /// what a full bucket retains.
     /// </summary>
-    private const int DefaultManagedArraysPerBucket = 4;
+    private const int DefaultManagedArraysPerBucket = 32;
+
+    /// <summary>
+    /// Native buffers (large fetch-sized responses) retained by the default pools.
+    /// </summary>
+    private const int DefaultMaxRetainedNativeBuffers = 4;
 #if !NETSTANDARD2_0
     private const long NativeMemoryPressureRefreshMilliseconds = 1_000;
 #endif
+    /// <summary>
+    /// Default shared instance used by producers, admin clients, and connections
+    /// that don't have consumer-specific configuration.
+    /// </summary>
     internal static readonly ResponseBufferPool Default = new(
         DefaultMaxArrayLength,
         DefaultManagedArraysPerBucket,
-        maxRetainedNativeBuffers: DefaultManagedArraysPerBucket,
+        maxRetainedNativeBuffers: DefaultMaxRetainedNativeBuffers,
         monitorNativeMemoryPressure: true);
     // Native capacities are powers of two from the smallest one a native frame can need
     // (NativeMemoryThresholdBytes rounds up to 128 KiB) to 1 GiB. A larger frame gets an
@@ -6296,7 +6324,7 @@ internal sealed class ResponseBufferPool
         bool monitorNativeMemoryPressure = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(managedArraysPerBucket);
-        int nativeRetentionLimit = maxRetainedNativeBuffers ?? managedArraysPerBucket;
+        int nativeRetentionLimit = ResolveNativeRetentionLimit(managedArraysPerBucket, maxRetainedNativeBuffers);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(nativeRetentionLimit);
         MaxArrayLength = maxArrayLength;
         ManagedArraysPerBucket = managedArraysPerBucket;
@@ -6320,10 +6348,10 @@ internal sealed class ResponseBufferPool
         int? maxRetainedNativeBuffers = null)
     {
         int maxArrayLength = ComputeMaxArrayLength(fetchMaxBytes);
-        int nativeRetentionLimit = maxRetainedNativeBuffers ?? managedArraysPerBucket;
+        int nativeRetentionLimit = ResolveNativeRetentionLimit(managedArraysPerBucket, maxRetainedNativeBuffers);
         return maxArrayLength == DefaultMaxArrayLength
             && managedArraysPerBucket == DefaultManagedArraysPerBucket
-            && nativeRetentionLimit == DefaultManagedArraysPerBucket
+            && nativeRetentionLimit == DefaultMaxRetainedNativeBuffers
             ? Default
             : s_sharedPools.GetOrAdd(
                 (maxArrayLength, managedArraysPerBucket, nativeRetentionLimit),
@@ -6332,6 +6360,16 @@ internal sealed class ResponseBufferPool
                     configuration.ManagedArraysPerBucket,
                     configuration.MaxRetainedNativeBuffers,
                     monitorNativeMemoryPressure: true));
+    }
+
+    // An explicit managed depth also bounds native retention unless the caller sets it; the
+    // default managed depth keeps the shallower default native retention.
+    private static int ResolveNativeRetentionLimit(int managedArraysPerBucket, int? maxRetainedNativeBuffers)
+    {
+        return maxRetainedNativeBuffers
+            ?? (managedArraysPerBucket == DefaultManagedArraysPerBucket
+                ? DefaultMaxRetainedNativeBuffers
+                : managedArraysPerBucket);
     }
 
     internal static int ComputeMaxArrayLength(int fetchMaxBytes)
@@ -6351,6 +6389,17 @@ internal sealed class ResponseBufferPool
 
         long rounded = ((value + SizeTierBytes - 1) / SizeTierBytes) * SizeTierBytes;
         return rounded >= int.MaxValue ? int.MaxValue : (int)rounded;
+    }
+
+    /// <summary>
+    /// Copies a frame smaller than <see cref="NativeMemoryThresholdBytes"/> into a pooled array.
+    /// </summary>
+    internal PooledResponseBuffer CopyToPooledBuffer(ReadOnlySpan<byte> frame)
+    {
+        Debug.Assert(frame.Length < NativeMemoryThresholdBytes);
+        byte[] array = Pool.Rent(frame.Length);
+        frame.CopyTo(array);
+        return new PooledResponseBuffer(array, frame.Length, isPooled: true, pool: this);
     }
 
     internal NativeResponseBuffer RentNative(int minimumLength)
@@ -7023,6 +7072,8 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     private const int AdmissionWaiting = 1;
     private const int AdmissionTimeoutDeferred = 2;
 
+    private const int InPlaceResponseReady = 1;
+
     private ManualResetValueTaskSourceCore<PooledResponseBuffer> _core = new() { RunContinuationsAsynchronously = true };
     private short _responseHeaderVersion;
     private CancellationTokenRegistration _cancellationRegistration;
@@ -7041,6 +7092,9 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     private IResponseMemoryPool? _responseMemoryPool;
     private IResponseMemoryReservation? _responseMemoryReservation;
     private int _state; // High 16 bits = core version; low 16 bits = State*
+    // High 16 bits = core version; low 16 bits = InPlaceResponseReady once an inline
+    // continuation that parses without keeping the buffer is registered. 0 otherwise.
+    private int _inPlaceResponseState;
 
     /// <summary>
     /// Initializes the request for a new operation.
@@ -7066,6 +7120,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         _core.RunContinuationsAsynchronously = runContinuationsAsynchronously;
         _state = CreateState(_core.Version, StatePending);
         _admissionState = CreateState(_core.Version, AdmissionIdle);
+        _inPlaceResponseState = 0;
 
         // Register for cancellation if the token can be cancelled. The callback only
         // completes this request, so it does not need the caller's ExecutionContext.
@@ -7236,6 +7291,38 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
 
         responseMemoryPool = _responseMemoryPool;
         return true;
+    }
+
+    /// <summary>
+    /// Registers an internal continuation without capturing a scheduling or execution context.
+    /// With <see cref="Initialize"/>'s <c>runContinuationsAsynchronously: false</c>, completion
+    /// then runs the continuation synchronously. When <paramref name="parsesResponseInPlace"/> is
+    /// true, the continuation must finish with the response buffer before it returns, and
+    /// <see cref="CanParseResponseInPlace"/> reports true from the moment it is registered.
+    /// </summary>
+    internal void OnCompletedInline(Action<object?> continuation, object state, bool parsesResponseInPlace)
+    {
+        short version = _core.Version;
+        bool inPlace = parsesResponseInPlace && !_core.RunContinuationsAsynchronously;
+        _core.OnCompleted(continuation, state, version, ValueTaskSourceOnCompletedFlags.None);
+
+        // Publish only after the continuation is registered: a completion that observes this
+        // flag also observes the registration and runs the continuation inside TryComplete.
+        // A completion that wins the race sees no flag and copies the response.
+        if (inPlace)
+        {
+            Volatile.Write(ref _inPlaceResponseState, CreateState(version, InPlaceResponseReady));
+        }
+    }
+
+    /// <summary>
+    /// True when completing this request version runs a registered continuation synchronously
+    /// that releases the response buffer before <see cref="TryComplete(short, PooledResponseBuffer, IResponseMemoryReservation?)"/>
+    /// returns, so a transient view over a receive buffer can be passed instead of a copy.
+    /// </summary>
+    internal bool CanParseResponseInPlace(short expectedVersion)
+    {
+        return Volatile.Read(ref _inPlaceResponseState) == CreateState(expectedVersion, InPlaceResponseReady);
     }
 
     public IResponseMemoryReservation? TakeResponseMemoryReservation()
@@ -7485,6 +7572,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         _maxDecompressedBatchBytes = RecordBatch.DefaultMaxDecompressedBatchBytes;
         _responseMemoryPool = null;
         Interlocked.Exchange(ref _responseMemoryReservation, null)?.Dispose();
+        _inPlaceResponseState = 0;
 
         // Reset the core for reuse
         _core.Reset();

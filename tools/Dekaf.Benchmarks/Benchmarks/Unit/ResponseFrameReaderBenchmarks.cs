@@ -17,6 +17,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// The source stream serves pre-built frames in 64KB slices, mimicking socket receive sizes.
 /// Steady-state reads should be allocation-free: frames that complete synchronously never
 /// box the async state machine, and payload arrays come from the response buffer pool.
+/// Small frames that are complete in the receive buffer are returned as views over it, with
+/// no rental or copy; only frames that straddle a receive boundary use the pool.
 /// </summary>
 [MemoryDiagnoser]
 [ShortRunJob]
@@ -114,7 +116,10 @@ public class ResponseFrameReaderBenchmarks
         _memoryPool.Dispose();
     }
 
-    [Benchmark]
+    /// <summary>
+    /// Producer-ack-like frames, reported per frame.
+    /// </summary>
+    [Benchmark(OperationsPerInvoke = 10_000)]
     public async Task<long> SmallFrames_100B()
     {
         return await ReadAllFramesAsync(_smallFramesStream, _smallFramesReader, _smallFrameCount);
