@@ -341,6 +341,138 @@ public class SnappyCompressionCodecTests
         await Assert.That(failures).IsEqualTo(0);
     }
 
+    [Test]
+    public async Task Compress_DestinationWithRoomForTheOutput_DoesNotAskForTheWorstCase()
+    {
+        var codec = new SnappyCompressionCodec();
+        byte[] original = Encoding.UTF8.GetBytes(new string('C', 64 * 1024));
+        var destination = new RecordingBufferWriter(capacity: 8192);
+
+        codec.Compress(new ReadOnlySequence<byte>(original), destination);
+
+        await Assert.That(destination.LargestSizeHint).IsLessThan(Snappier.Snappy.GetMaxCompressedLength(original.Length));
+        await Assert.That(destination.Grows).IsEqualTo(0);
+        await Assert.That(Decompress(codec, destination.WrittenMemory)).IsEquivalentTo(original);
+    }
+
+    [Test]
+    public async Task Compress_DestinationTooSmallForTheOutput_FallsBackToTheWorstCase()
+    {
+        var codec = new SnappyCompressionCodec(blockSize: 4096);
+        byte[] original = new byte[3 * 4096];
+        new Random(4960).NextBytes(original);
+        var roomy = new ArrayBufferWriter<byte>(64 * 1024);
+        var destination = new RecordingBufferWriter(capacity: 32);
+
+        codec.Compress(new ReadOnlySequence<byte>(original), roomy);
+        codec.Compress(new ReadOnlySequence<byte>(original), destination);
+
+        int worstCase = 4 + Snappier.Snappy.GetMaxCompressedLength(4096);
+        await Assert.That(destination.LargestSizeHint).IsEqualTo(worstCase);
+        await Assert.That(destination.WrittenMemory.ToArray()).IsEquivalentTo(roomy.WrittenSpan.ToArray());
+        await Assert.That(Decompress(codec, destination.WrittenMemory)).IsEquivalentTo(original);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Decompress_SingleSegment_AsksForEachBlocksDeclaredLength(bool xerial)
+    {
+        byte[] original = Encoding.UTF8.GetBytes(new string('D', 10_000));
+        byte[] compressed;
+        if (xerial)
+        {
+            var compressedBuffer = new ArrayBufferWriter<byte>();
+            new SnappyCompressionCodec(blockSize: 4000).Compress(new ReadOnlySequence<byte>(original), compressedBuffer);
+            compressed = compressedBuffer.WrittenSpan.ToArray();
+        }
+        else
+        {
+            compressed = new byte[Snappier.Snappy.GetMaxCompressedLength(original.Length)];
+            compressed = compressed.AsSpan(0, Snappier.Snappy.Compress(original, compressed)).ToArray();
+        }
+
+        var destination = new RecordingBufferWriter(capacity: 1);
+
+        new SnappyCompressionCodec().Decompress(new ReadOnlySequence<byte>(compressed), destination);
+
+        int[] expectedHints = xerial ? [4000, 4000, 2000] : [10_000];
+        await Assert.That(destination.SizeHints).IsEquivalentTo(expectedHints);
+        await Assert.That(destination.WrittenMemory.ToArray()).IsEquivalentTo(original);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Decompress_BlockPastTheWriterLimit_FailsBeforeAskingForIt(bool multiSegment)
+    {
+        const int Limit = 6000;
+        byte[] original = new byte[3 * 4000];
+        var compressedBuffer = new ArrayBufferWriter<byte>();
+        var codec = new SnappyCompressionCodec(blockSize: 4000);
+        codec.Compress(new ReadOnlySequence<byte>(original), compressedBuffer);
+        byte[] compressed = compressedBuffer.WrittenSpan.ToArray();
+        var pool = new RecordingArrayPool();
+        using var destination = DetachableBufferWriter.Rent(pool, 16, Limit);
+
+        await Assert.That(() => codec.Decompress(Sequence(compressed, multiSegment), destination))
+            .Throws<BufferLimitExceededException>();
+
+        await Assert.That(destination.LimitExceeded).IsTrue();
+        await Assert.That(destination.WrittenSpan.Length).IsEqualTo(4000);
+        if (!multiSegment)
+        {
+            await Assert.That(pool.LargestRent).IsLessThanOrEqualTo(Limit);
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Decompress_MalformedXerialFraming_ThrowsTheSameErrorForBothLayouts(bool multiSegment)
+    {
+        var codec = new SnappyCompressionCodec();
+        var compressedBuffer = new ArrayBufferWriter<byte>();
+        codec.Compress(new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(new string('M', 1000))), compressedBuffer);
+        byte[] valid = compressedBuffer.WrittenSpan.ToArray();
+
+        byte[] negativeSize = valid.ToArray();
+        BinaryPrimitives.WriteInt32BigEndian(negativeSize.AsSpan(16), -1);
+        byte[] truncated = valid.AsSpan(0, valid.Length - 1).ToArray();
+        byte[] trailing = [.. valid, 0, 0];
+        byte[] corrupt = valid.ToArray();
+        corrupt[20] = 0xFF; // First byte of the block's uncompressed-length varint, now unterminated.
+        corrupt[21] = 0xFF;
+        corrupt[22] = 0xFF;
+        corrupt[23] = 0xFF;
+        corrupt[24] = 0xFF;
+
+        await AssertInvalid(negativeSize, "Invalid block size in xerial-snappy data.");
+        await AssertInvalid(truncated, "Truncated xerial-snappy block.");
+        await AssertInvalid(trailing, "Trailing data after last xerial-snappy block.");
+        await Assert.That(() => codec.Decompress(Sequence(corrupt, multiSegment), new ArrayBufferWriter<byte>()))
+            .ThrowsExactly<InvalidDataException>();
+
+        async Task AssertInvalid(byte[] payload, string message)
+        {
+            await Assert.That(() => codec.Decompress(Sequence(payload, multiSegment), new ArrayBufferWriter<byte>()))
+                .ThrowsExactly<InvalidDataException>()
+                .WithMessage(message);
+        }
+    }
+
+    private static byte[] Decompress(SnappyCompressionCodec codec, ReadOnlyMemory<byte> compressed)
+    {
+        var decompressed = new ArrayBufferWriter<byte>();
+        codec.Decompress(new ReadOnlySequence<byte>(compressed), decompressed);
+        return decompressed.WrittenSpan.ToArray();
+    }
+
+    private static ReadOnlySequence<byte> Sequence(byte[] payload, bool multiSegment)
+    {
+        return multiSegment ? CreateMultiSegmentSequence(payload, 3) : new ReadOnlySequence<byte>(payload);
+    }
+
     private static ReadOnlySequence<byte> CreateMultiSegmentSequence(byte[] payload, int splitAt = -1)
     {
         return payload.Length < 2
@@ -362,6 +494,72 @@ public class SnappyCompressionCodecTests
         }
 
         return blocks;
+    }
+
+    private sealed class RecordingArrayPool : ArrayPool<byte>
+    {
+        public int LargestRent
+        {
+            get; private set;
+        }
+
+        public override byte[] Rent(int minimumLength)
+        {
+            LargestRent = Math.Max(LargestRent, minimumLength);
+            return new byte[minimumLength];
+        }
+
+        public override void Return(byte[] array, bool clearArray = false)
+        {
+        }
+    }
+
+    // Hands out exactly the free space it has, growing only to the size hint, and records each hint.
+    private sealed class RecordingBufferWriter(int capacity) : IBufferWriter<byte>
+    {
+        private byte[] _buffer = new byte[capacity];
+        private int _written;
+
+        public List<int> SizeHints
+        {
+            get;
+        } = [];
+
+        public int LargestSizeHint => SizeHints.Count == 0 ? 0 : SizeHints.Max();
+
+        public int Grows
+        {
+            get; private set;
+        }
+
+        public ReadOnlyMemory<byte> WrittenMemory => _buffer.AsMemory(0, _written);
+
+        public void Advance(int count)
+        {
+            _written += count;
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            Ensure(sizeHint);
+            return _buffer.AsMemory(_written);
+        }
+
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            Ensure(sizeHint);
+            return _buffer.AsSpan(_written);
+        }
+
+        private void Ensure(int sizeHint)
+        {
+            SizeHints.Add(sizeHint);
+            if (_buffer.Length - _written < Math.Max(sizeHint, 1))
+            {
+                Grows++;
+                Array.Resize(ref _buffer, _written + Math.Max(sizeHint, 1));
+            }
+        }
     }
 
     private sealed class InvalidOperationBufferWriter(InvalidOperationException exception) : IBufferWriter<byte>
