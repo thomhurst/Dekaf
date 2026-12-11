@@ -258,6 +258,63 @@ public sealed class SingleLockAdmissionAppendTests
     }
 
     [Test]
+    public async Task QueuedAppend_ReclaimsLease_ChargedButNotYetTakenByItsBatch()
+    {
+        // Another partition's append queues for BufferMemory while a lease chunk is charged but
+        // its batch has not taken it yet. The queued append must still reclaim that lease once
+        // the batch takes it, not wait for the batch to seal (linger is 60 s).
+        const int BufferMemory = 16_384;
+        RecordAccumulator accumulator = CreateAccumulator(
+            CreateOptions(capOverride: 1_000_000, batchSize: BufferMemory, bufferMemory: BufferMemory));
+        byte[] small = new byte[100];
+        Task<bool>? queuedAppend = null;
+
+        try
+        {
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            long smallRecordSize = accumulator.BufferedBytes;
+            long overhead = smallRecordSize - small.Length;
+
+            accumulator.AfterBufferLeaseChunkReservedForTest = () =>
+            {
+                accumulator.AfterBufferLeaseChunkReservedForTest = null;
+
+                // Fits beside the two records, but not beside their batch's unused lease.
+                long withLease = accumulator.BufferedBytes;
+                long unusedLease = withLease - (2 * smallRecordSize);
+                byte[] large = new byte[BufferMemory - withLease + (unusedLease / 2) - overhead];
+                long drainEntries = accumulator.PendingAppendDrainEntryCountForTest;
+                queuedAppend = Task.Run(() => AppendSpansAsync(accumulator, large, partition: 1).AsTask());
+
+                SpinWait.SpinUntil(() => accumulator.PendingAppendCountForTest == 1, TimeSpan.FromSeconds(10));
+
+                // Give the queued append time to finish its reclaim attempt while this thread
+                // still holds the partition lock. A reclaim that scans waits for the lock and
+                // never gets this far, so this wait elapses.
+                SpinWait.SpinUntil(
+                    () => accumulator.PendingAppendDrainEntryCountForTest != drainEntries,
+                    TimeSpan.FromSeconds(1));
+            };
+
+            await Assert.That(await AppendSpansAsync(accumulator, small)).IsTrue();
+            await Assert.That(queuedAppend is not null).IsTrue();
+            await Assert.That(await queuedAppend!.WaitAsync(TimeSpan.FromSeconds(10))).IsTrue();
+            await Assert.That(accumulator.BufferedBytes).IsLessThanOrEqualTo(BufferMemory);
+
+            await SealAllAsync(accumulator);
+            List<ReadyBatch> batches = DrainAll(accumulator);
+            await Assert.That(CountRecords(batches)).IsEqualTo(3);
+            RetireAll(accumulator, batches);
+            await Assert.That(accumulator.BufferedBytes).IsEqualTo(0);
+        }
+        finally
+        {
+            accumulator.AfterBufferLeaseChunkReservedForTest = null;
+            await accumulator.DisposeAsync();
+        }
+    }
+
+    [Test]
     public async Task FastPath_WithMaxBufferedRecords_ReservesBufferMemoryPerRecord()
     {
         // MaxBufferedRecords needs a record slot per record, so the batch takes no lease.

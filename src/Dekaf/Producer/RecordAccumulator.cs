@@ -1558,8 +1558,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     private const int MaximumBufferLeaseBytes = 64 * 1024;
     private const int MinimumBufferLeaseShareDivisor = 16;
 
-    // 1 once a chunk was granted since the last ReclaimBufferLeases scan, so an append that
-    // queues for BufferMemory scans the open batches only when one may hold a lease.
+    // 1 once a chunk may have been granted since the last ReclaimBufferLeases scan (set before
+    // the charge), so an append that queues for BufferMemory scans the open batches only when
+    // one may hold a lease.
     private int _bufferLeasesMayBeOutstanding;
 
     /// <summary>
@@ -1841,6 +1842,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// <summary>Runs inside a failed <see cref="TryReserveMemory"/> while its BufferMemory charge
     /// is still visible, before the rollback.</summary>
     internal Action? BeforeFailedReservationRollbackForTest;
+    /// <summary>Runs under the partition lock right after a BufferMemory lease chunk was
+    /// charged, before the batch takes it.</summary>
+    internal Action? AfterBufferLeaseChunkReservedForTest;
 
     /// <summary>
     /// AppContext switch that enables test hooks placed on per-record paths (for example
@@ -10010,15 +10014,29 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         int chunk = (int)Math.Min(
             Math.Min(MaximumBufferLeaseBytes, 2 * remainingCapacity),
             (long)Math.Min(maxBufferMemory / shareDivisor, MaximumBufferLeaseBytes));
-        // Appends queued for BufferMemory come first: a new chunk would take bytes they wait for.
-        if (chunk > recordSize && _pendingAppends.IsEmpty && TryReserveMemory(chunk))
+        // Appends queued for BufferMemory come first: a chunk would take bytes they wait for.
+        if (chunk > recordSize && _pendingAppends.IsEmpty)
         {
+            // Publish the flag before the final queue check and the charge. An append that
+            // queues after that check then reads the flag in ReclaimBufferLeases and scans this
+            // partition, waiting for its lock until this batch has taken the chunk; publishing
+            // after the charge let it skip the scan and wait for the batch to seal. The exchange
+            // fences the flag store from the queue read; the enqueue side fences with its own
+            // exchange. A flag left set by a chunk not granted costs one extra scan.
             if (Volatile.Read(ref _bufferLeasesMayBeOutstanding) == 0)
             {
-                Volatile.Write(ref _bufferLeasesMayBeOutstanding, 1);
+                Interlocked.Exchange(ref _bufferLeasesMayBeOutstanding, 1);
             }
 
-            return chunk;
+            if (_pendingAppends.IsEmpty && TryReserveMemory(chunk))
+            {
+                if (s_perRecordTestHooks)
+                {
+                    AfterBufferLeaseChunkReservedForTest?.Invoke();
+                }
+
+                return chunk;
+            }
         }
 
         return TryReserveMemory(recordSize) ? recordSize : 0;
@@ -10038,8 +10056,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool ReclaimBufferLeases()
     {
-        if (Volatile.Read(ref _bufferLeasesMayBeOutstanding) == 0
-            || Interlocked.Exchange(ref _bufferLeasesMayBeOutstanding, 0) == 0)
+        // A full-fence exchange, not a read first: it orders the caller's enqueue before this
+        // read of the flag (ReserveBufferLeaseUnderLock fences the other side).
+        if (Interlocked.Exchange(ref _bufferLeasesMayBeOutstanding, 0) == 0)
         {
             return false;
         }
