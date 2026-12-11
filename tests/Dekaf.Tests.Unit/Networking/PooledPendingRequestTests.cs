@@ -73,14 +73,15 @@ public class PooledPendingRequestTests
         var pool = new PendingRequestPool();
         PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
-        using var timeout = new CancellationTokenSource();
-        request.RegisterCancellation(timeout.Token, CancellationToken.None);
+        request.ArmDeadline(deadlineTimestamp: 1, CancellationToken.None);
         short version = request.Version;
         ValueTask<PooledResponseBuffer> response = request.AsValueTask();
 
         await Assert.That(request.TryBeginAdmissionWait(version)).IsTrue();
-        await timeout.CancelAsync();
+        request.ClearDeadline();
+        request.OnDeadlineExpired(version);
         await Assert.That(response.IsCompleted).IsFalse();
+        await Assert.That(request.TimedOut).IsFalse();
 
         request.EndAdmissionWait(version);
         var buffer = new PooledResponseBuffer([0, 0, 0, 1, 10], length: 5, isPooled: false);
@@ -100,19 +101,18 @@ public class PooledPendingRequestTests
         PooledPendingRequest request = pool.Rent();
         using var caller = new CancellationTokenSource();
         request.Initialize(responseHeaderVersion: 0, caller.Token, registerCancellation: false);
-        using var timeout = new CancellationTokenSource();
-        using CancellationTokenRegistration link = caller.Token.Register(static state => ((CancellationTokenSource)state!).Cancel(), timeout);
-        request.RegisterCancellation(timeout.Token, caller.Token);
+        request.ArmDeadline(deadlineTimestamp: 1, caller.Token);
         ValueTask<PooledResponseBuffer> response = request.AsValueTask();
 
         await Assert.That(request.TryBeginAdmissionWait(request.Version)).IsTrue();
-        await timeout.CancelAsync();
+        request.OnDeadlineExpired(request.Version);
         await Assert.That(response.IsCompleted).IsFalse();
 
         await caller.CancelAsync();
 
         OperationCanceledException? thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await response);
         await Assert.That(thrown!.CancellationToken).IsEqualTo(caller.Token);
+        await Assert.That(request.TimedOut).IsFalse();
         request.DisposeRegistration();
         pool.Return(request);
     }
@@ -124,15 +124,14 @@ public class PooledPendingRequestTests
         PooledPendingRequest request = pool.Rent();
         using var caller = new CancellationTokenSource();
         request.Initialize(responseHeaderVersion: 0, caller.Token, registerCancellation: false);
-        using var timeout = new CancellationTokenSource();
-        using CancellationTokenRegistration link = caller.Token.Register(static state => ((CancellationTokenSource)state!).Cancel(), timeout);
-        request.RegisterCancellation(timeout.Token, caller.Token);
+        request.ArmDeadline(deadlineTimestamp: 1, caller.Token);
         ValueTask<PooledResponseBuffer> response = request.AsValueTask();
 
         await Assert.That(request.TryBeginAdmissionWait(request.Version)).IsTrue();
         await caller.CancelAsync();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(async () => await response);
+        OperationCanceledException? thrown = await Assert.ThrowsAsync<OperationCanceledException>(async () => await response);
+        await Assert.That(thrown!.CancellationToken).IsEqualTo(caller.Token);
         request.DisposeRegistration();
         pool.Return(request);
     }
@@ -143,16 +142,16 @@ public class PooledPendingRequestTests
         var pool = new PendingRequestPool();
         PooledPendingRequest request = pool.Rent();
         request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
-        using var timeout = new CancellationTokenSource();
-        request.RegisterCancellation(timeout.Token, CancellationToken.None);
+        request.ArmDeadline(deadlineTimestamp: 1, CancellationToken.None);
         short version = request.Version;
         ValueTask<PooledResponseBuffer> response = request.AsValueTask();
 
         await Assert.That(request.TryBeginAdmissionWait(version)).IsTrue();
         request.EndAdmissionWait(version);
-        await timeout.CancelAsync();
+        request.OnDeadlineExpired(version);
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await response);
+        await Assert.That(request.TimedOut).IsTrue();
         request.DisposeRegistration();
         pool.Return(request);
     }
@@ -170,17 +169,79 @@ public class PooledPendingRequestTests
 
         PooledPendingRequest reused = pool.Rent();
         await Assert.That(reused).IsSameReferenceAs(request);
-        using var timeout = new CancellationTokenSource();
         reused.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
-        reused.RegisterCancellation(timeout.Token, CancellationToken.None);
+        reused.ArmDeadline(deadlineTimestamp: 1, CancellationToken.None);
         ValueTask<PooledResponseBuffer> response = reused.AsValueTask();
 
         await Assert.That(reused.TryBeginAdmissionWait(staleVersion)).IsFalse();
-        await timeout.CancelAsync();
+        reused.OnDeadlineExpired(reused.Version);
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await response);
         reused.DisposeRegistration();
         pool.Return(reused);
+    }
+
+    [Test]
+    public async Task OnDeadlineExpired_StaleVersion_DoesNotExpireReusedRequest()
+    {
+        var pool = new PendingRequestPool(maxPoolSize: 1);
+        PooledPendingRequest request = pool.Rent();
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        short staleVersion = request.Version;
+        request.TrySetCanceled();
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask());
+        pool.Return(request);
+
+        PooledPendingRequest reused = pool.Rent();
+        await Assert.That(reused).IsSameReferenceAs(request);
+        reused.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        reused.ArmDeadline(deadlineTimestamp: 42, CancellationToken.None);
+        ValueTask<PooledResponseBuffer> response = reused.AsValueTask();
+
+        reused.OnDeadlineExpired(staleVersion);
+
+        await Assert.That(response.IsCompleted).IsFalse();
+        await Assert.That(reused.TimedOut).IsFalse();
+        await Assert.That(reused.DeadlineTimestamp).IsEqualTo(42);
+        reused.TrySetCanceled();
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await response);
+        reused.DisposeRegistration();
+        pool.Return(reused);
+    }
+
+    [Test]
+    public async Task PoolReturn_ResetsDeadlineAndTimedOut()
+    {
+        var pool = new PendingRequestPool(maxPoolSize: 1);
+        PooledPendingRequest request = pool.Rent();
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        request.ArmDeadline(deadlineTimestamp: 42, CancellationToken.None);
+        request.OnDeadlineExpired(request.Version);
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask());
+        await Assert.That(request.TimedOut).IsTrue();
+        pool.Return(request);
+
+        PooledPendingRequest reused = pool.Rent();
+        await Assert.That(reused).IsSameReferenceAs(request);
+        await Assert.That(reused.TimedOut).IsFalse();
+        await Assert.That(reused.DeadlineTimestamp).IsEqualTo(0);
+        pool.Return(reused);
+    }
+
+    [Test]
+    public async Task DisposeRegistration_ClearsDeadline()
+    {
+        var pool = new PendingRequestPool();
+        PooledPendingRequest request = pool.Rent();
+        request.Initialize(responseHeaderVersion: 0, CancellationToken.None, registerCancellation: false);
+        request.ArmDeadline(deadlineTimestamp: 42, CancellationToken.None);
+
+        request.DisposeRegistration();
+
+        await Assert.That(request.DeadlineTimestamp).IsEqualTo(0);
+        request.TrySetCanceled();
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await request.AsValueTask());
+        pool.Return(request);
     }
 
     [Test]

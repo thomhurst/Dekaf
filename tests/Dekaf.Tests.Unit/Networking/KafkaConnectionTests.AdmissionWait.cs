@@ -278,17 +278,20 @@ public sealed partial class KafkaConnectionTests
         const int AdmissionTimeoutDeferred = 2;
         PooledPendingRequest request = GetPendingRequest(connection, correlationId);
 
-        // The broker can read a request before the sender registers its timeout. Until then the
-        // request holds the caller's token, which must not be cancelled here.
-        CancellationToken timeoutToken;
-        while ((timeoutToken = GetPendingRequestField<CancellationToken>(request, "_cancellationToken"))
-            == GetPendingRequestField<CancellationToken>(request, "_callerCancellationToken"))
+        // The broker can read a request before the sender arms its deadline. Until then the
+        // connection's timeout timer has nothing to expire.
+        while (request.DeadlineTimestamp == 0)
         {
             await ThrowIfCompletedAsync(response);
             await Task.Delay(1, cancellationToken);
         }
 
-        AdminDeadline.Expire(timeoutToken);
+        // Move the deadline into the past and run the connection's deadline scan, as its
+        // timeout timer would once the request timeout elapsed.
+        typeof(PooledPendingRequest).GetField("_deadlineTimestamp", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(request, 1L);
+        typeof(KafkaConnection).GetMethod("ExpireRequestDeadlines", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(connection, [Stopwatch.GetTimestamp()]);
         while ((GetPendingRequestField<int>(request, "_admissionState") & 0xffff) != AdmissionTimeoutDeferred)
         {
             await ThrowIfCompletedAsync(response);

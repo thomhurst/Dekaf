@@ -16,7 +16,7 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// <summary>
 /// Measures one small pipelined request/response round trip. The public baseline retains
 /// its compatibility <see cref="Task{TResult}"/> adapter; the producer path consumes the
-/// pooled response source directly.
+/// pooled response source directly, with and without a cancelable caller token.
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 3)]
@@ -206,6 +206,23 @@ public class PipelinedResponseAllocationBenchmarks
             .SendPipelinedAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
                 CreateRequest(),
                 apiVersion: 3).ConfigureAwait(false);
+        ApiVersionsResponse parsed = await response.AsValueTask().ConfigureAwait(false);
+        return parsed.ErrorCode;
+    }
+
+    /// <summary>
+    /// The producer path with a cancelable caller token that never fires, as the producer and
+    /// consumer pass their lifetime tokens. Covers the per-request caller registration and the
+    /// connection-owned request timeout.
+    /// </summary>
+    [Benchmark]
+    public async ValueTask<ErrorCode> PooledProducerPathCancelableToken()
+    {
+        PipelinedResponse<ApiVersionsResponse> response = await ((IKafkaPipelinedWriteCompletionConnection)_connection)
+            .SendPipelinedAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
+                CreateRequest(),
+                apiVersion: 3,
+                _serverCancellation.Token).ConfigureAwait(false);
         ApiVersionsResponse parsed = await response.AsValueTask().ConfigureAwait(false);
         return parsed.ErrorCode;
     }
