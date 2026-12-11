@@ -361,6 +361,31 @@ public sealed class FetchSessionHandlerTests
         await Assert.That(topic).IsEqualTo("topic-a");
     }
 
+    [Test]
+    public async Task Build_TopicIdentifiedOnlyById_KeysSessionByMetadataName()
+    {
+        var topicId = Guid.NewGuid();
+        ClusterMetadata metadata = Metadata("topic-a", topicId);
+        var handler = new FetchSessionHandler();
+        List<FetchRequestTopic> topics =
+        [
+            new FetchRequestTopic
+            {
+                TopicId = topicId,
+                Partitions = [new FetchRequestPartition { Partition = 0, FetchOffset = 100, PartitionMaxBytes = 1024 }]
+            }
+        ];
+
+        handler.BuildFromSnapshot(topics, metadata.CaptureSnapshot());
+        handler.HandleResponse(Response(sessionId: 42));
+
+        FetchSessionBuildResult unchanged = handler.BuildFromSnapshot(topics, metadata.CaptureSnapshot());
+
+        await Assert.That(unchanged.IsFull).IsFalse();
+        await Assert.That(unchanged.Topics).IsEmpty();
+        await Assert.That(unchanged.ForgottenTopicsData).IsNull();
+    }
+
     private static string Describe(IReadOnlyList<FetchRequestTopic> topics)
     {
         return string.Join(',', topics.SelectMany(static topic => topic.Partitions.Select(

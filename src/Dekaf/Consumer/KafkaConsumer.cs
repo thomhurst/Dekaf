@@ -1862,6 +1862,9 @@ internal static class ConsumerFetchPools
     /// built in it reinitializes them instead of allocating new ones. A list is returned only
     /// after its request has been written, and the entries belong to the list alone: the fetch
     /// session handler keeps references to them only until its next build.
+    /// Add entries to a rented list only through <see cref="AddFetchRequestTopic"/> or
+    /// <see cref="AddFetchRequestPartition"/>: a plain <c>Add</c> of another object would leave the
+    /// recycled entry for that index to be reinitialized while another request still uses it.
     /// </summary>
     internal sealed class RecyclingList<T> : List<T>
         where T : class
