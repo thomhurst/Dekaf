@@ -6,7 +6,7 @@ namespace Dekaf.Protocol.Messages;
 public sealed class AddOffsetsToTxnResponse : IKafkaResponse
 {
     public static ApiKey ApiKey => ApiKey.AddOffsetsToTxn;
-    public static short LowestSupportedVersion => 3;
+    public static short LowestSupportedVersion => 0;
     public static short HighestSupportedVersion => 4;
 
     /// <summary>
@@ -30,7 +30,10 @@ public sealed class AddOffsetsToTxnResponse : IKafkaResponse
         int throttleTimeMs = reader.ReadInt32();
         var errorCode = (ErrorCode)reader.ReadInt16();
 
-        reader.SkipTaggedFields();
+        if (AddOffsetsToTxnRequest.IsFlexibleVersion(version))
+        {
+            reader.SkipTaggedFields();
+        }
 
         return new AddOffsetsToTxnResponse
         {
