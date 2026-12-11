@@ -574,6 +574,14 @@ def workload_label(results):
     return workload
 
 
+def host_cpu_label(result):
+    """The host CPU a result ran on, or None when the result does not record it."""
+    model = result.get('hostCpuModel')
+    if not model:
+        return None
+    return f"{model} (L3 {result.get('hostL3CacheSize') or 'unknown'})"
+
+
 def format_throughput_table(results, title, include_ratio=False):
     """Generate a markdown throughput table for a single scenario group.
 
@@ -589,12 +597,21 @@ def format_throughput_table(results, title, include_ratio=False):
 
     lines.extend(format_order_balanced_aggregate(results))
 
+    # Lanes split across jobs can land on different VM CPUs; name each row's host then,
+    # because a cross-CPU throughput or CPU difference is hardware, not client behaviour.
+    hosts = {host_cpu_label(r) for r in results}
+    mixed_hosts = len(hosts) > 1
+    baseline_hosts = {host_cpu_label(r) for r in results if str(r.get('client', '')).lower() == 'confluent'}
+    header = "| Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |"
+    divider = "|--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|"
     if include_ratio:
-        lines.append("| Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores | Comparison Ratio |")
-        lines.append("|--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|------------------|")
-    else:
-        lines.append("| Client | CPU μs/msg | CPU μs/request | Messages/sec | Median msg/s | Drift | Slope %/min | MB/sec | Accepted msg/s | Errors | Standing cores |")
-        lines.append("|--------|------------|----------------|--------------|--------------|-------|-------------|--------|----------------|--------|----------------|")
+        header += " Comparison Ratio |"
+        divider += "------------------|"
+    if mixed_hosts:
+        header += " Host CPU |"
+        divider += "----------|"
+    lines.append(header)
+    lines.append(divider)
 
     baseline = find_confluent_baseline(results) if include_ratio else 0
     sorted_results = sorted(results, key=throughput_sort_key)
@@ -622,14 +639,24 @@ def format_throughput_table(results, title, include_ratio=False):
         errors = throughput.get('totalErrors', 0)
         cpu_us_per_msg, cpu_us_per_request, cores_used = format_cpu_columns(r)
 
+        row = f"| {client} | {cpu_us_per_msg} | {cpu_us_per_request} | {msg_sec:,.0f} | {median_msg_sec} | {drift} | {slope} | {mb_sec:.2f} | {accepted} | {errors} | {cores_used} |"
         if include_ratio:
-            ratio = comparison_rate(r) / baseline if _positive_finite_number(baseline) else None
+            # A ratio against a Confluent baseline measured on another CPU compares hardware, not clients.
+            comparable = not mixed_hosts or baseline_hosts == {host_cpu_label(r)}
+            ratio = comparison_rate(r) / baseline if comparable and _positive_finite_number(baseline) else None
             ratio_text = f"{ratio:.2f}x" if ratio is not None else '-'
-            lines.append(f"| {client} | {cpu_us_per_msg} | {cpu_us_per_request} | {msg_sec:,.0f} | {median_msg_sec} | {drift} | {slope} | {mb_sec:.2f} | {accepted} | {errors} | {cores_used} | {ratio_text} |")
-        else:
-            lines.append(f"| {client} | {cpu_us_per_msg} | {cpu_us_per_request} | {msg_sec:,.0f} | {median_msg_sec} | {drift} | {slope} | {mb_sec:.2f} | {accepted} | {errors} | {cores_used} |")
+            row += f" {ratio_text} |"
+        if mixed_hosts:
+            row += f" {host_cpu_label(r) or 'unknown'} |"
+        lines.append(row)
 
     lines.append("")
+
+    if mixed_hosts:
+        lines.append("*⚠️ These rows ran on different host CPUs. Throughput and CPU differences between rows "
+                     "on different hosts reflect hardware as well as the client, so Comparison Ratio is shown only "
+                     "for rows on the Confluent baseline's CPU.*")
+        lines.append("")
 
     if any(median_interval_rate(r) is not None for r in results):
         lines.append("*Median msg/s is the median sampled client-side throughput interval; it shows steady-state throughput without letting a short late-run stall dominate the whole-run average.*")
@@ -1490,7 +1517,7 @@ _METHODOLOGY_BULLETS = [
     "- **Backpressure Parity**: both producers are bounded to the same 512 MB local buffer (Dekaf BufferMemory, librdkafka queue.buffering.max) and block on a full buffer, so neither client can absorb an unbounded backlog into RAM",
     "- **Consumer Loop Replay**: Consumer tests re-read a pre-seeded topic (seek to beginning when drained) instead of racing a live feeder, so the consumer itself is measured; table headings report the 16KB seed batch size because it amplifies per-batch costs relative to well-batched workloads",
     "- **Delivery Latency Sampling**: 1 in 1000 produced messages is awaited end-to-end to record true broker round-trip latency",
-    "- **Adaptive-Connections Row**: the four paired fire-and-forget/idempotent producer lanes also run one Dekaf pass with the library default (adaptive connection scaling enabled, one connection to start), labelled `Dekaf (adaptive)`; like the 3-connection control it is excluded from the headline comparison, which stays pinned to one connection to match Confluent. Both Dekaf-only passes run in a separate job on their own VM, so their Comparison Ratio against the paired lane's Confluent row crosses VMs and is indicative only",
+    "- **Adaptive-Connections Row**: the four paired fire-and-forget/idempotent producer lanes also run one Dekaf pass with the library default (adaptive connection scaling enabled, one connection to start), labelled `Dekaf (adaptive)`; like the 3-connection control it is excluded from the headline comparison, which stays pinned to one connection to match Confluent. Both Dekaf-only passes run in a separate job on their own VM; when that VM has a different CPU from the paired lane, the table names each row's host CPU and omits their Comparison Ratio",
     "- **Round-Trip Correctness**: Bounded sequenced payloads are consumed back and checked for corruption, wrong partitions, gaps, duplicates, and reordering",
     "- **Round-Trip CPU Scope**: CPU time covers both bulk production and consumer validation; it is not a producer-only metric",
     "- **Round-Trip Alloc Scope**: the GC/alloc window likewise spans production plus consume-side validation; values are deliberately consumed as byte[] on both clients for parity, so each consumed payload is materialized as a fresh array (~152 B at 128 B messages) — the expected allocation floor for this lane, not a leak",

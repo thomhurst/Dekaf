@@ -38,4 +38,35 @@ public sealed class KafkaEnvironmentTests
     {
         await Assert.That(KafkaEnvironment.ParseByteSize(value)).IsNull();
     }
+
+    [Test]
+    public async Task MultiBrokerListeners_OnHostNetwork_GiveEveryNodeDistinctPorts()
+    {
+        string[] ports =
+        [
+            .. Enumerable.Range(1, 3)
+                .SelectMany(id => KafkaEnvironment.MultiBrokerListeners(id, hostNetwork: true).Listeners.Split(','))
+                .Select(listener => listener[(listener.LastIndexOf(':') + 1)..])
+        ];
+
+        await Assert.That(ports.Distinct().Count()).IsEqualTo(9);
+        await Assert.That(KafkaEnvironment.MultiBrokerListeners(2, hostNetwork: true)).IsEqualTo((
+            "PLAINTEXT://localhost:29193,CONTROLLER://localhost:29293,EXTERNAL://localhost:29093",
+            "PLAINTEXT://localhost:29193,EXTERNAL://localhost:29093"));
+        await Assert.That(KafkaEnvironment.MultiBrokerQuorumVoters(3, hostNetwork: true))
+            .IsEqualTo("1@localhost:29292,2@localhost:29293,3@localhost:29294");
+        await Assert.That(KafkaEnvironment.MultiBrokerInternalBootstrap(hostNetwork: true)).IsEqualTo("localhost:29192");
+    }
+
+    [Test]
+    public async Task MultiBrokerListeners_OnBridgeNetwork_ShareContainerPortsAndPublishClientPort()
+    {
+        await Assert.That(KafkaEnvironment.MultiBrokerListeners(2, hostNetwork: false)).IsEqualTo((
+            "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:29092",
+            "PLAINTEXT://kafka-2:9092,EXTERNAL://localhost:29093"));
+        await Assert.That(KafkaEnvironment.MultiBrokerQuorumVoters(3, hostNetwork: false))
+            .IsEqualTo("1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093");
+        await Assert.That(KafkaEnvironment.MultiBrokerInternalBootstrap(hostNetwork: false)).IsEqualTo("kafka-1:9092");
+        await Assert.That(KafkaEnvironment.MultiBrokerClientPort(2)).IsEqualTo(29093);
+    }
 }

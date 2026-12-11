@@ -16,6 +16,7 @@ from stress_report import (
     delivery_latency_ms,
     effective_rate,
     geometric_mean,
+    host_cpu_label,
     intra_run_throughput,
     median_interval_rate,
     paired_order_identity,
@@ -363,14 +364,6 @@ def _identity_record(result):
     if result.get("laneJob"):
         record["laneJob"] = result["laneJob"]
     return record
-
-
-def _host_cpu(result):
-    """The host CPU a result ran on, for the report; None when not recorded."""
-    model = result.get("hostCpuModel")
-    if not model:
-        return None
-    return f"{model} (L3 {result.get('hostL3CacheSize') or 'unknown'})"
 
 
 def _metric_value(result, metric, definition):
@@ -828,7 +821,7 @@ def evaluate_and_update(history, current_results, run_started_at):
             diagnostic_metrics |= _CONTROL_RECORD_ONLY
         prior = _matching_observations(baseline_runs, result)
         observation = _identity_record(result)
-        host_cpu = _host_cpu(result)
+        host_cpu = host_cpu_label(result)
         if host_cpu is not None:
             observation["hostCpu"] = host_cpu
         if is_aggregate:

@@ -113,7 +113,57 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     private static readonly string? s_brokerTmpfsSize = Environment.GetEnvironmentVariable("STRESS_BROKER_TMPFS");
     private const string KafkaLogDir = "/var/lib/kafka/data";
     private const string KafkaTopicsScript = "/opt/kafka/bin/kafka-topics.sh";
-    private const string ClusterInternalBootstrap = "kafka-1:9092";
+
+    // STRESS_BROKER_HOST_NETWORK=true runs multi-broker clusters on the host network: at
+    // several GB/s of loopback traffic, the bridge network and its published-port proxy add
+    // per-byte cost outside either client (the workflow's single broker already runs this
+    // way). Opt-in because Docker Desktop does not share the host network by default.
+    private static readonly bool s_brokerHostNetwork =
+        string.Equals(Environment.GetEnvironmentVariable("STRESS_BROKER_HOST_NETWORK"), "true", StringComparison.OrdinalIgnoreCase);
+
+    private const int ClientPortBase = 29091;
+    private const int HostInterBrokerPortBase = 29191;
+    private const int HostControllerPortBase = 29291;
+
+    // On the bridge network every node listens on the same container ports and publishes its
+    // client port; on the host network the nodes share one network namespace, so every
+    // listener gets a distinct port per node.
+    internal static string MultiBrokerHostname(int nodeId)
+    {
+        return $"kafka-{nodeId}";
+    }
+
+    internal static int MultiBrokerClientPort(int nodeId)
+    {
+        return ClientPortBase + nodeId; // 29092, 29093, 29094
+    }
+
+    internal static (string Listeners, string AdvertisedListeners) MultiBrokerListeners(int nodeId, bool hostNetwork)
+    {
+        int clientPort = MultiBrokerClientPort(nodeId);
+        if (!hostNetwork)
+        {
+            return ("PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:29092",
+                $"PLAINTEXT://{MultiBrokerHostname(nodeId)}:9092,EXTERNAL://localhost:{clientPort}");
+        }
+
+        string interBroker = $"PLAINTEXT://localhost:{HostInterBrokerPortBase + nodeId}";
+        return ($"{interBroker},CONTROLLER://localhost:{HostControllerPortBase + nodeId},EXTERNAL://localhost:{clientPort}",
+            $"{interBroker},EXTERNAL://localhost:{clientPort}");
+    }
+
+    internal static string MultiBrokerQuorumVoters(int brokerCount, bool hostNetwork)
+    {
+        return string.Join(",", Enumerable.Range(1, brokerCount).Select(id => hostNetwork
+            ? $"{id}@localhost:{HostControllerPortBase + id}"
+            : $"{id}@{MultiBrokerHostname(id)}:9093"));
+    }
+
+    // The inter-broker listener of node 1, reached from inside a broker container.
+    internal static string MultiBrokerInternalBootstrap(bool hostNetwork)
+    {
+        return hostNetwork ? $"localhost:{HostInterBrokerPortBase + 1}" : $"{MultiBrokerHostname(1)}:9092";
+    }
 
     /// <summary>
     /// The broker log-dir tmpfs size declared via STRESS_BROKER_TMPFS, in bytes, or null
@@ -194,7 +244,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
         _container = container;
     }
 
-    private KafkaEnvironment(string bootstrapServers, List<IContainer> clusterContainers, INetwork network)
+    private KafkaEnvironment(string bootstrapServers, List<IContainer> clusterContainers, INetwork? network)
     {
         BootstrapServers = bootstrapServers;
         _clusterContainers = clusterContainers;
@@ -345,40 +395,52 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
     private static async Task<KafkaEnvironment> CreateMultiBrokerAsync(int brokerCount, bool enableFollowerRecovery)
     {
-        Console.WriteLine($"Starting {brokerCount}-broker KRaft cluster via Testcontainers...");
+        Console.WriteLine($"Starting {brokerCount}-broker KRaft cluster via Testcontainers ({(s_brokerHostNetwork ? "host" : "bridge")} network)...");
 
-        INetwork network = new NetworkBuilder()
-            .WithName($"kafka-stress-{Guid.NewGuid():N}")
-            .Build();
+        INetwork? network = null;
+        if (!s_brokerHostNetwork)
+        {
+            network = new NetworkBuilder()
+                .WithName($"kafka-stress-{Guid.NewGuid():N}")
+                .Build();
 
-        await network.CreateAsync().ConfigureAwait(false);
+            await network.CreateAsync().ConfigureAwait(false);
+        }
 
-        // Build controller quorum voters string: 1@kafka-1:9093,2@kafka-2:9093,...
-        string quorumVoters = string.Join(",",
-            Enumerable.Range(1, brokerCount).Select(id => $"{id}@kafka-{id}:9093"));
-
+        string quorumVoters = MultiBrokerQuorumVoters(brokerCount, s_brokerHostNetwork);
         var containers = new List<IContainer>(brokerCount);
         var startTasks = new List<Task>(brokerCount);
 
         for (int i = 1; i <= brokerCount; i++)
         {
             int nodeId = i;
-            string hostname = $"kafka-{nodeId}";
-            int externalPort = 29091 + nodeId; // 29092, 29093, 29094
+            string hostname = MultiBrokerHostname(nodeId);
+            (string listeners, string advertisedListeners) = MultiBrokerListeners(nodeId, s_brokerHostNetwork);
 
             ContainerBuilder containerBuilder = new ContainerBuilder(KafkaImage)
-                .WithName($"{hostname}-{Guid.NewGuid():N}")
-                .WithHostname(hostname)
-                .WithNetwork(network)
-                .WithNetworkAliases(hostname)
-                .WithPortBinding(externalPort, 29092)
+                .WithName($"{hostname}-{Guid.NewGuid():N}");
+
+            containerBuilder = network is null
+                // Docker rejects a custom hostname in host network mode; listeners use localhost.
+                ? containerBuilder.WithCreateParameterModifier(static parameters =>
+                {
+                    parameters.HostConfig ??= new HostConfig();
+                    parameters.HostConfig.NetworkMode = "host";
+                })
+                : containerBuilder
+                    .WithHostname(hostname)
+                    .WithNetwork(network)
+                    .WithNetworkAliases(hostname)
+                    .WithPortBinding(MultiBrokerClientPort(nodeId), 29092);
+
+            containerBuilder = containerBuilder
                 .WithEnvironment("KAFKA_NODE_ID", nodeId.ToString())
                 .WithEnvironment("KAFKA_PROCESS_ROLES", "broker,controller")
                 .WithEnvironment("KAFKA_CONTROLLER_QUORUM_VOTERS", quorumVoters)
                 // All KRaft nodes must share the same cluster ID to form a quorum
                 .WithEnvironment("CLUSTER_ID", "MkU3OEVBNTcwNTJENDM2Qg")
-                .WithEnvironment("KAFKA_LISTENERS", $"PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:29092")
-                .WithEnvironment("KAFKA_ADVERTISED_LISTENERS", $"PLAINTEXT://{hostname}:9092,EXTERNAL://localhost:{externalPort}")
+                .WithEnvironment("KAFKA_LISTENERS", listeners)
+                .WithEnvironment("KAFKA_ADVERTISED_LISTENERS", advertisedListeners)
                 .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT")
                 .WithEnvironment("KAFKA_INTER_BROKER_LISTENER_NAME", "PLAINTEXT")
                 .WithEnvironment("KAFKA_CONTROLLER_LISTENER_NAMES", "CONTROLLER")
@@ -427,13 +489,17 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
                 catch { }
             }
 
-            await network.DisposeAsync().ConfigureAwait(false);
+            if (network is not null)
+            {
+                await network.DisposeAsync().ConfigureAwait(false);
+            }
+
             throw;
         }
 
         // Bootstrap servers = all external ports
         string bootstrapServers = string.Join(",",
-            Enumerable.Range(1, brokerCount).Select(id => $"localhost:{29091 + id}"));
+            Enumerable.Range(1, brokerCount).Select(id => $"localhost:{MultiBrokerClientPort(id)}"));
 
         Console.WriteLine($"KRaft cluster started at {bootstrapServers}");
         await WaitForKafkaAsync(bootstrapServers, maxAttempts: 60).ConfigureAwait(false);
@@ -495,7 +561,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
 
         if (_clusterContainers is { Count: > 0 })
         {
-            await ExecCreateTopicAsync(_clusterContainers[0], KafkaTopicsScript, ClusterInternalBootstrap,
+            await ExecCreateTopicAsync(_clusterContainers[0], KafkaTopicsScript, MultiBrokerInternalBootstrap(s_brokerHostNetwork),
                 topic, partitions, replicationFactor, configs).ConfigureAwait(false);
             return;
         }
@@ -539,7 +605,7 @@ internal sealed class KafkaEnvironment : IAsyncDisposable
     {
         if (_container is null && _clusterContainers is { Count: > 0 })
         {
-            await ExecDeleteTopicAsync(_clusterContainers[0], KafkaTopicsScript, ClusterInternalBootstrap, topic)
+            await ExecDeleteTopicAsync(_clusterContainers[0], KafkaTopicsScript, MultiBrokerInternalBootstrap(s_brokerHostNetwork), topic)
                 .ConfigureAwait(false);
             return;
         }

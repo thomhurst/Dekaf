@@ -703,6 +703,9 @@ jobs:
           # same core pinning and tmpfs as the docker run above.
           STRESS_BROKER_TMPFS: ${{ env.BROKER_TMPFS }}
           STRESS_BROKER_HEAP: ${{ env.BROKER_HEAP }}
+          # Host networking as in the docker run above: multi-broker nodes listen on
+          # distinct host ports instead of behind a bridge and docker-proxy.
+          STRESS_BROKER_HOST_NETWORK: 'true'
           PROFILE_MODE: ${{ github.event.inputs.profile_mode || 'off' }}
           BASELINE_SHA: ${{ matrix.baseline_sha }}
           PRODUCER_WARMUP_SECONDS: ${{ github.event.inputs.producer_warmup_seconds || '60' }}

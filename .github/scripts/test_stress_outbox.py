@@ -84,7 +84,7 @@ class StressOutboxTests(unittest.TestCase):
             'wrong total duration': lambda r: r.update(durationMinutes=5),
             'nonfinite time': lambda r: r['outbox']['idle'].update(elapsedSeconds=float('nan')),
             'missing sample': lambda r: r['outbox']['idle']['samples'].__delitem__(slice(10, 13)),
-            'thread pool change': lambda r: r['outbox']['idle']['samples'][30]['runtime'].update(threadPoolThreads=5),
+            'thread pool growth': lambda r: r['outbox']['idle']['samples'][30]['runtime'].update(threadPoolThreads=12),
             'counter mismatch': lambda r: r['outbox']['idle']['operations'].update(probes=1),
             'published while idle': lambda r: r['outbox']['idle']['samples'][30]['operations'].update(published=1),
             'idle error': lambda r: r['outbox']['idle']['samples'][30]['operations'].update(errors=1),
