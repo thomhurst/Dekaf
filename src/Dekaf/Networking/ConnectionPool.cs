@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Dekaf.Diagnostics;
 using Dekaf.Internal;
 using Dekaf.Protocol;
@@ -470,7 +471,37 @@ public sealed partial class ConnectionPool :
         LogRegisteredBroker(brokerId, host, port);
     }
 
-    public async ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken cancellationToken = default)
+    public ValueTask<IKafkaConnection> GetConnectionAsync(int brokerId, CancellationToken cancellationToken = default)
+    {
+        // A cached, connected connection to an unthrottled broker completes synchronously.
+        // Everything else (throttle wait, creation, disposal) takes the asynchronous path.
+        if (Volatile.Read(ref _disposed) == 0 && !IsBrokerThrottled(brokerId))
+        {
+            if (_connectionsPerBroker > 1)
+            {
+                if (_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? connections))
+                {
+                    return SelectGroupConnection(brokerId, connections, cancellationToken);
+                }
+            }
+            else if (_connectionsById.TryGetValue(brokerId, out IKafkaConnection? existing) && existing.IsConnected)
+            {
+                LogConnectionAcquired(brokerId);
+                return new ValueTask<IKafkaConnection>(MarkConnectionAcquired(existing));
+            }
+        }
+
+        return GetConnectionSlowAsync(brokerId, cancellationToken);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsBrokerThrottled(int brokerId)
+    {
+        return _brokerThrottleStates.TryGetValue(brokerId, out BrokerThrottleState? throttleState)
+            && throttleState.GetRemainingMilliseconds() != 0;
+    }
+
+    private async ValueTask<IKafkaConnection> GetConnectionSlowAsync(int brokerId, CancellationToken cancellationToken)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -508,32 +539,54 @@ public sealed partial class ConnectionPool :
         return MarkConnectionAcquired(connection);
     }
 
-    private async ValueTask<IKafkaConnection> GetConnectionFromGroupAsync(
+    private ValueTask<IKafkaConnection> SelectGroupConnection(
         int brokerId,
+        IKafkaConnection[] connections,
         CancellationToken cancellationToken)
     {
-        // Get broker info
+        // Round-robin selection using thread-local counter (no atomic contention)
+        uint index = (uint)(++s_threadNextConnectionIndex) % (uint)connections.Length;
+        IKafkaConnection connection = connections[index];
+
+        if (connection is not null && connection.IsConnected)
+        {
+            return new ValueTask<IKafkaConnection>(MarkConnectionAcquired(connection));
+        }
+
+        // Replace the selected slot itself, so round-robin never skips a broken connection.
+        return ReplaceGroupConnectionAsync(brokerId, (int)index, cancellationToken);
+    }
+
+    private async ValueTask<IKafkaConnection> ReplaceGroupConnectionAsync(
+        int brokerId,
+        int index,
+        CancellationToken cancellationToken)
+    {
         if (!_brokers.TryGetValue(brokerId, out BrokerInfo brokerInfo))
         {
             throw new UnknownBrokerException(brokerId);
         }
 
+        LogConnectionReplacement(brokerId, index);
+        IKafkaConnection replacement = await ReplaceConnectionInGroupAsync(brokerId, brokerInfo, index, cancellationToken)
+            .ConfigureAwait(false);
+        return MarkConnectionAcquired(replacement);
+    }
+
+    private async ValueTask<IKafkaConnection> GetConnectionFromGroupAsync(
+        int brokerId,
+        CancellationToken cancellationToken)
+    {
         // Try to get existing connection group
         if (_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? connections))
         {
-            // Round-robin selection using thread-local counter (no atomic contention)
-            uint index = (uint)(++s_threadNextConnectionIndex) % (uint)connections.Length;
-            IKafkaConnection connection = connections[index];
+            return await SelectGroupConnection(brokerId, connections, cancellationToken).ConfigureAwait(false);
+        }
 
-            if (connection is not null && connection.IsConnected)
-            {
-                return MarkConnectionAcquired(connection);
-            }
-
-            // Connection at this index is invalid, try to replace it
-            LogConnectionReplacement(brokerId, (int)index);
-            IKafkaConnection replacement = await ReplaceConnectionInGroupAsync(brokerId, brokerInfo, (int)index, cancellationToken).ConfigureAwait(false);
-            return MarkConnectionAcquired(replacement);
+        // Get broker info
+        if (!_brokers.TryGetValue(brokerId, out BrokerInfo brokerInfo))
+        {
+            throw new UnknownBrokerException(brokerId);
         }
 
         // Need to create new connection group
@@ -623,7 +676,39 @@ public sealed partial class ConnectionPool :
         }
     }
 
-    public async ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken cancellationToken = default)
+    public ValueTask<IKafkaConnection> GetConnectionByIndexAsync(int brokerId, int index, CancellationToken cancellationToken = default)
+    {
+        // A cached, connected slot of an unthrottled broker completes synchronously. The
+        // unsigned bounds check also rejects negative indexes, which the slow path reports.
+        if (Volatile.Read(ref _disposed) == 0 && !IsBrokerThrottled(brokerId))
+        {
+            if (_connectionGroupsById.TryGetValue(brokerId, out IKafkaConnection[]? connections))
+            {
+                if ((uint)index < (uint)connections.Length)
+                {
+                    IKafkaConnection connection = connections[index];
+                    if (connection is not null && connection.IsConnected)
+                    {
+                        return new ValueTask<IKafkaConnection>(MarkConnectionAcquired(connection));
+                    }
+
+                    return ReplaceGroupConnectionAsync(brokerId, index, cancellationToken);
+                }
+            }
+            else if (_connectionsPerBroker <= 1
+                && index == 0
+                && _connectionsById.TryGetValue(brokerId, out IKafkaConnection? existing)
+                && existing.IsConnected)
+            {
+                LogConnectionAcquired(brokerId);
+                return new ValueTask<IKafkaConnection>(MarkConnectionAcquired(existing));
+            }
+        }
+
+        return GetConnectionByIndexSlowAsync(brokerId, index, cancellationToken);
+    }
+
+    private async ValueTask<IKafkaConnection> GetConnectionByIndexSlowAsync(int brokerId, int index, CancellationToken cancellationToken)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -1418,7 +1503,25 @@ public sealed partial class ConnectionPool :
         }
     }
 
-    public async ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken cancellationToken = default)
+    public ValueTask<IKafkaConnection> GetConnectionAsync(string host, int port, CancellationToken cancellationToken = default)
+    {
+        // A cached, connected connection to an unthrottled endpoint completes synchronously.
+        if (Volatile.Read(ref _disposed) == 0)
+        {
+            var endpoint = new EndpointKey(host, port);
+            if ((!_bootstrapThrottleStates.TryGetValue(endpoint, out BrokerThrottleState? throttleState)
+                    || throttleState.GetRemainingMilliseconds() == 0)
+                && _connectionsByEndpoint.TryGetValue(endpoint, out IKafkaConnection? existing)
+                && existing.IsConnected)
+            {
+                return new ValueTask<IKafkaConnection>(MarkConnectionAcquired(existing));
+            }
+        }
+
+        return GetEndpointConnectionSlowAsync(host, port, cancellationToken);
+    }
+
+    private async ValueTask<IKafkaConnection> GetEndpointConnectionSlowAsync(string host, int port, CancellationToken cancellationToken)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {

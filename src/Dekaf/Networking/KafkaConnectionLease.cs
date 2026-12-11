@@ -37,55 +37,80 @@ internal static class ConnectionPoolLeaseExtensions
 {
     private static readonly TimeSpan s_leaseRetryDelay = TimeSpan.FromMilliseconds(1);
 
-    public static async ValueTask<KafkaConnectionLease> LeaseConnectionAsync(
+    // Each overload returns the lease synchronously when the pool hands back a completed
+    // connection whose lease is free. A pending acquisition or a refused lease (the
+    // connection is retiring) continues on the asynchronous retry loop.
+    public static ValueTask<KafkaConnectionLease> LeaseConnectionAsync(
         this IConnectionPool connectionPool,
         int brokerId,
         CancellationToken cancellationToken)
     {
-        while (true)
+        ValueTask<IKafkaConnection> acquisition = connectionPool.GetConnectionAsync(brokerId, cancellationToken);
+        if (acquisition.IsCompletedSuccessfully)
         {
-            IKafkaConnection connection = await connectionPool.GetConnectionAsync(brokerId, cancellationToken)
-                .ConfigureAwait(false);
+            IKafkaConnection connection = acquisition.Result;
             if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
             {
-                return lease;
+                return new ValueTask<KafkaConnectionLease>(lease);
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            await Task.Delay(s_leaseRetryDelay, cancellationToken).ConfigureAwait(false);
+            acquisition = new ValueTask<IKafkaConnection>(connection);
         }
+
+        return LeaseConnectionSlowAsync(connectionPool, brokerId, acquisition, cancellationToken);
     }
 
-    public static async ValueTask<KafkaConnectionLease> LeaseConnectionAsync(
+    public static ValueTask<KafkaConnectionLease> LeaseConnectionAsync(
         this IConnectionPool connectionPool,
         string host,
         int port,
         CancellationToken cancellationToken)
     {
-        while (true)
+        ValueTask<IKafkaConnection> acquisition = connectionPool.GetConnectionAsync(host, port, cancellationToken);
+        if (acquisition.IsCompletedSuccessfully)
         {
-            IKafkaConnection connection = await connectionPool.GetConnectionAsync(host, port, cancellationToken)
-                .ConfigureAwait(false);
+            IKafkaConnection connection = acquisition.Result;
             if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
             {
-                return lease;
+                return new ValueTask<KafkaConnectionLease>(lease);
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            await Task.Delay(s_leaseRetryDelay, cancellationToken).ConfigureAwait(false);
+            acquisition = new ValueTask<IKafkaConnection>(connection);
         }
+
+        return LeaseConnectionSlowAsync(connectionPool, host, port, acquisition, cancellationToken);
     }
 
-    public static async ValueTask<KafkaConnectionLease> LeaseConnectionByIndexAsync(
+    public static ValueTask<KafkaConnectionLease> LeaseConnectionByIndexAsync(
         this IConnectionPool connectionPool,
         int brokerId,
         int index,
         CancellationToken cancellationToken)
     {
+        ValueTask<IKafkaConnection> acquisition = connectionPool.GetConnectionByIndexAsync(brokerId, index, cancellationToken);
+        if (acquisition.IsCompletedSuccessfully)
+        {
+            IKafkaConnection connection = acquisition.Result;
+            if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
+            {
+                return new ValueTask<KafkaConnectionLease>(lease);
+            }
+
+            acquisition = new ValueTask<IKafkaConnection>(connection);
+        }
+
+        return LeaseConnectionByIndexSlowAsync(connectionPool, brokerId, index, acquisition, cancellationToken);
+    }
+
+    private static async ValueTask<KafkaConnectionLease> LeaseConnectionSlowAsync(
+        IConnectionPool connectionPool,
+        int brokerId,
+        ValueTask<IKafkaConnection> acquisition,
+        CancellationToken cancellationToken)
+    {
         while (true)
         {
-            IKafkaConnection connection = await connectionPool.GetConnectionByIndexAsync(brokerId, index, cancellationToken)
-                .ConfigureAwait(false);
+            IKafkaConnection connection = await acquisition.ConfigureAwait(false);
             if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
             {
                 return lease;
@@ -93,6 +118,49 @@ internal static class ConnectionPoolLeaseExtensions
 
             cancellationToken.ThrowIfCancellationRequested();
             await Task.Delay(s_leaseRetryDelay, cancellationToken).ConfigureAwait(false);
+            acquisition = connectionPool.GetConnectionAsync(brokerId, cancellationToken);
+        }
+    }
+
+    private static async ValueTask<KafkaConnectionLease> LeaseConnectionSlowAsync(
+        IConnectionPool connectionPool,
+        string host,
+        int port,
+        ValueTask<IKafkaConnection> acquisition,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            IKafkaConnection connection = await acquisition.ConfigureAwait(false);
+            if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
+            {
+                return lease;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            await Task.Delay(s_leaseRetryDelay, cancellationToken).ConfigureAwait(false);
+            acquisition = connectionPool.GetConnectionAsync(host, port, cancellationToken);
+        }
+    }
+
+    private static async ValueTask<KafkaConnectionLease> LeaseConnectionByIndexSlowAsync(
+        IConnectionPool connectionPool,
+        int brokerId,
+        int index,
+        ValueTask<IKafkaConnection> acquisition,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            IKafkaConnection connection = await acquisition.ConfigureAwait(false);
+            if (KafkaConnectionLease.TryAcquire(connection, out KafkaConnectionLease lease))
+            {
+                return lease;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            await Task.Delay(s_leaseRetryDelay, cancellationToken).ConfigureAwait(false);
+            acquisition = connectionPool.GetConnectionByIndexAsync(brokerId, index, cancellationToken);
         }
     }
 }
