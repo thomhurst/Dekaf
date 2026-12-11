@@ -206,6 +206,35 @@ internal sealed class PendingFetchData : IDisposable
     } = -1;
 
     /// <summary>
+    /// The active-consumed-position version under which this fetch last published its partition
+    /// and <see cref="PublishedActiveConsumedLeaderEpoch"/>; -1 (odd, never a stable version) when
+    /// it has not published. While the version is unchanged, the consumer publishes the next
+    /// record's position with one store and one version check.
+    /// </summary>
+    internal int PublishedActiveConsumedPositionVersion = -1;
+
+    internal int PublishedActiveConsumedLeaderEpoch = -1;
+
+    // Stopwatch timestamp of the first delivery attempt from this fetch, for adaptive fetch sizing.
+    private long _adaptiveProcessingStarted;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void MarkAdaptiveProcessingStarted()
+    {
+        if (_adaptiveProcessingStarted == 0)
+        {
+            _adaptiveProcessingStarted = Stopwatch.GetTimestamp();
+        }
+    }
+
+    internal TimeSpan GetAdaptiveProcessingDuration()
+    {
+        return _adaptiveProcessingStarted == 0
+            ? TimeSpan.Zero
+            : Stopwatch.GetElapsedTime(_adaptiveProcessingStarted);
+    }
+
+    /// <summary>
     /// Highest yielded offset the application has demonstrably moved past — set when the
     /// caller requests the next record/batch after a yield. Offsets at or below this value
     /// are safe to stage for auto-commit (at-least-once); the gap between
@@ -1520,6 +1549,9 @@ internal sealed class PendingFetchData : IDisposable
         _checkpointOwner = null;
         LastYieldedOffset = -1;
         LastYieldedLeaderEpoch = -1;
+        PublishedActiveConsumedPositionVersion = -1;
+        PublishedActiveConsumedLeaderEpoch = -1;
+        _adaptiveProcessingStarted = 0;
         ProvenOffset = -1;
         ProvenLeaderEpoch = -1;
         TotalBytesConsumed = 0;
@@ -2074,6 +2106,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private readonly IDeserializer<TKey> _keyDeserializer;
     private readonly IDeserializer<TValue> _valueDeserializer;
     private readonly bool _hasRecordHeaderDeserializers;
+    // Both deserializers are shared built-ins that ignore SerializationContext, so the per-record
+    // paths decode inline instead of populating the thread-static context and dispatching.
+    private readonly bool _usesBuiltInDeserializers;
     private readonly RecordHeaderRoutingPlan? _recordHeaderRoutingPlan;
     private readonly Headers? _recordHeaderDeserializationHeaders;
     // Non-null when the user configured an IAsyncDeserializer for that component (issue #2309:
@@ -2116,6 +2151,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private readonly ConcurrentDictionary<string, byte> _subscription = new();
     private readonly HashSet<TopicPartition> _assignment = [];
     private volatile HashSet<TopicPartition> _assignmentSnapshot = [];
+
+    // ConsumeOneAsync's cached head-fetch assignment check (consumer thread only); see
+    // IsHeadFetchAssignedForConsumeOne.
+    private HashSet<TopicPartition>? _consumeOneAssignedSnapshot;
+    private PendingFetchData? _consumeOneAssignedFetch;
+    private int _consumeOneAssignedFetchGeneration;
     private readonly ConcurrentDictionary<TopicPartition, byte> _paused = new();
     private volatile StringSet _subscriptionSnapshot = new HashSet<string>();
     // The partitions that are not delivered: the application's pauses (_paused) and
@@ -2523,7 +2564,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     // Interceptors - stored as typed array for zero-allocation iteration
     private readonly IConsumerInterceptor<TKey, TValue>[]? _interceptors;
-    private readonly Func<ConsumeResult<TKey, TValue>, ConsumeResult<TKey, TValue>>? _onBatchConsume;
+    private readonly ConsumeResultTransform<TKey, TValue>? _onBatchConsume;
 
     // Incremental fetch responses can omit unchanged empty partitions; EOF mode needs those
     // empty partition responses to emit partition EOF events.
@@ -3007,6 +3048,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                                         || _asyncKeyUsesRecordHeaders
                                         || _asyncValueUsesRecordHeaders;
         _hasAsyncDeserializers = asyncKeyDeserializer is not null || asyncValueDeserializer is not null;
+        _usesBuiltInDeserializers = !_hasAsyncDeserializers
+                                    && BuiltInDeserializerFastPath.IsBuiltIn(_keyDeserializer)
+                                    && BuiltInDeserializerFastPath.IsBuiltIn(_valueDeserializer);
         _asyncDeserializationHeaders = _hasAsyncDeserializers && _hasRecordHeaderDeserializers
             ? new Headers(2)
             : null;
@@ -4899,31 +4943,40 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 }
             }
 
-            // Yield records lazily from pending fetches
-            System.Diagnostics.Activity? previousActivity = null;
+            // Yield records lazily from pending fetches.
             // Hoist invariant boolean checks outside try so they're accessible in finally.
             // These values are stable during a single ConsumeAsync iteration (snapshotted
             // once per call, not per message) and are each a virtual/interface dispatch or
             // volatile read that adds ~2-5ns per message at 100K+ msg/s.
             bool metricsEnabled = Diagnostics.DekafMetrics.MessagesReceived.Enabled
                                  || Diagnostics.DekafMetrics.BytesReceived.Enabled;
+            // Per-record state lives in this struct, passed by reference to the synchronous
+            // per-record helpers. Their locals stay on the stack instead of being hoisted onto
+            // this iterator's heap state machine; only the async-deserializer path below keeps
+            // per-record locals across an await.
+            var recordState = new ConsumeAsyncRecordState
+            {
+                ActiveSnapshot = activeSnapshot,
+                RecordFilter = typeof(TRecordFilterMode) == typeof(RecordFilterMode)
+                    ? _options.RecordFilter
+                    : null,
+                CancellationToken = cancellationToken,
+            };
             try
             {
-                bool hasTraceListeners = Diagnostics.DekafDiagnostics.Source.HasListeners();
-                bool hasInterceptors = _interceptors is not null;
-                bool rawTrackingEnabled = _rawRecordTrackingEnabled;
-                bool hasAsyncDeserializers = _hasAsyncDeserializers;
-                bool hasDeserializerPreparers = _hasDeserializerPreparers;
-                IConsumerRecordFilter? recordFilter = typeof(TRecordFilterMode) == typeof(RecordFilterMode)
-                    ? _options.RecordFilter
-                    : null;
+                recordState.HasTraceListeners = Diagnostics.DekafDiagnostics.Source.HasListeners();
+                recordState.HasInterceptors = _interceptors is not null;
+                recordState.RawTrackingEnabled = _rawRecordTrackingEnabled;
+                recordState.HasAsyncDeserializers = _hasAsyncDeserializers;
+                bool hasAsyncDeserializers = recordState.HasAsyncDeserializers;
+                bool usesAsyncDeserialization = hasAsyncDeserializers || _hasDeserializerPreparers;
                 int recordsUntilPollRefresh = PollRefreshRecordInterval;
 
                 while (_pendingFetches.Count > 0)
                 {
                     // Start from the last recovered epoch. A control-plane publication during
                     // a prefetch wait then forces validation before the first record is delivered.
-                    int recordIterationVersion = _recordIterationEpochSeed;
+                    recordState.RecordIterationVersion = _recordIterationEpochSeed;
                     PreparePendingFetchesForDelivery();
                     if (_pendingFetches.Count == 0)
                     {
@@ -4941,10 +4994,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         pending.MarkYieldedProcessed();
                     }
 
-                    bool hasUnprovenBufferedRecords = typeof(TProofMode) == typeof(BufferedBatchProofMode)
+                    recordState.HasUnprovenBufferedRecords = typeof(TProofMode) == typeof(BufferedBatchProofMode)
                         && BeginBufferedBatchFetch(pending);
                     int pendingFetchesVersion = Volatile.Read(ref _pendingFetchesVersion);
-                    bool pausedDuringDelivery = false;
+                    recordState.PausedDuringDelivery = false;
                     long? batchProcessingStarted = _adaptiveFetchSizer is not null
                         ? Stopwatch.GetTimestamp() : null;
 
@@ -4972,404 +5025,167 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     // batch-level cost. Parsing is cache-friendly in a tight loop.
                     EagerParsePendingOrRemove(pending);
 
-                    // Compiler requires definite assignment; always assigned inside try before yield.
-                    ConsumeResult<TKey, TValue> nextResult = default!;
-
                     while (true)
                     {
-                        RecordIterationStatus iterationStatus = GetRecordIterationStatus(
-                            pending.TopicPartition,
-                            ref recordIterationVersion);
-                        if (iterationStatus != RecordIterationStatus.Continue)
+                        ConsumeAsyncRecordStep step;
+                        ConsumeResult<TKey, TValue> nextResult;
+                        if (!usesAsyncDeserialization)
                         {
-                            pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
-                            HandleStoppedRecordIteration(pending.TopicPartition, pausedDuringDelivery);
-                            break;
+                            step = ConsumeNextRecordSynchronously<TRecordFilterMode, TRecordHeaderMode, TProofMode>(
+                                pending,
+                                ref recordState,
+                                out nextResult);
                         }
-
-                        // Wrap MoveNext + record parsing in try-catch so a corrupted fetch
-                        // does not kill the consumer permanently. The yield must be outside
-                        // the try block (CS1626), so we build the result first then yield below.
-                        bool readingProtocolData = true;
-                        long offset = -1L;
-                        bool runningInterceptor = false;
-                        bool runningFilter = false;
-                        bool filteredRecordRejected = false;
-                        try
+                        else
                         {
-                            if (!pending.MoveNext())
+                            // Async deserializers and deserializer preparers may suspend, so this
+                            // path keeps its per-record fields on the iterator state machine.
+                            nextResult = default!;
+                            step = ConsumeAsyncRecordStep.Stop;
+                            if (ContinueConsumeAsyncRecord(
+                                    pending,
+                                    ref recordState,
+                                    GetRecordIterationStatus(pending.TopicPartition, ref recordState.RecordIterationVersion),
+                                    bufferCurrent: false))
                             {
-                                break;
-                            }
-
-                            // Dispose previous message's activity (captures user processing time)
-                            previousActivity?.Dispose();
-                            previousActivity = null;
-
-                            ref readonly Record record = ref pending.CurrentRecord;
-
-                            // Use cached batch properties (updated once per batch transition
-                            // in MoveNext) to avoid per-message property access overhead on
-                            // RecordBatch (Volatile.Read + disposed check per access).
-                            offset = pending.CurrentBaseOffset + record.OffsetDelta;
-                            long timestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
-                            TimestampType timestampType = pending.CurrentTimestampType;
-                            TopicPartition topicPartition = pending.TopicPartition;
-                            // Hoist every record field before tracing or deserialization can run
-                            // user code that Seek/Assigns and recycles the pooled batch storage.
-                            ReadOnlyMemory<byte> keyData = record.Key;
-                            ReadOnlyMemory<byte> valueData = record.Value;
-                            bool isKeyNull = record.IsKeyNull;
-                            bool isValueNull = record.IsValueNull;
-                            Header[]? pooledHeaders = record.Headers;
-                            int pooledHeaderCount = record.HeaderCount;
-                            RecordHeaderRoutingLookup headerRouting = record.CreateHeaderRoutingLookup(
-                                _recordHeaderRoutingPlan);
-                            int messageBytes = (isKeyNull ? 0 : keyData.Length) +
-                                               (isValueNull ? 0 : valueData.Length);
-
-                            if (recordFilter is not null)
-                            {
-                                readingProtocolData = false;
-                                int? leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
-                                    ? (int?)pending.CurrentPartitionLeaderEpoch
-                                    : null;
-                                var filterContext = new ConsumerRecordFilterContext(
-                                    pending.Topic,
-                                    pending.PartitionIndex,
-                                    offset,
-                                    timestampMs,
-                                    timestampType,
-                                    leaderEpoch,
-                                    keyData,
-                                    isKeyNull,
-                                    valueData,
-                                    isValueNull,
-                                    pooledHeaders.AsSpan(0, pooledHeaderCount));
-                                runningFilter = true;
-                                bool shouldDeserialize = recordFilter.ShouldDeserialize(in filterContext);
-                                runningFilter = false;
-                                cancellationToken.ThrowIfCancellationRequested();
-
-                                iterationStatus = GetRecordIterationStatus(
-                                    topicPartition,
-                                    ref recordIterationVersion);
-                                if (iterationStatus != RecordIterationStatus.Continue)
+                                ConsumeAsyncRecordFields fields = default;
+                                try
                                 {
-                                    pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
-                                    HandleStoppedRecordIteration(topicPartition, pausedDuringDelivery);
-                                    if (pausedDuringDelivery)
+                                    step = BeginConsumeAsyncRecord<TRecordFilterMode, TRecordHeaderMode, TProofMode>(
+                                        pending,
+                                        ref recordState,
+                                        ref fields);
+                                    if (step == ConsumeAsyncRecordStep.Deliver)
                                     {
-                                        pending.BufferCurrentForRedelivery();
-                                    }
-
-                                    break;
-                                }
-
-                                if (!shouldDeserialize)
-                                {
-                                    bool proveRejectedRecord = typeof(TProofMode) == typeof(RecordProofMode)
-                                        || (!hasUnprovenBufferedRecords
-                                            && pending.ProvenOffset == pending.LastYieldedOffset);
-                                    if (activeSnapshot is not null)
-                                    {
-                                        iterationStatus = TrackSnapshotConsumedPosition(
-                                            activeSnapshot,
-                                            pending,
-                                            offset,
-                                            messageBytes,
-                                            ref recordIterationVersion);
-                                        if (iterationStatus != RecordIterationStatus.Continue)
+                                        // The record memory referenced by `fields` stays valid across
+                                        // the await: no user code other than the deserializer itself
+                                        // runs on this consumer until the result is yielded (see
+                                        // IAsyncDeserializer memory contract).
+                                        if (hasAsyncDeserializers)
                                         {
-                                            pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
-                                            HandleStoppedRecordIteration(topicPartition, pausedDuringDelivery);
-                                            if (pausedDuringDelivery)
+                                            nextResult = await CreateResultWithAsyncDeserializationAsync(
+                                                pending,
+                                                fields.Offset,
+                                                fields.KeyData,
+                                                fields.IsKeyNull,
+                                                fields.ValueData,
+                                                fields.IsValueNull,
+                                                fields.PooledHeaders,
+                                                fields.PooledHeaderCount,
+                                                fields.HeaderRouting,
+                                                fields.TimestampMs,
+                                                fields.TimestampType,
+                                                pending.CurrentPartitionLeaderEpoch >= 0 ? pending.CurrentPartitionLeaderEpoch : null,
+                                                cancellationToken).ConfigureAwait(false);
+                                        }
+                                        else
+                                        {
+                                            int? leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
+                                                ? (int?)pending.CurrentPartitionLeaderEpoch
+                                                : null;
+                                            PreparedDeserializerKey? preparedKey = null;
+                                            if (!TryCreateResultWithPreparedDeserialization<DeserializeKeyMode>(
+                                                    pending,
+                                                    fields.Offset,
+                                                    fields.KeyData,
+                                                    fields.IsKeyNull,
+                                                    fields.ValueData,
+                                                    fields.IsValueNull,
+                                                    fields.PooledHeaders,
+                                                    fields.PooledHeaderCount,
+                                                    in fields.HeaderRouting,
+                                                    fields.TimestampMs,
+                                                    fields.TimestampType,
+                                                    leaderEpoch,
+                                                    ref preparedKey,
+                                                    out nextResult))
                                             {
-                                                pending.BufferCurrentForRedelivery();
+                                                int keyPreparationAttempts = 0;
+                                                int valuePreparationAttempts = 0;
+                                                while (true)
+                                                {
+                                                    SerializationComponent component = GetRequiredPreparationComponent(
+                                                        pending,
+                                                        fields.Offset,
+                                                        fields.IsKeyNull,
+                                                        preparedKey);
+                                                    ReserveDeserializerPreparationAttempt(
+                                                        component,
+                                                        ref keyPreparationAttempts,
+                                                        ref valuePreparationAttempts);
+                                                    await PrepareRecordDeserializerAsync(
+                                                            pending,
+                                                            fields.Offset,
+                                                            fields.KeyData,
+                                                            fields.IsKeyNull,
+                                                            fields.ValueData,
+                                                            fields.IsValueNull,
+                                                            fields.PooledHeaders,
+                                                            fields.PooledHeaderCount,
+                                                            fields.TimestampMs,
+                                                            fields.TimestampType,
+                                                            fields.HeaderRouting,
+                                                            component,
+                                                            cancellationToken)
+                                                        .ConfigureAwait(false);
+                                                    if (TryCreateResultAfterPreparation(
+                                                            pending,
+                                                            fields.Offset,
+                                                            fields.KeyData,
+                                                            fields.IsKeyNull,
+                                                            fields.ValueData,
+                                                            fields.IsValueNull,
+                                                            fields.PooledHeaders,
+                                                            fields.PooledHeaderCount,
+                                                            in fields.HeaderRouting,
+                                                            fields.TimestampMs,
+                                                            fields.TimestampType,
+                                                            leaderEpoch,
+                                                            ref preparedKey,
+                                                            out nextResult))
+                                                    {
+                                                        break;
+                                                    }
+                                                }
                                             }
-
-                                            break;
                                         }
-                                    }
-                                    else
-                                    {
-                                        TrackConsumedPosition(pending, offset, messageBytes);
-                                    }
 
-                                    if (proveRejectedRecord)
-                                    {
-                                        pending.MarkYieldedProcessed();
-                                    }
-
-                                    filteredRecordRejected = true;
-                                    goto FilteredRecordComplete;
-                                }
-                            }
-
-                            // Start consumer tracing activity — skip all tracing work when no listener
-                            // (~2ns HasListeners() check vs ~200ns Activity creation + tag boxing per message)
-                            // Uses hoisted hasTraceListeners to avoid per-message virtual dispatch
-                            if (hasTraceListeners)
-                            {
-                                IReadOnlyList<Header> headers = LazyConsumeHeaders.Create(
-                                    pooledHeaders,
-                                    pooledHeaderCount,
-                                    pending,
-                                    pending.HeaderGeneration);
-                                previousActivity = StartConsumeActivity(
-                                    pending, headers, offset, isValueNull, isProcessSpan: true);
-                            }
-
-                            // Create result - deserialization happens eagerly in the constructor,
-                            // or is awaited here when async deserializers are configured. The record
-                            // memory referenced by `record` stays valid across the await: no user
-                            // code other than the deserializer itself runs on this consumer until
-                            // the result is yielded (see IAsyncDeserializer memory contract).
-                            // Exceptions from user deserializers must never be classified as wire corruption.
-                            readingProtocolData = false;
-                            if (hasAsyncDeserializers)
-                            {
-                                nextResult = await CreateResultWithAsyncDeserializationAsync(
-                                    pending,
-                                    offset,
-                                    keyData,
-                                    isKeyNull,
-                                    valueData,
-                                    isValueNull,
-                                    pooledHeaders,
-                                    pooledHeaderCount,
-                                    headerRouting,
-                                    timestampMs,
-                                    timestampType,
-                                    pending.CurrentPartitionLeaderEpoch >= 0 ? pending.CurrentPartitionLeaderEpoch : null,
-                                    cancellationToken).ConfigureAwait(false);
-                            }
-                            else if (hasDeserializerPreparers)
-                            {
-                                int? leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
-                                    ? (int?)pending.CurrentPartitionLeaderEpoch
-                                    : null;
-                                PreparedDeserializerKey? preparedKey = null;
-                                if (!TryCreateResultWithPreparedDeserialization<DeserializeKeyMode>(
-                                        pending,
-                                        offset,
-                                        keyData,
-                                        isKeyNull,
-                                        valueData,
-                                        isValueNull,
-                                        pooledHeaders,
-                                        pooledHeaderCount,
-                                        in headerRouting,
-                                        timestampMs,
-                                        timestampType,
-                                        leaderEpoch,
-                                        ref preparedKey,
-                                        out nextResult))
-                                {
-                                    int keyPreparationAttempts = 0;
-                                    int valuePreparationAttempts = 0;
-                                    while (true)
-                                    {
-                                        SerializationComponent component = GetRequiredPreparationComponent(
+                                        step = CompleteConsumeAsyncRecord<TProofMode>(
                                             pending,
-                                            offset,
-                                            isKeyNull,
-                                            preparedKey);
-                                        ReserveDeserializerPreparationAttempt(
-                                            component,
-                                            ref keyPreparationAttempts,
-                                            ref valuePreparationAttempts);
-                                        await PrepareRecordDeserializerAsync(
-                                                pending,
-                                                offset,
-                                                keyData,
-                                                isKeyNull,
-                                                valueData,
-                                                isValueNull,
-                                                pooledHeaders,
-                                                pooledHeaderCount,
-                                                timestampMs,
-                                                timestampType,
-                                                headerRouting,
-                                                component,
-                                                cancellationToken)
-                                            .ConfigureAwait(false);
-                                        if (TryCreateResultAfterPreparation(
-                                                pending,
-                                                offset,
-                                                keyData,
-                                                isKeyNull,
-                                                valueData,
-                                                isValueNull,
-                                                pooledHeaders,
-                                                pooledHeaderCount,
-                                                in headerRouting,
-                                                timestampMs,
-                                                timestampType,
-                                                leaderEpoch,
-                                                ref preparedKey,
-                                                out nextResult))
-                                        {
-                                            break;
-                                        }
+                                            ref recordState,
+                                            ref fields,
+                                            ref nextResult);
                                     }
                                 }
-                            }
-                            else
-                            {
-                                if (typeof(TRecordHeaderMode) == typeof(RecordHeaderMode))
+                                catch (OperationCanceledException) when (fields.ReadingProtocolData)
                                 {
-                                    nextResult = ConsumeResult<TKey, TValue>.CreateWithHeaderRouting(
-                                        pending.Topic,
-                                        pending.PartitionIndex,
-                                        offset,
-                                        keyData,
-                                        isKeyNull,
-                                        valueData,
-                                        isValueNull,
-                                        pooledHeaders,
-                                        pooledHeaderCount,
-                                        in headerRouting,
-                                        pending,
-                                        timestampMs,
-                                        timestampType,
-                                        pending.CurrentPartitionLeaderEpoch >= 0
-                                            ? pending.CurrentPartitionLeaderEpoch
-                                            : null,
-                                        _recordHeaderDeserializationHeaders,
-                                        _keyDeserializer,
-                                        _valueDeserializer);
+                                    throw;
                                 }
-                                else
+                                catch (Exception ex) when (fields.ReadingProtocolData && ProtocolDataErrorClassifier.IsProtocolDataError(ex))
                                 {
-                                    nextResult = new ConsumeResult<TKey, TValue>(
-                                        topic: pending.Topic,
-                                        partition: pending.PartitionIndex,
-                                        offset: offset,
-                                        keyData: keyData,
-                                        isKeyNull: isKeyNull,
-                                        valueData: valueData,
-                                        isValueNull: isValueNull,
-                                        pooledHeaders: pooledHeaders,
-                                        pooledHeaderCount: pooledHeaderCount,
-                                        headerOwner: pending,
-                                        timestampMs: timestampMs,
-                                        timestampType: timestampType,
-                                        leaderEpoch: pending.CurrentPartitionLeaderEpoch >= 0 ? pending.CurrentPartitionLeaderEpoch : null,
-                                        keyDeserializer: _keyDeserializer,
-                                        valueDeserializer: _valueDeserializer);
+                                    HandleConsumeAsyncProtocolDataError(pending, ref recordState, ex);
+                                    step = ConsumeAsyncRecordStep.Stop;
                                 }
-                            }
-
-                            iterationStatus = GetRecordIterationStatus(
-                                topicPartition,
-                                ref recordIterationVersion);
-                            if (iterationStatus != RecordIterationStatus.Continue)
-                            {
-                                pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
-                                HandleStoppedRecordIteration(topicPartition, pausedDuringDelivery);
-                                if (pausedDuringDelivery)
+                                catch (SnapshotStateChangedException)
                                 {
-                                    pending.BufferCurrentForRedelivery();
+                                    ThrowIfClosed();
+                                    throw;
                                 }
-
-                                break;
-                            }
-
-                            // Apply OnConsume interceptors before yielding to user
-                            // Uses hoisted hasInterceptors to skip method call when no interceptors
-                            if (hasInterceptors)
-                            {
-                                runningInterceptor = true;
-                                nextResult = ApplyOnConsumeInterceptors(nextResult);
-                                runningInterceptor = false;
-
-                                // An interceptor can run long enough for background prefetch to
-                                // publish a divergence reset. Do not mark that stale record consumed.
-                                iterationStatus = GetRecordIterationStatus(
-                                    topicPartition,
-                                    ref recordIterationVersion);
-                                if (iterationStatus != RecordIterationStatus.Continue)
+                                catch (Exception ex) when (!fields.ReadingProtocolData)
                                 {
-                                    pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
-                                    HandleStoppedRecordIteration(topicPartition, pausedDuringDelivery);
-                                    if (pausedDuringDelivery)
-                                    {
-                                        pending.BufferCurrentForRedelivery();
-                                    }
-
-                                    break;
+                                    ThrowAfterDeliveryFailure(
+                                        pending, fields.Offset, fields.RunningUserCallback, hasAsyncDeserializers, ex);
+                                    throw;
                                 }
-                            }
-
-                            if (activeSnapshot is not null)
-                            {
-                                iterationStatus = TrackSnapshotConsumedPosition(
-                                    activeSnapshot,
-                                    pending,
-                                    offset,
-                                    messageBytes,
-                                    ref recordIterationVersion);
-                                if (iterationStatus != RecordIterationStatus.Continue)
-                                {
-                                    pausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
-                                    HandleStoppedRecordIteration(topicPartition, pausedDuringDelivery);
-                                    if (pausedDuringDelivery)
-                                    {
-                                        pending.BufferCurrentForRedelivery();
-                                    }
-
-                                    break;
-                                }
-                            }
-                            else
-                            {
-                                TrackConsumedPosition(pending, offset, messageBytes);
-                            }
-
-                            if (typeof(TProofMode) == typeof(BufferedBatchProofMode) && hasInterceptors)
-                            {
-                                TrackInterceptedFillStart(pending, offset);
-                            }
-
-                            // Committable state advances only at fetch-boundary flushes; see
-                            // AutoCommitLoopAsync for the offset-safety contract this preserves.
-
-                            // Store raw byte references for DLQ lazy capture (zero-copy — just memory slices)
-                            if (rawTrackingEnabled)
-                            {
-                                _currentRawKey = NormalizeRawRecordBytes(keyData, isKeyNull);
-                                _currentRawValue = NormalizeRawRecordBytes(valueData, isValueNull);
                             }
                         }
-                        catch (OperationCanceledException) when (readingProtocolData)
+
+                        if (step == ConsumeAsyncRecordStep.Stop)
                         {
-                            throw;
-                        }
-                        catch (Exception ex) when (readingProtocolData && ProtocolDataErrorClassifier.IsProtocolDataError(ex))
-                        {
-                            // Protocol-layer data errors from corrupted/truncated wire data should not
-                            // kill the consumer. User-facing exceptions (deserializer errors, etc.)
-                            // propagate normally to the caller.
-                            previousActivity?.Dispose();
-                            previousActivity = null;
-                            LogRecordParsingError(ex, pending.Topic, pending.PartitionIndex);
                             break;
                         }
-                        catch (SnapshotStateChangedException)
-                        {
-                            ThrowIfClosed();
-                            throw;
-                        }
-                        catch (Exception ex) when (!readingProtocolData)
-                        {
-                            ThrowAfterDeliveryFailure(
-                                pending, offset, runningInterceptor || runningFilter, hasAsyncDeserializers, ex);
-                            throw;
-                        }
 
-                    FilteredRecordComplete:
-                        if (filteredRecordRejected)
+                        if (step == ConsumeAsyncRecordStep.Filtered)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             if (--recordsUntilPollRefresh == 0)
@@ -5402,7 +5218,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         }
                         else
                         {
-                            hasUnprovenBufferedRecords = pending.ProvenOffset != pending.LastYieldedOffset;
+                            recordState.HasUnprovenBufferedRecords = pending.ProvenOffset != pending.LastYieldedOffset;
                         }
 
                         if (--recordsUntilPollRefresh == 0)
@@ -5413,8 +5229,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     }
 
                     // Dispose last activity from this pending fetch
-                    previousActivity?.Dispose();
-                    previousActivity = null;
+                    recordState.PreviousActivity?.Dispose();
+                    recordState.PreviousActivity = null;
 
                     // `pending` was disposed by a buffer clear (Seek/Assign at a yield
                     // point); skip position/metric flushes that would read it and
@@ -5451,7 +5267,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         ReportAdaptiveProcessingComplete(processingDuration);
                     }
 
-                    if (pausedDuringDelivery)
+                    if (recordState.PausedDuringDelivery)
                     {
                         // Preserve the current iterator and any buffered current record.
                         MovePendingFetchToPaused(pending);
@@ -5465,7 +5281,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             finally
             {
                 // Ensure activity is disposed if caller breaks out of enumeration early
-                previousActivity?.Dispose();
+                recordState.PreviousActivity?.Dispose();
 
                 // Flush positions and metrics for any partially-iterated pending fetch.
                 // Only relevant when the caller breaks early or an exception propagates;
@@ -5493,6 +5309,464 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 await RecordPollAsync(cancellationToken).ConfigureAwait(false);
             }
         }
+    }
+
+    private enum ConsumeAsyncRecordStep : byte
+    {
+        Deliver,
+        Filtered,
+        Stop,
+    }
+
+    /// <summary>
+    /// <see cref="ConsumeAsyncCore{TRecordFilterMode, TRecordHeaderMode, TProofMode}"/> state that
+    /// survives a yield. The iterator passes it by reference to the synchronous per-record helpers.
+    /// </summary>
+    private struct ConsumeAsyncRecordState
+    {
+        internal System.Diagnostics.Activity? PreviousActivity;
+        internal SnapshotConsumeState? ActiveSnapshot;
+        internal IConsumerRecordFilter? RecordFilter;
+        internal CancellationToken CancellationToken;
+        internal int RecordIterationVersion;
+        internal bool HasTraceListeners;
+        internal bool HasInterceptors;
+        internal bool RawTrackingEnabled;
+        internal bool HasAsyncDeserializers;
+        internal bool HasUnprovenBufferedRecords;
+        internal bool PausedDuringDelivery;
+    }
+
+    /// <summary>
+    /// One record's fields, read before any user code can Seek/Assign and recycle the pooled batch
+    /// storage. Stack-allocated on the synchronous path.
+    /// </summary>
+    private struct ConsumeAsyncRecordFields
+    {
+        internal RecordHeaderRoutingLookup HeaderRouting;
+        internal TopicPartition TopicPartition;
+        internal ReadOnlyMemory<byte> KeyData;
+        internal ReadOnlyMemory<byte> ValueData;
+        internal Header[]? PooledHeaders;
+        internal long Offset;
+        internal long TimestampMs;
+        internal int PooledHeaderCount;
+        internal int MessageBytes;
+        internal TimestampType TimestampType;
+        internal bool IsKeyNull;
+        internal bool IsValueNull;
+        // Exceptions classify by phase: wire data errors skip the fetch, user errors rewind it.
+        internal bool ReadingProtocolData;
+        internal bool RunningUserCallback;
+    }
+
+    /// <summary>
+    /// Delivers the next record of <paramref name="pending"/> with synchronous deserializers. Kept
+    /// out of the async iterator so per-record locals are not hoisted onto its heap state machine.
+    /// </summary>
+    private ConsumeAsyncRecordStep ConsumeNextRecordSynchronously<
+        TRecordFilterMode,
+        TRecordHeaderMode,
+        TProofMode>(
+        PendingFetchData pending,
+        ref ConsumeAsyncRecordState state,
+        out ConsumeResult<TKey, TValue> result)
+        where TRecordFilterMode : struct
+        where TRecordHeaderMode : struct
+        where TProofMode : struct
+    {
+        result = default!;
+        if (!ContinueConsumeAsyncRecord(
+                pending,
+                ref state,
+                GetRecordIterationStatus(pending.TopicPartition, ref state.RecordIterationVersion),
+                bufferCurrent: false))
+        {
+            return ConsumeAsyncRecordStep.Stop;
+        }
+
+        ConsumeAsyncRecordFields fields = default;
+        try
+        {
+            ConsumeAsyncRecordStep step = BeginConsumeAsyncRecord<TRecordFilterMode, TRecordHeaderMode, TProofMode>(
+                pending,
+                ref state,
+                ref fields);
+            if (step != ConsumeAsyncRecordStep.Deliver)
+            {
+                return step;
+            }
+
+            result = CreateConsumeResult<TRecordHeaderMode>(
+                pending,
+                fields.Offset,
+                fields.KeyData,
+                fields.IsKeyNull,
+                fields.ValueData,
+                fields.IsValueNull,
+                fields.PooledHeaders,
+                fields.PooledHeaderCount,
+                in fields.HeaderRouting,
+                fields.TimestampMs,
+                fields.TimestampType);
+            return CompleteConsumeAsyncRecord<TProofMode>(pending, ref state, ref fields, ref result);
+        }
+        catch (OperationCanceledException) when (fields.ReadingProtocolData)
+        {
+            throw;
+        }
+        catch (Exception ex) when (fields.ReadingProtocolData && ProtocolDataErrorClassifier.IsProtocolDataError(ex))
+        {
+            // Protocol-layer data errors from corrupted/truncated wire data should not
+            // kill the consumer. User-facing exceptions (deserializer errors, etc.)
+            // propagate normally to the caller.
+            HandleConsumeAsyncProtocolDataError(pending, ref state, ex);
+            return ConsumeAsyncRecordStep.Stop;
+        }
+        catch (SnapshotStateChangedException)
+        {
+            ThrowIfClosed();
+            throw;
+        }
+        catch (Exception ex) when (!fields.ReadingProtocolData)
+        {
+            ThrowAfterDeliveryFailure(
+                pending, fields.Offset, fields.RunningUserCallback, state.HasAsyncDeserializers, ex);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Advances to the next record, reads its fields, and runs the record filter and tracing.
+    /// Returns <see cref="ConsumeAsyncRecordStep.Deliver"/> when the record should be deserialized.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ConsumeAsyncRecordStep BeginConsumeAsyncRecord<
+        TRecordFilterMode,
+        TRecordHeaderMode,
+        TProofMode>(
+        PendingFetchData pending,
+        ref ConsumeAsyncRecordState state,
+        ref ConsumeAsyncRecordFields fields)
+        where TRecordFilterMode : struct
+        where TRecordHeaderMode : struct
+        where TProofMode : struct
+    {
+        fields.ReadingProtocolData = true;
+        fields.Offset = -1L;
+        if (!pending.MoveNext())
+        {
+            return ConsumeAsyncRecordStep.Stop;
+        }
+
+        // Dispose previous message's activity (captures user processing time)
+        state.PreviousActivity?.Dispose();
+        state.PreviousActivity = null;
+
+        ref readonly Record record = ref pending.CurrentRecord;
+
+        // Use cached batch properties (updated once per batch transition
+        // in MoveNext) to avoid per-message property access overhead on
+        // RecordBatch (Volatile.Read + disposed check per access).
+        fields.Offset = pending.CurrentBaseOffset + record.OffsetDelta;
+        fields.TimestampMs = pending.GetRecordTimestamp(record.TimestampDelta);
+        fields.TimestampType = pending.CurrentTimestampType;
+        fields.TopicPartition = pending.TopicPartition;
+        // Hoist every record field before tracing or deserialization can run
+        // user code that Seek/Assigns and recycles the pooled batch storage.
+        fields.KeyData = record.Key;
+        fields.ValueData = record.Value;
+        fields.IsKeyNull = record.IsKeyNull;
+        fields.IsValueNull = record.IsValueNull;
+        fields.PooledHeaders = record.Headers;
+        fields.PooledHeaderCount = record.HeaderCount;
+        if (typeof(TRecordHeaderMode) == typeof(RecordHeaderMode))
+        {
+            fields.HeaderRouting = record.CreateHeaderRoutingLookup(_recordHeaderRoutingPlan);
+        }
+
+        fields.MessageBytes = (fields.IsKeyNull ? 0 : fields.KeyData.Length) +
+                              (fields.IsValueNull ? 0 : fields.ValueData.Length);
+
+        if (typeof(TRecordFilterMode) == typeof(RecordFilterMode) && state.RecordFilter is { } recordFilter)
+        {
+            fields.ReadingProtocolData = false;
+            int? leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0
+                ? (int?)pending.CurrentPartitionLeaderEpoch
+                : null;
+            var filterContext = new ConsumerRecordFilterContext(
+                pending.Topic,
+                pending.PartitionIndex,
+                fields.Offset,
+                fields.TimestampMs,
+                fields.TimestampType,
+                leaderEpoch,
+                fields.KeyData,
+                fields.IsKeyNull,
+                fields.ValueData,
+                fields.IsValueNull,
+                fields.PooledHeaders.AsSpan(0, fields.PooledHeaderCount));
+            fields.RunningUserCallback = true;
+            bool shouldDeserialize = recordFilter.ShouldDeserialize(in filterContext);
+            fields.RunningUserCallback = false;
+            state.CancellationToken.ThrowIfCancellationRequested();
+
+            if (!ContinueConsumeAsyncRecord(
+                    pending,
+                    ref state,
+                    GetRecordIterationStatus(fields.TopicPartition, ref state.RecordIterationVersion),
+                    bufferCurrent: true))
+            {
+                return ConsumeAsyncRecordStep.Stop;
+            }
+
+            if (!shouldDeserialize)
+            {
+                bool proveRejectedRecord = typeof(TProofMode) == typeof(RecordProofMode)
+                    || (!state.HasUnprovenBufferedRecords
+                        && pending.ProvenOffset == pending.LastYieldedOffset);
+                if (state.ActiveSnapshot is { } activeSnapshot)
+                {
+                    RecordIterationStatus snapshotStatus = TrackSnapshotConsumedPosition(
+                        activeSnapshot,
+                        pending,
+                        fields.Offset,
+                        fields.MessageBytes,
+                        ref state.RecordIterationVersion);
+                    if (!ContinueConsumeAsyncRecord(pending, ref state, snapshotStatus, bufferCurrent: true))
+                    {
+                        return ConsumeAsyncRecordStep.Stop;
+                    }
+                }
+                else
+                {
+                    TrackConsumedPosition(pending, fields.Offset, fields.MessageBytes);
+                }
+
+                if (proveRejectedRecord)
+                {
+                    pending.MarkYieldedProcessed();
+                }
+
+                return ConsumeAsyncRecordStep.Filtered;
+            }
+        }
+
+        // Start consumer tracing activity — skip all tracing work when no listener
+        // (~2ns HasListeners() check vs ~200ns Activity creation + tag boxing per message)
+        if (state.HasTraceListeners)
+        {
+            IReadOnlyList<Header> headers = LazyConsumeHeaders.Create(
+                fields.PooledHeaders,
+                fields.PooledHeaderCount,
+                pending,
+                pending.HeaderGeneration);
+            state.PreviousActivity = StartConsumeActivity(
+                pending, headers, fields.Offset, fields.IsValueNull, isProcessSpan: true);
+        }
+
+        // Exceptions from user deserializers must never be classified as wire corruption.
+        fields.ReadingProtocolData = false;
+        return ConsumeAsyncRecordStep.Deliver;
+    }
+
+    /// <summary>
+    /// Revalidates the record after deserialization, applies interceptors, and tracks its position.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ConsumeAsyncRecordStep CompleteConsumeAsyncRecord<TProofMode>(
+        PendingFetchData pending,
+        ref ConsumeAsyncRecordState state,
+        ref ConsumeAsyncRecordFields fields,
+        ref ConsumeResult<TKey, TValue> result)
+        where TProofMode : struct
+    {
+        if (!ContinueConsumeAsyncRecord(
+                pending,
+                ref state,
+                GetRecordIterationStatus(fields.TopicPartition, ref state.RecordIterationVersion),
+                bufferCurrent: true))
+        {
+            return ConsumeAsyncRecordStep.Stop;
+        }
+
+        // Apply OnConsume interceptors before yielding to user
+        if (state.HasInterceptors)
+        {
+            fields.RunningUserCallback = true;
+            result = ApplyOnConsumeInterceptors(in result);
+            fields.RunningUserCallback = false;
+
+            // An interceptor can run long enough for background prefetch to
+            // publish a divergence reset. Do not mark that stale record consumed.
+            if (!ContinueConsumeAsyncRecord(
+                    pending,
+                    ref state,
+                    GetRecordIterationStatus(fields.TopicPartition, ref state.RecordIterationVersion),
+                    bufferCurrent: true))
+            {
+                return ConsumeAsyncRecordStep.Stop;
+            }
+        }
+
+        if (state.ActiveSnapshot is { } activeSnapshot)
+        {
+            RecordIterationStatus snapshotStatus = TrackSnapshotConsumedPosition(
+                activeSnapshot,
+                pending,
+                fields.Offset,
+                fields.MessageBytes,
+                ref state.RecordIterationVersion);
+            if (!ContinueConsumeAsyncRecord(pending, ref state, snapshotStatus, bufferCurrent: true))
+            {
+                return ConsumeAsyncRecordStep.Stop;
+            }
+        }
+        else
+        {
+            TrackConsumedPosition(pending, fields.Offset, fields.MessageBytes);
+        }
+
+        if (typeof(TProofMode) == typeof(BufferedBatchProofMode) && state.HasInterceptors)
+        {
+            TrackInterceptedFillStart(pending, fields.Offset);
+        }
+
+        // Committable state advances only at fetch-boundary flushes; see
+        // AutoCommitLoopAsync for the offset-safety contract this preserves.
+
+        // Store raw byte references for DLQ lazy capture (zero-copy — just memory slices)
+        if (state.RawTrackingEnabled)
+        {
+            _currentRawKey = NormalizeRawRecordBytes(fields.KeyData, fields.IsKeyNull);
+            _currentRawValue = NormalizeRawRecordBytes(fields.ValueData, fields.IsValueNull);
+        }
+
+        return ConsumeAsyncRecordStep.Deliver;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool ContinueConsumeAsyncRecord(
+        PendingFetchData pending,
+        ref ConsumeAsyncRecordState state,
+        RecordIterationStatus iterationStatus,
+        bool bufferCurrent)
+    {
+        if (iterationStatus == RecordIterationStatus.Continue)
+        {
+            return true;
+        }
+
+        StopConsumeAsyncRecordIteration(pending, ref state, iterationStatus, bufferCurrent);
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void StopConsumeAsyncRecordIteration(
+        PendingFetchData pending,
+        ref ConsumeAsyncRecordState state,
+        RecordIterationStatus iterationStatus,
+        bool bufferCurrent)
+    {
+        state.PausedDuringDelivery = iterationStatus == RecordIterationStatus.Paused;
+        HandleStoppedRecordIteration(pending.TopicPartition, state.PausedDuringDelivery);
+        if (bufferCurrent && state.PausedDuringDelivery)
+        {
+            pending.BufferCurrentForRedelivery();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void HandleConsumeAsyncProtocolDataError(
+        PendingFetchData pending,
+        ref ConsumeAsyncRecordState state,
+        Exception exception)
+    {
+        state.PreviousActivity?.Dispose();
+        state.PreviousActivity = null;
+        LogRecordParsingError(exception, pending.Topic, pending.PartitionIndex);
+    }
+
+    /// <summary>
+    /// Builds a result with the configured synchronous deserializers. Built-in deserializers that
+    /// ignore <see cref="SerializationContext"/> decode inline, skipping the context setup and the
+    /// interface dispatch; every other deserializer runs through the eager constructor.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ConsumeResult<TKey, TValue> CreateConsumeResult<TRecordHeaderMode>(
+        PendingFetchData pending,
+        long offset,
+        ReadOnlyMemory<byte> keyData,
+        bool isKeyNull,
+        ReadOnlyMemory<byte> valueData,
+        bool isValueNull,
+        Header[]? pooledHeaders,
+        int pooledHeaderCount,
+        in RecordHeaderRoutingLookup headerRouting,
+        long timestampMs,
+        TimestampType timestampType)
+        where TRecordHeaderMode : struct
+    {
+        int? leaderEpoch = pending.CurrentPartitionLeaderEpoch >= 0 ? pending.CurrentPartitionLeaderEpoch : null;
+        if (typeof(TRecordHeaderMode) == typeof(RecordHeaderMode))
+        {
+            return ConsumeResult<TKey, TValue>.CreateWithHeaderRouting(
+                pending.Topic,
+                pending.PartitionIndex,
+                offset,
+                keyData,
+                isKeyNull,
+                valueData,
+                isValueNull,
+                pooledHeaders,
+                pooledHeaderCount,
+                in headerRouting,
+                pending,
+                timestampMs,
+                timestampType,
+                leaderEpoch,
+                _recordHeaderDeserializationHeaders,
+                _keyDeserializer,
+                _valueDeserializer);
+        }
+
+        if (_usesBuiltInDeserializers
+            && BuiltInDeserializerFastPath.TryDeserializeKey(keyData, isKeyNull, out TKey? key)
+            && BuiltInDeserializerFastPath.TryDeserialize(
+                isValueNull ? ReadOnlyMemory<byte>.Empty : valueData,
+                out TValue value))
+        {
+            return new ConsumeResult<TKey, TValue>(
+                pending.Topic,
+                pending.PartitionIndex,
+                offset,
+                key,
+                value,
+                pooledHeaders,
+                pooledHeaderCount,
+                pending,
+                timestampMs,
+                timestampType,
+                leaderEpoch,
+                isKeyNull);
+        }
+
+        return new ConsumeResult<TKey, TValue>(
+            topic: pending.Topic,
+            partition: pending.PartitionIndex,
+            offset: offset,
+            keyData: keyData,
+            isKeyNull: isKeyNull,
+            valueData: valueData,
+            isValueNull: isValueNull,
+            pooledHeaders: pooledHeaders,
+            pooledHeaderCount: pooledHeaderCount,
+            headerOwner: pending,
+            timestampMs: timestampMs,
+            timestampType: timestampType,
+            leaderEpoch: leaderEpoch,
+            keyDeserializer: _keyDeserializer,
+            valueDeserializer: _valueDeserializer);
     }
 
     public async IAsyncEnumerable<ConsumeBatch<TKey, TValue>> ConsumeBatchAsync(
@@ -7619,8 +7893,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         if (_options.OffsetCommitMode == OffsetCommitMode.Auto)
         {
-            PublishActiveConsumedPositionCore(
-                pending.TopicPartition, offset + 1, pending.LastYieldedLeaderEpoch, pending.OwnershipStart);
+            PublishActiveConsumedPositionForFetch(pending, offset + 1);
         }
 
         // OnDelivery (at-most-once) staging: the offset becomes committable the moment the
@@ -7676,7 +7949,44 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         PublishActiveConsumedPositionCore(partition, position, leaderEpoch, GetCurrentStoreOwnership(partition));
     }
 
-    private void PublishActiveConsumedPositionCore(TopicPartition partition, long position, int leaderEpoch, long ownership)
+    /// <summary>
+    /// Publishes the position of a record delivered from <paramref name="pending"/>. The partition
+    /// is fixed for the fetch and the leader epoch for its batch, so after the first publication the
+    /// fetch keeps the version it published under: while that version is unchanged, the slot still
+    /// holds this partition and epoch, and one store between two version checks publishes the position.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void PublishActiveConsumedPositionForFetch(PendingFetchData pending, long position)
+    {
+        int leaderEpoch = pending.LastYieldedLeaderEpoch;
+        int publishedVersion = pending.PublishedActiveConsumedPositionVersion;
+        // Check the version before the store: once another partition has taken the slot (a pause
+        // and resume, for example), the cached version is stale but still even, and writing first
+        // would let a concurrent reader pair this position with the other partition's identity.
+        if ((publishedVersion & 1) == 0
+            && pending.PublishedActiveConsumedLeaderEpoch == leaderEpoch
+            && Volatile.Read(ref _activeConsumedPositionVersion) == publishedVersion)
+        {
+            Volatile.Write(ref _activeConsumedPosition, position);
+
+            // A writer that began before this store changed the version; it or the slow path
+            // below rewrites the whole slot.
+            if (Volatile.Read(ref _activeConsumedPositionVersion) == publishedVersion)
+            {
+                return;
+            }
+        }
+
+        pending.PublishedActiveConsumedPositionVersion = PublishActiveConsumedPositionCore(
+            pending.TopicPartition, position, leaderEpoch, pending.OwnershipStart);
+        pending.PublishedActiveConsumedLeaderEpoch = leaderEpoch;
+    }
+
+    /// <summary>
+    /// Publishes a position and returns the stable version under which the slot holds
+    /// <paramref name="partition"/> and <paramref name="leaderEpoch"/>.
+    /// </summary>
+    private int PublishActiveConsumedPositionCore(TopicPartition partition, long position, int leaderEpoch, long ownership)
     {
         int observedVersion = Volatile.Read(ref _activeConsumedPositionVersion);
         if ((observedVersion & 1) == 0
@@ -7691,7 +8001,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
             if (Volatile.Read(ref _activeConsumedPositionVersion) == observedVersion)
             {
-                return;
+                return observedVersion;
             }
         }
 
@@ -7702,6 +8012,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         Volatile.Write(ref _activeConsumedLeaderEpoch, leaderEpoch);
         Volatile.Write(ref _activeConsumedOwnership, ownership);
         Volatile.Write(ref _activeConsumedPositionVersion, version + 2);
+        return version + 2;
     }
 
     private int BeginActiveConsumedPositionWrite()
@@ -8646,11 +8957,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             pollRecorded = _coordinator?.TryRecordPollFast(out pollTimestamp) ?? true;
             if (pollRecorded)
             {
-                // Reuse the coordinator's timestamp read when it took one this poll.
-                bufferedDrainStarted = pollTimestamp != 0 ? pollTimestamp : Stopwatch.GetTimestamp();
-                long bufferedDrainDeadline = CalculateConsumeOneDeadline(
-                    timeoutMilliseconds,
-                    bufferedDrainStarted.Value);
+                // The drain deadline bounds only a record filter that rejects buffered records.
+                // Without a filter the drain runs no user loop, so it skips the clock read; a miss
+                // then waits the full timeout from here. Reuse the coordinator's timestamp read
+                // when it took one this poll.
+                long bufferedDrainDeadline = 0;
+                if (pollTimestamp != 0 || _options.RecordFilter is not null)
+                {
+                    long drainStarted = pollTimestamp != 0 ? pollTimestamp : Stopwatch.GetTimestamp();
+                    bufferedDrainStarted = drainStarted;
+                    bufferedDrainDeadline = CalculateConsumeOneDeadline(timeoutMilliseconds, drainStarted);
+                }
+
                 bool requiresAsyncPreparation = false;
                 PreparedDeserializerKey? preparedKey = null;
                 bool consumedBufferedRecord = _hasDeserializerPreparers
@@ -8850,8 +9168,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return false;
         }
 
-        PendingFetchData pending = _pendingFetches.Peek();
-        if (!IsCurrentlyAssigned(pending.TopicPartition))
+        if (!IsHeadFetchAssignedForConsumeOne(_pendingFetches.Peek()))
         {
             return false;
         }
@@ -8863,6 +9180,40 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
 
         return IsManualAssignmentEnsureCurrent();
+    }
+
+    /// <summary>
+    /// Whether the head fetch's partition is in the published assignment. The assignment snapshot
+    /// is immutable and republished on every change, and a fetch keeps its partition until it is
+    /// recycled (which changes its generation), so one hash lookup per fetch and snapshot suffices.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsHeadFetchAssignedForConsumeOne(PendingFetchData pending)
+    {
+        HashSet<TopicPartition> assignment = _assignmentSnapshot;
+        if (ReferenceEquals(assignment, _consumeOneAssignedSnapshot)
+            && ReferenceEquals(pending, _consumeOneAssignedFetch)
+            && pending.HeaderGeneration == _consumeOneAssignedFetchGeneration)
+        {
+            return true;
+        }
+
+        return ValidateHeadFetchAssignedForConsumeOne(assignment, pending);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool ValidateHeadFetchAssignedForConsumeOne(HashSet<TopicPartition> assignment, PendingFetchData pending)
+    {
+        int generation = pending.HeaderGeneration;
+        if (!assignment.Contains(pending.TopicPartition))
+        {
+            return false;
+        }
+
+        _consumeOneAssignedSnapshot = assignment;
+        _consumeOneAssignedFetch = pending;
+        _consumeOneAssignedFetchGeneration = generation;
+        return true;
     }
 
     private bool IsTopicFilterRefreshDue()
@@ -9398,8 +9749,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             PendingFetchData pending = _pendingFetches.Peek();
-            long? batchProcessingStarted = _adaptiveFetchSizer is not null
-                ? Stopwatch.GetTimestamp() : null;
+            // One timestamp per fetch: each ConsumeOneAsync call delivers one record, so the
+            // fetch keeps the start of its processing for the report on exhaustion.
+            if (_adaptiveFetchSizer is not null)
+            {
+                pending.MarkAdaptiveProcessingStarted();
+            }
 
             EagerParsePendingOrRemove(pending);
 
@@ -9435,8 +9790,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         bool isValueNull = record.IsValueNull;
                         Header[]? pooledHeaders = record.Headers;
                         int pooledHeaderCount = record.HeaderCount;
-                        RecordHeaderRoutingLookup headerRouting = record.CreateHeaderRoutingLookup(
-                            _recordHeaderRoutingPlan);
+                        RecordHeaderRoutingLookup headerRouting = typeof(TRecordHeaderMode) == typeof(RecordHeaderMode)
+                            ? record.CreateHeaderRoutingLookup(_recordHeaderRoutingPlan)
+                            : default;
                         int messageBytes = (isKeyNull ? 0 : keyData.Length) +
                                            (isValueNull ? 0 : valueData.Length);
 
@@ -9560,48 +9916,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         }
                         else
                         {
-                            if (typeof(TRecordHeaderMode) == typeof(RecordHeaderMode))
-                            {
-                                result = ConsumeResult<TKey, TValue>.CreateWithHeaderRouting(
-                                    pending.Topic,
-                                    pending.PartitionIndex,
-                                    offset,
-                                    keyData,
-                                    isKeyNull,
-                                    valueData,
-                                    isValueNull,
-                                    pooledHeaders,
-                                    pooledHeaderCount,
-                                    headerRouting,
-                                    pending,
-                                    timestampMs,
-                                    timestampType,
-                                    pending.CurrentPartitionLeaderEpoch >= 0
-                                        ? pending.CurrentPartitionLeaderEpoch
-                                        : null,
-                                    _recordHeaderDeserializationHeaders,
-                                    _keyDeserializer,
-                                    _valueDeserializer);
-                            }
-                            else
-                            {
-                                result = new ConsumeResult<TKey, TValue>(
-                                    topic: pending.Topic,
-                                    partition: pending.PartitionIndex,
-                                    offset: offset,
-                                    keyData: keyData,
-                                    isKeyNull: isKeyNull,
-                                    valueData: valueData,
-                                    isValueNull: isValueNull,
-                                    pooledHeaders: pooledHeaders,
-                                    pooledHeaderCount: pooledHeaderCount,
-                                    headerOwner: pending,
-                                    timestampMs: timestampMs,
-                                    timestampType: timestampType,
-                                    leaderEpoch: pending.CurrentPartitionLeaderEpoch >= 0 ? pending.CurrentPartitionLeaderEpoch : null,
-                                    keyDeserializer: _keyDeserializer,
-                                    valueDeserializer: _valueDeserializer);
-                            }
+                            result = CreateConsumeResult<TRecordHeaderMode>(
+                                pending,
+                                offset,
+                                keyData,
+                                isKeyNull,
+                                valueData,
+                                isValueNull,
+                                pooledHeaders,
+                                pooledHeaderCount,
+                                in headerRouting,
+                                timestampMs,
+                                timestampType);
                         }
 
                         pendingDisposed |= EndConsumeOneFetchUse(pending);
@@ -9623,7 +9949,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         {
                             BeginConsumeOneFetchUse(pending);
                             runningInterceptor = true;
-                            result = ApplyOnConsumeInterceptors(result);
+                            result = ApplyOnConsumeInterceptors(in result);
                             runningInterceptor = false;
                             pendingDisposed |= EndConsumeOneFetchUse(pending);
 
@@ -9685,10 +10011,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 EmitFetchMetrics(pending);
             }
 
-            if (batchProcessingStarted.HasValue)
+            if (_adaptiveFetchSizer is not null)
             {
-                TimeSpan processingDuration = Stopwatch.GetElapsedTime(batchProcessingStarted.Value);
-                ReportAdaptiveProcessingComplete(processingDuration);
+                ReportAdaptiveProcessingComplete(pending.GetAdaptiveProcessingDuration());
             }
 
             DequeuePendingFetch().Dispose();
@@ -9749,8 +10074,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             PendingFetchData pending = _pendingFetches.Peek();
-            long? batchProcessingStarted = _adaptiveFetchSizer is not null
-                ? Stopwatch.GetTimestamp() : null;
+            // One timestamp per fetch, as in TryConsumeOneFromPendingFetchesCore.
+            if (_adaptiveFetchSizer is not null)
+            {
+                pending.MarkAdaptiveProcessingStarted();
+            }
 
             EagerParsePendingOrRemove(pending);
 
@@ -9957,7 +10285,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         if (hasInterceptors)
                         {
                             BeginConsumeOneFetchUse(pending);
-                            result = ApplyOnConsumeInterceptors(result);
+                            result = ApplyOnConsumeInterceptors(in result);
                             pendingDisposed |= EndConsumeOneFetchUse(pending);
 
                             if (pendingDisposed)
@@ -10029,10 +10357,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 EmitFetchMetrics(pending);
             }
 
-            if (batchProcessingStarted.HasValue)
+            if (_adaptiveFetchSizer is not null)
             {
-                TimeSpan processingDuration = Stopwatch.GetElapsedTime(batchProcessingStarted.Value);
-                ReportAdaptiveProcessingComplete(processingDuration);
+                ReportAdaptiveProcessingComplete(pending.GetAdaptiveProcessingDuration());
             }
 
             DequeuePendingFetch().Dispose();
@@ -17021,21 +17348,21 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     /// Interceptor exceptions are caught and logged - the original result is used on failure.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private ConsumeResult<TKey, TValue> ApplyOnConsumeInterceptors(ConsumeResult<TKey, TValue> result)
+    private ConsumeResult<TKey, TValue> ApplyOnConsumeInterceptors(in ConsumeResult<TKey, TValue> result)
     {
         if (_interceptors is null)
         {
             return result;
         }
 
-        return ApplyOnConsumeInterceptorsSlow(result);
+        return ApplyOnConsumeInterceptorsSlow(in result);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private ConsumeResult<TKey, TValue> ApplyOnConsumeInterceptorsSlow(ConsumeResult<TKey, TValue> result)
+    private ConsumeResult<TKey, TValue> ApplyOnConsumeInterceptorsSlow(in ConsumeResult<TKey, TValue> result)
     {
-        // Keep chain updates in a local. Writing the by-value struct parameter can
-        // require GC write barriers because its incoming storage is passed by reference.
+        // Keep chain updates in a local: the caller's result is read-only here and may be the
+        // variable the caller assigns the returned result to.
         ConsumeResult<TKey, TValue> current = result;
         foreach (IConsumerInterceptor<TKey, TValue> interceptor in _interceptors!)
         {

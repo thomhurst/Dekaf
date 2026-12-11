@@ -789,9 +789,20 @@ public interface IConsumerOffsets
 public readonly struct ConsumeResult<TKey, TValue>
 {
     private const int DeferredHeaderSnapshot = -1;
-    private const byte PartitionEofFlag = 1;
-    private const byte NullKeyFlag = 2;
     private const int CallerOwnedHeaders = -2;
+
+    // _headerState packs three values into one int so a result carries no padding:
+    // bits 0-27 hold the signed header count (negative values are the sentinels above), bits
+    // 28-29 the flags, and bits 30-31 the timestamp type (-1..1, sign-extended on read). The
+    // all-zero default is zero headers, no flags and TimestampType.CreateTime. Record parsing
+    // caps the header count at Record.MaxReasonableHeaderCount, far below the 28-bit range.
+    private const int HeaderCountBits = 28;
+    private const int HeaderCountMask = (1 << HeaderCountBits) - 1;
+    private const int PartitionEofFlag = 1 << HeaderCountBits;
+    private const int NullKeyFlag = 2 << HeaderCountBits;
+    private const int FlagsMask = PartitionEofFlag | NullKeyFlag;
+    private const int TimestampTypeShift = 30;
+    internal const int MaxPooledHeaderCount = HeaderCountMask >> 1;
 
     // Thread-local reusable SerializationContext to avoid per-deserialization allocations
     // Since SerializationContext contains reference types (Topic, Headers), copying it
@@ -814,13 +825,13 @@ public readonly struct ConsumeResult<TKey, TValue>
     // Header sources are mutually exclusive: a borrowed Header[] or a caller-owned list.
     // A negative count distinguishes caller-owned headers when raw payloads still retain a fetch.
     private readonly IReadOnlyList<Header>? _headerSource;
-    private readonly int _pooledHeaderCount;
+    private readonly int _headerState;
     private readonly PendingFetchData? _headerOwner;
     private readonly int _headerGeneration;
     // The generation of the fetch the record was delivered from (0 when not from a fetch). Equal
     // to _headerGeneration until an interceptor replaces the result: a replacement keeps its own
     // header owner and generation as a pair (its headers may borrow another live fetch), and the
-    // delivered record's fetch identity stays here. The one-byte timestamp type makes room for it.
+    // delivered record's fetch identity stays here.
     private readonly int _fetchGeneration;
     private readonly PackedProcessingEpoch _leaderEpoch;
 
@@ -937,7 +948,7 @@ public readonly struct ConsumeResult<TKey, TValue>
         // expansion (its owner is a different fetch), and its ownership start from the consumer.
         _fetchGeneration = original._fetchGeneration;
         _leaderEpoch = original._leaderEpoch.WithIndex(replacement.ProcessingIndex);
-        _flags = (byte)((replacement._flags & ~PartitionEofFlag) | (original._flags & PartitionEofFlag));
+        _headerState = (replacement._headerState & ~PartitionEofFlag) | (original._headerState & PartitionEofFlag);
     }
 
     private ConsumeResult(in ConsumeResult<TKey, TValue> result, int fetchGeneration)
@@ -985,9 +996,9 @@ public readonly struct ConsumeResult<TKey, TValue>
         // The replacement's headers are caller-owned (below), so the owner only retains storage.
         _headerGeneration = headerGeneration;
         _fetchGeneration = fetchGeneration;
-        if (_pooledHeaderCount != DeferredHeaderSnapshot)
+        if (PooledHeaderCount != DeferredHeaderSnapshot)
         {
-            _pooledHeaderCount = CallerOwnedHeaders;
+            _headerState = (_headerState & ~HeaderCountMask) | (CallerOwnedHeaders & HeaderCountMask);
         }
     }
 
@@ -1097,14 +1108,12 @@ public readonly struct ConsumeResult<TKey, TValue>
         Key = key;
         Value = value;
         _headerSource = pooledHeaders;
-        _pooledHeaderCount = pooledHeaderCount;
+        _headerState = PackHeaderState(pooledHeaderCount, timestampType, isKeyNull ? NullKeyFlag : 0);
         _headerOwner = headerOwner;
         _headerGeneration = headerOwner.HeaderGeneration;
         _fetchGeneration = _headerGeneration;
         _timestampMs = timestampMs;
-        _timestampType = (sbyte)timestampType;
         _leaderEpoch = PackedProcessingEpoch.FromEpoch(leaderEpoch);
-        _flags = isKeyNull ? NullKeyFlag : (byte)0;
     }
 
     /// <summary>
@@ -1131,14 +1140,15 @@ public readonly struct ConsumeResult<TKey, TValue>
         Key = key;
         Value = value;
         _headerSource = headers;
-        _pooledHeaderCount = deferHeaderSnapshot ? DeferredHeaderSnapshot : 0;
+        _headerState = PackHeaderState(
+            deferHeaderSnapshot ? DeferredHeaderSnapshot : 0,
+            timestampType,
+            isKeyNull ? NullKeyFlag : 0);
         _headerOwner = null;
         _headerGeneration = 0;
         _fetchGeneration = 0;
         _timestampMs = timestampMs;
-        _timestampType = (sbyte)timestampType;
         _leaderEpoch = PackedProcessingEpoch.FromEpoch(leaderEpoch);
-        _flags = isKeyNull ? NullKeyFlag : (byte)0;
     }
 
     private ConsumeResult(
@@ -1165,14 +1175,15 @@ public readonly struct ConsumeResult<TKey, TValue>
         Partition = partition;
         Offset = offset;
         _headerSource = headers ?? pooledHeaders;
-        _pooledHeaderCount = pooledHeaderCount;
+        _headerState = PackHeaderState(
+            pooledHeaderCount,
+            timestampType,
+            (isPartitionEof ? PartitionEofFlag : 0) | (isKeyNull ? NullKeyFlag : 0));
         _headerOwner = headerOwner;
         _headerGeneration = headerGeneration;
         _fetchGeneration = headerGeneration;
         _timestampMs = timestampMs;
-        _timestampType = (sbyte)timestampType;
         _leaderEpoch = PackedProcessingEpoch.FromEpoch(leaderEpoch);
-        _flags = (byte)((isPartitionEof ? PartitionEofFlag : 0) | (isKeyNull ? NullKeyFlag : 0));
 
         // Resolve the thread-static address once; each direct field access otherwise
         // emits another TLS lookup before setting or copying the context.
@@ -1430,14 +1441,12 @@ public readonly struct ConsumeResult<TKey, TValue>
         Key = default;
         Value = default!;
         _headerSource = null;
-        _pooledHeaderCount = 0;
+        _headerState = PackHeaderState(0, TimestampType.NotAvailable, PartitionEofFlag);
         _headerOwner = null;
         _headerGeneration = 0;
         _fetchGeneration = 0;
         _timestampMs = 0;
-        _timestampType = (sbyte)TimestampType.NotAvailable;
         _leaderEpoch = default;
-        _flags = PartitionEofFlag;
     }
 
     /// <summary>
@@ -1491,21 +1500,22 @@ public readonly struct ConsumeResult<TKey, TValue>
     {
         get
         {
-            if (_headerOwner is null || _pooledHeaderCount < 0)
+            int pooledHeaderCount = PooledHeaderCount;
+            if (_headerOwner is null || pooledHeaderCount < 0)
             {
                 if (_headerSource is not { } headers)
                 {
                     return Array.Empty<Header>();
                 }
 
-                return _pooledHeaderCount == DeferredHeaderSnapshot
+                return pooledHeaderCount == DeferredHeaderSnapshot
                     ? LazyConsumeHeaders.CreateSnapshot(headers)
                     : headers;
             }
 
             return LazyConsumeHeaders.Create(
                 (Header[]?)_headerSource,
-                _pooledHeaderCount,
+                pooledHeaderCount,
                 _headerOwner,
                 _headerGeneration);
         }
@@ -1525,7 +1535,8 @@ public readonly struct ConsumeResult<TKey, TValue>
     /// <exception cref="ObjectDisposedException">The owning fetch batch was already disposed.</exception>
     public bool TryGetHeader(string key, out Header header)
     {
-        if (_headerOwner is null || _pooledHeaderCount < 0)
+        int pooledHeaderCount = PooledHeaderCount;
+        if (_headerOwner is null || pooledHeaderCount < 0)
         {
             if (_headerSource is { } headers)
             {
@@ -1546,14 +1557,14 @@ public readonly struct ConsumeResult<TKey, TValue>
         }
 
         header = default;
-        if (_headerSource is not Header[] pooledHeaders || _pooledHeaderCount == 0)
+        if (_headerSource is not Header[] pooledHeaders || pooledHeaderCount == 0)
         {
             return false;
         }
 
         LazyConsumeHeaders.ThrowIfStale(_headerOwner, _headerGeneration);
         bool found = false;
-        foreach (ref readonly Header candidate in pooledHeaders.AsSpan(0, _pooledHeaderCount))
+        foreach (ref readonly Header candidate in pooledHeaders.AsSpan(0, pooledHeaderCount))
         {
             if (string.Equals(candidate.Key, key, StringComparison.Ordinal))
             {
@@ -1584,10 +1595,7 @@ public readonly struct ConsumeResult<TKey, TValue>
     /// <summary>
     /// The timestamp type.
     /// </summary>
-    public TimestampType TimestampType => (TimestampType)_timestampType;
-
-    // One byte (the enum's values are -1..1) so the fetch generation fits without growing results.
-    private readonly sbyte _timestampType;
+    public TimestampType TimestampType => (TimestampType)(_headerState >> TimestampTypeShift);
 
     /// <summary>
     /// The leader epoch.
@@ -1600,18 +1608,25 @@ public readonly struct ConsumeResult<TKey, TValue>
     /// or to the last stable offset under read_committed).
     /// Key and Value will be default when this is true.
     /// </summary>
-    public bool IsPartitionEof => (_flags & PartitionEofFlag) != 0;
+    public bool IsPartitionEof => (_headerState & PartitionEofFlag) != 0;
 
-    // Reuse the EOF byte so preserving wire-null identity does not enlarge each result.
     // A value-type key's default value cannot distinguish a null key from empty bytes.
-    private readonly byte _flags;
-
     /// <summary>
     /// Gets whether the Kafka record had a null key, distinct from a non-null key
     /// deserialized as an empty value or null. Preserve this flag when an interceptor
     /// constructs a replacement result without changing its key.
     /// </summary>
-    public bool IsKeyNull => (_flags & NullKeyFlag) != 0;
+    public bool IsKeyNull => (_headerState & NullKeyFlag) != 0;
+
+    // Sign-extends the low 28 bits so the negative header sentinels survive packing.
+    private int PooledHeaderCount => (_headerState << (32 - HeaderCountBits)) >> (32 - HeaderCountBits);
+
+    private static int PackHeaderState(int pooledHeaderCount, TimestampType timestampType, int flags)
+    {
+        System.Diagnostics.Debug.Assert(pooledHeaderCount is >= CallerOwnedHeaders and <= MaxPooledHeaderCount);
+        System.Diagnostics.Debug.Assert((flags & ~FlagsMask) == 0);
+        return (pooledHeaderCount & HeaderCountMask) | flags | ((int)timestampType << TimestampTypeShift);
+    }
 
     /// <summary>
     /// Gets the topic-partition-offset.

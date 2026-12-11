@@ -154,9 +154,9 @@ public class ConsumeResultTests
     }
 
     [Test]
-    public async Task ReferenceKeyAndValue_ResultFits96ByteBudget()
+    public async Task ReferenceKeyAndValue_ResultFits88ByteBudget()
     {
-        await Assert.That(Unsafe.SizeOf<ConsumeResult<string, string>>()).IsLessThanOrEqualTo(96);
+        await Assert.That(Unsafe.SizeOf<ConsumeResult<string, string>>()).IsLessThanOrEqualTo(88);
     }
 
     [Test]
@@ -167,10 +167,143 @@ public class ConsumeResultTests
         await Assert.That(Unsafe.SizeOf<ConsumeResult<int, string>>()).IsLessThanOrEqualTo(88);
         await Assert.That(Unsafe.SizeOf<ConsumeResult<byte, int>>()).IsLessThanOrEqualTo(80);
         await Assert.That(Unsafe.SizeOf<ConsumeResult<short, int>>()).IsLessThanOrEqualTo(80);
-        await Assert.That(Unsafe.SizeOf<ConsumeResult<Guid, string>>()).IsLessThanOrEqualTo(104);
-        await Assert.That(Unsafe.SizeOf<ConsumeResult<string, ReadOnlyMemory<byte>>>()).IsLessThanOrEqualTo(104);
-        await Assert.That(Unsafe.SizeOf<ConsumeResult<int, int>>()).IsLessThanOrEqualTo(88);
-        await Assert.That(Unsafe.SizeOf<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>()).IsLessThanOrEqualTo(112);
+        await Assert.That(Unsafe.SizeOf<ConsumeResult<Guid, string>>()).IsLessThanOrEqualTo(96);
+        await Assert.That(Unsafe.SizeOf<ConsumeResult<string, ReadOnlyMemory<byte>>>()).IsLessThanOrEqualTo(96);
+        await Assert.That(Unsafe.SizeOf<ConsumeResult<int, int>>()).IsLessThanOrEqualTo(80);
+        await Assert.That(Unsafe.SizeOf<ConsumeResult<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>>()).IsLessThanOrEqualTo(104);
+    }
+
+    [Test]
+    public async Task Default_ReadsCreateTimeWithoutFlagsOrHeaders()
+    {
+        ConsumeResult<string, string> result = default;
+
+        await Assert.That(result.TimestampType).IsEqualTo(TimestampType.CreateTime);
+        await Assert.That(result.IsKeyNull).IsFalse();
+        await Assert.That(result.IsPartitionEof).IsFalse();
+        await Assert.That(result.Headers.Count).IsEqualTo(0);
+        await Assert.That(result.TryGetHeader("any", out _)).IsFalse();
+    }
+
+    [Test]
+    [MethodDataSource(nameof(TimestampTypesAndFlags))]
+    public async Task EagerConstructor_PacksTimestampTypeAndFlagsIndependently(
+        TimestampType timestampType, bool isKeyNull, bool isPartitionEof)
+    {
+        Header[] headers = [new("h", "v"u8.ToArray())];
+        var result = new ConsumeResult<string, string>(
+            "topic", 0, 0, default, isKeyNull, default, true, headers, 0,
+            timestampType, null, null, null, isPartitionEof);
+
+        await Assert.That(result.TimestampType).IsEqualTo(timestampType);
+        await Assert.That(result.IsKeyNull).IsEqualTo(isKeyNull);
+        await Assert.That(result.IsPartitionEof).IsEqualTo(isPartitionEof);
+        await Assert.That(result.Headers).IsSameReferenceAs(headers);
+    }
+
+    [Test]
+    [Arguments(TimestampType.NotAvailable, false)]
+    [Arguments(TimestampType.NotAvailable, true)]
+    [Arguments(TimestampType.CreateTime, false)]
+    [Arguments(TimestampType.CreateTime, true)]
+    [Arguments(TimestampType.LogAppendTime, false)]
+    [Arguments(TimestampType.LogAppendTime, true)]
+    public async Task PooledHeaderConstructors_KeepHeaderCountBesideTimestampTypeAndFlags(
+        TimestampType timestampType, bool isKeyNull)
+    {
+        Header[] pooledHeaders =
+        [
+            new("a", "1"u8.ToArray()),
+            new("b", "2"u8.ToArray()),
+            new("c", "3"u8.ToArray()),
+            new("unused", "4"u8.ToArray())
+        ];
+        using PendingFetchData pending = CreatePendingFetchData(pooledHeaders);
+        pending.EagerParseAll();
+        pending.MoveNext();
+        var eager = new ConsumeResult<string, string>("topic", 0, 0, default, isKeyNull, default, true,
+            pooledHeaders, 3, pending, 0, timestampType, null, null, null);
+        var preDeserialized = new ConsumeResult<string, string>("topic", 0, 0, null, "value",
+            pooledHeaders, 3, pending, 0, timestampType, null, isKeyNull);
+
+        foreach (ConsumeResult<string, string> result in new[] { eager, preDeserialized })
+        {
+            await Assert.That(result.TimestampType).IsEqualTo(timestampType);
+            await Assert.That(result.IsKeyNull).IsEqualTo(isKeyNull);
+            await Assert.That(result.IsPartitionEof).IsFalse();
+            await Assert.That(result.Headers.Count).IsEqualTo(3);
+            await Assert.That(result.TryGetHeader("c", out Header header)).IsTrue();
+            await Assert.That(header.Key).IsEqualTo("c");
+            await Assert.That(result.TryGetHeader("unused", out _)).IsFalse();
+        }
+    }
+
+    [Test]
+    [Arguments(TimestampType.NotAvailable)]
+    [Arguments(TimestampType.LogAppendTime)]
+    public async Task NegativeHeaderSentinels_SurvivePackingBesideTimestampTypeAndFlags(TimestampType timestampType)
+    {
+        Header[] headers = [new("trace-id", "abc"u8.ToArray())];
+        using PendingFetchData pending = CreatePendingFetchData(headers);
+        var original = new ConsumeResult<string, string>("topic", 0, 1,
+            default, true, default, true, headers, headers.Length, pending,
+            0, TimestampType.CreateTime, null, null, null);
+        var deferred = ConsumeResult<string, string>.CreateWithCallerOwnedHeaders(
+            "topic", 0, 1, default, true, default, true, headers,
+            0, timestampType, null, Serializers.String, Serializers.String, deferHeaderSnapshot: true);
+        var callerOwned = ConsumeResult<string, string>.CreateWithCallerOwnedHeaders(
+            "topic", 0, 1, default, true, default, true, headers,
+            0, timestampType, null, Serializers.String, Serializers.String, deferHeaderSnapshot: false);
+        ConsumeResult<string, string>.PreserveStorageOwner(ref callerOwned, in original);
+
+        await Assert.That(deferred.TimestampType).IsEqualTo(timestampType);
+        await Assert.That(deferred.IsKeyNull).IsTrue();
+        await Assert.That(deferred.Headers).IsNotSameReferenceAs(headers);
+        await Assert.That(deferred.Headers[0].Key).IsEqualTo("trace-id");
+
+        await Assert.That(callerOwned.TimestampType).IsEqualTo(timestampType);
+        await Assert.That(callerOwned.IsKeyNull).IsTrue();
+        await Assert.That(callerOwned.IsPartitionEof).IsFalse();
+        await Assert.That(callerOwned.Headers).IsSameReferenceAs(headers);
+        await Assert.That(callerOwned.TryGetHeader("trace-id", out _)).IsTrue();
+    }
+
+    [Test]
+    public async Task WithBrokerIdentityFrom_TakesEofFromOriginalAndOtherStateFromReplacement()
+    {
+        var original = ConsumeResult<string, string>.CreatePartitionEof("topic", 0, 5);
+        var replacement = new ConsumeResult<string, string>("other", 1, 9, null, "value", null, 0,
+            TimestampType.LogAppendTime, null, isKeyNull: true);
+
+        ConsumeResult<string, string> result = replacement.WithBrokerIdentityFrom(in original);
+
+        await Assert.That(result.IsPartitionEof).IsTrue();
+        await Assert.That(result.IsKeyNull).IsTrue();
+        await Assert.That(result.TimestampType).IsEqualTo(TimestampType.LogAppendTime);
+    }
+
+    [Test]
+    public async Task PackedHeaderCount_CoversParsedHeaderLimit()
+    {
+        int parsedHeaderLimit = Dekaf.Protocol.Records.Record.MaxReasonableHeaderCount;
+        await Assert.That(parsedHeaderLimit).IsLessThanOrEqualTo(ConsumeResult<string, string>.MaxPooledHeaderCount);
+    }
+
+    public static IEnumerable<Func<(TimestampType, bool, bool)>> TimestampTypesAndFlags()
+    {
+        foreach (TimestampType timestampType in new[]
+                 {
+                     TimestampType.NotAvailable, TimestampType.CreateTime, TimestampType.LogAppendTime
+                 })
+        {
+            foreach (bool isKeyNull in new[] { false, true })
+            {
+                foreach (bool isPartitionEof in new[] { false, true })
+                {
+                    yield return () => (timestampType, isKeyNull, isPartitionEof);
+                }
+            }
+        }
     }
 
     [Test]

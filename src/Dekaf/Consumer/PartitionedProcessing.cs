@@ -275,7 +275,7 @@ public static class PartitionedConsumerExtensions
                 {
                     try
                     {
-                        batch.Add(message);
+                        batch.Add(in message);
                     }
                     catch
                     {

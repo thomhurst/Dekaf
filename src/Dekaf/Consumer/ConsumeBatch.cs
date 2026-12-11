@@ -252,6 +252,11 @@ internal readonly struct BatchIterationGuard
     }
 }
 
+// The batch iterator's OnConsume interceptor chain. Takes the result by reference so the
+// per-record call does not copy the whole result struct.
+internal delegate ConsumeResult<TKey, TValue> ConsumeResultTransform<TKey, TValue>(
+    in ConsumeResult<TKey, TValue> result);
+
 /// <summary>
 /// Represents a batch of consume results from a single partition fetch response.
 /// Records within the batch are iterated synchronously, eliminating async state machine
@@ -276,7 +281,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
     private readonly Action<PendingFetchData, long>? _rewindAfterDeliveryFailure;
     private readonly IConsumerRecordFilter? _recordFilter;
     private readonly Func<bool>? _tryRecordPollFast;
-    private readonly Func<ConsumeResult<TKey, TValue>, ConsumeResult<TKey, TValue>>? _onConsume;
+    private readonly ConsumeResultTransform<TKey, TValue>? _onConsume;
     private readonly bool _useFastPath;
     private readonly int _maxRecords;
     private long _count;
@@ -292,7 +297,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
         IConsumerRecordFilter? recordFilter = null,
         RecordHeaderRoutingPlan? recordHeaderRoutingPlan = null,
         Func<bool>? tryRecordPollFast = null,
-        Func<ConsumeResult<TKey, TValue>, ConsumeResult<TKey, TValue>>? onConsume = null)
+        ConsumeResultTransform<TKey, TValue>? onConsume = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxRecords, 1);
         _pendingFetchData = pendingFetchData;
@@ -747,7 +752,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
                     }
 
                     ConsumeResult<TKey, TValue> original = Current;
-                    Current = onConsume(original).WithBrokerIdentityFrom(in original);
+                    Current = onConsume(in original).WithBrokerIdentityFrom(in original);
                     if (!CompleteRecord(pending, offset, messageBytes, proveProcessed: false))
                     {
                         return false;
