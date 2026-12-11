@@ -8,9 +8,10 @@ using Dekaf.Protocol.Records;
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
-/// Guards zero-copy single-batch Produce framing across legacy and flexible versions, and the
-/// pooled pre-serialization buffer that requests without a size hint start from.
-/// The ArrayPool-backed buffers are warmed and returned on every invocation.
+/// Guards zero-copy Produce framing across legacy and flexible versions, for a single batch and
+/// for a coalesced request with several partitions, and the pooled pre-serialization buffer that
+/// requests without a size hint start from. The pooled metadata buffer, segment array and
+/// ArrayPool-backed buffers are warmed and returned on every invocation.
 /// </summary>
 /// <remarks>
 /// The pre-serialization cases rent the default initial capacity the connection uses and write a
@@ -23,39 +24,56 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [ShortRunJob]
 public class ProduceRequestSegmentationBenchmarks
 {
+    private const int PayloadLength = 16 * 1024;
     private readonly KafkaConnection _connection = new("localhost", 9092, "benchmark-client");
-    private readonly RecordBatch _batch;
-    private readonly ProduceRequest _request;
     private readonly FetchRequest _smallFetchRequest = CreateFetchRequest(partitionCount: 1);
     private readonly FetchRequest _boundaryFetchRequest = CreateFetchRequest(partitionCount: 200);
+    private ProduceRequest _request = null!;
 
-    public ProduceRequestSegmentationBenchmarks()
+    [Params((short)7, (short)13)]
+    public short Version
     {
-        _batch = new RecordBatch
-        {
-            BaseOffset = 17,
-            PartitionLeaderEpoch = 3,
-            LastOffsetDelta = 0,
-            BaseTimestamp = 1234,
-            MaxTimestamp = 1234,
-            ProducerId = 42,
-            ProducerEpoch = 2,
-            BaseSequence = 7,
-            Records = [new Record { IsKeyNull = true, Value = "value"u8.ToArray() }]
-        };
-        _batch.SetPreEncodedRecords("arena-backed-records"u8.ToArray());
+        get; set;
+    }
 
-        var partition = new ProduceRequestPartitionData
+    [Params(1, 8)]
+    public int PartitionCount
+    {
+        get; set;
+    }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        var partitions = new ProduceRequestPartitionData[PartitionCount];
+        for (int i = 0; i < partitions.Length; i++)
         {
-            Index = 5,
-            Records = [_batch]
-        };
+            var batch = new RecordBatch
+            {
+                BaseOffset = 17,
+                PartitionLeaderEpoch = 3,
+                LastOffsetDelta = 0,
+                BaseTimestamp = 1234,
+                MaxTimestamp = 1234,
+                ProducerId = 42,
+                ProducerEpoch = 2,
+                BaseSequence = 7,
+                Records = [new Record { IsKeyNull = true, Value = "value"u8.ToArray() }]
+            };
+            batch.SetPreEncodedRecords(new byte[PayloadLength]);
+            partitions[i] = new ProduceRequestPartitionData
+            {
+                Index = i,
+                Records = [batch]
+            };
+        }
+
         var topic = new ProduceRequestTopicData
         {
             Name = "segment-topic",
             TopicId = new Guid("00112233-4455-6677-8899-aabbccddeeff")
         };
-        topic.SetPartitionDataScratch([partition], 0, 1);
+        topic.SetPartitionDataScratch(partitions, 0, partitions.Length);
         _request = new ProduceRequest
         {
             TransactionalId = "tx-id",
@@ -65,33 +83,24 @@ public class ProduceRequestSegmentationBenchmarks
         _request.SetTopicDataScratch([topic], 1);
     }
 
-    [Params((short)7, (short)13)]
-    public short Version
-    {
-        get; set;
-    }
-
     [Benchmark]
-    public int SerializeSingleBatch()
+    public int SerializeSegmented()
     {
-        bool segmented = _connection.TryPreSerializeSingleBatchProduceRequest(
+        bool segmented = _connection.TryPreSerializeSegmentedProduceRequest(
             _request,
             correlationId: 123,
             Version,
             ProduceRequest.GetRequestHeaderVersion(Version),
-            out byte[] metadataArray,
-            out int prefixLength,
-            out System.Buffers.ReadOnlySequence<byte> encodedRecords,
-            out _,
-            out int suffixLength);
+            out KafkaConnection.SegmentedFrame frame);
 
         if (!segmented)
         {
             throw new InvalidOperationException("Expected zero-copy Produce framing.");
         }
 
-        DekafPools.SerializationBuffers.Return(metadataArray, clearArray: false);
-        return checked(prefixLength + (int)encodedRecords.Length + suffixLength);
+        int length = frame.Length;
+        frame.Return();
+        return length;
     }
 
     [Benchmark]

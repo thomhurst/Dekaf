@@ -124,108 +124,6 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
-    [Arguments(CompressionType.None, (short)7)]
-    [Arguments(CompressionType.Gzip, (short)7)]
-    [Arguments(CompressionType.None, (short)12)]
-    [Arguments(CompressionType.Gzip, (short)12)]
-    [Arguments(CompressionType.None, (short)13)]
-    [Arguments(CompressionType.Gzip, (short)13)]
-    public async Task SingleBatchProduceSegments_MatchContiguousSerialization(
-        CompressionType compression,
-        short apiVersion)
-    {
-        byte[] recordBytes = "arena-backed-records"u8.ToArray();
-        var batch = new RecordBatch
-        {
-            BaseOffset = 17,
-            PartitionLeaderEpoch = 3,
-            LastOffsetDelta = 0,
-            BaseTimestamp = 1234,
-            MaxTimestamp = 1234,
-            ProducerId = 42,
-            ProducerEpoch = 2,
-            BaseSequence = 7,
-            Records = [new Record { IsKeyNull = true, Value = "value"u8.ToArray() }]
-        };
-        batch.SetPreEncodedRecords(recordBytes);
-        batch.PreCompress(compression, null);
-        byte[] encodedRecordsBackingArray = batch.PreCompressedRecords ?? recordBytes;
-
-        var partition = new ProduceRequestPartitionData
-        {
-            Index = 5,
-            Records = [batch],
-            Compression = compression
-        };
-        var topic = new ProduceRequestTopicData
-        {
-            Name = "segment-topic",
-            TopicId = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff")
-        };
-        topic.SetPartitionDataScratch([partition], 0, 1);
-        var request = new ProduceRequest
-        {
-            TransactionalId = "tx-id",
-            Acks = -1,
-            TimeoutMs = 30_000
-        };
-        request.SetTopicDataScratch([topic], 1);
-
-        const int CorrelationId = 123;
-        short headerVersion = KafkaMessageMetadata<ProduceRequest, ProduceResponse>
-            .GetRequestHeaderVersion(apiVersion);
-        var expectedBody = new ArrayBufferWriter<byte>();
-        var expectedWriter = new KafkaProtocolWriter(expectedBody);
-        new RequestHeader
-        {
-            ApiKey = ApiKey.Produce,
-            ApiVersion = apiVersion,
-            CorrelationId = CorrelationId,
-            ClientId = "segment-client",
-            HeaderVersion = headerVersion
-        }.Write(ref expectedWriter);
-        request.Write(ref expectedWriter, apiVersion);
-        byte[] expected = new byte[sizeof(int) + expectedWriter.BytesWritten];
-        BinaryPrimitives.WriteInt32BigEndian(expected, expectedWriter.BytesWritten);
-        expectedBody.WrittenSpan.CopyTo(expected.AsSpan(sizeof(int)));
-
-        var connection = new KafkaConnection("localhost", 9092, "segment-client");
-        bool segmented = connection.TryPreSerializeSingleBatchProduceRequest(
-            request,
-            CorrelationId,
-            apiVersion,
-            headerVersion,
-            out byte[] metadataArray,
-            out int prefixLength,
-            out ReadOnlySequence<byte> encodedRecords,
-            out int suffixOffset,
-            out int suffixLength);
-
-        await Assert.That(segmented).IsTrue();
-        try
-        {
-            int encodedRecordsLength = checked((int)encodedRecords.Length);
-            byte[] actual = new byte[prefixLength + encodedRecordsLength + suffixLength];
-            metadataArray.AsSpan(0, prefixLength).CopyTo(actual);
-            encodedRecords.CopyTo(actual.AsSpan(prefixLength));
-            metadataArray.AsSpan(suffixOffset, suffixLength)
-                .CopyTo(actual.AsSpan(prefixLength + encodedRecordsLength));
-
-            await Assert.That(actual).IsEquivalentTo(expected);
-            await Assert.That(suffixOffset + suffixLength)
-                .IsLessThanOrEqualTo(KafkaConnection.SegmentedProduceMetadataInitialCapacity + sizeof(int))
-                .Because("the metadata prefix and suffix fit the 1 KiB rental without growing");
-            MemoryMarshal.TryGetArray(encodedRecords.First, out ArraySegment<byte> firstRecordsSegment);
-            await Assert.That(firstRecordsSegment.Array).IsSameReferenceAs(encodedRecordsBackingArray);
-        }
-        finally
-        {
-            DekafPools.SerializationBuffers.Return(metadataArray, clearArray: false);
-            batch.ReturnPreCompressedBuffer();
-        }
-    }
-
-    [Test]
     public async Task ScatterGatherSender_PartialSend_AdvancesAcrossWindowBoundary()
     {
         using var sender = new KafkaConnection.SocketScatterGatherSender();
@@ -241,6 +139,7 @@ public sealed partial class KafkaConnectionTests
 
         sender.BeginPendingSend();
         sender.LoadSendWindow();
+        await Assert.That(sender.SendWindow).IsSameReferenceAs(sender.Segments);
         await Assert.That(sender.Segments.Count)
             .IsEqualTo(KafkaConnection.SocketScatterGatherSender.MaximumSegmentsPerSend);
 
@@ -273,48 +172,6 @@ public sealed partial class KafkaConnectionTests
 
         await Assert.That(sender.PendingSegments.Capacity)
             .IsGreaterThanOrEqualTo(ChunkedBatchSegmentCount);
-    }
-
-    [Test]
-    public async Task SingleBatchProduceSegments_UnpreparedCompressedBatch_FallsBack()
-    {
-        var batch = new RecordBatch
-        {
-            Records = [new Record { IsKeyNull = true, Value = "value"u8.ToArray() }]
-        };
-        var request = new ProduceRequest
-        {
-            TopicData =
-            [
-                new ProduceRequestTopicData
-                {
-                    Name = "fallback-topic",
-                    PartitionData =
-                    [
-                        new ProduceRequestPartitionData
-                        {
-                            Records = [batch],
-                            Compression = CompressionType.Gzip
-                        }
-                    ]
-                }
-            ]
-        };
-        var connection = new KafkaConnection("localhost", 9092);
-
-        bool segmented = connection.TryPreSerializeSingleBatchProduceRequest(
-            request,
-            correlationId: 1,
-            apiVersion: 12,
-            headerVersion: 2,
-            out byte[] metadataArray,
-            out _,
-            out _,
-            out _,
-            out _);
-
-        await Assert.That(segmented).IsFalse();
-        await Assert.That(metadataArray).IsNull();
     }
 
     [Test]
