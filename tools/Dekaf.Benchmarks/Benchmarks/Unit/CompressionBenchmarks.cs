@@ -3,6 +3,7 @@ using System.Reflection;
 using BenchmarkDotNet.Attributes;
 using Dekaf.Benchmarks.Infrastructure;
 using Dekaf.Compression;
+using Dekaf.Compression.Brotli;
 using Dekaf.Compression.Lz4;
 using Dekaf.Compression.Snappy;
 using Dekaf.Compression.Zstd;
@@ -15,7 +16,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 
 /// <summary>
 /// Compression codec benchmarks.
-/// Tests Snappy codecs, producer precompression buffer ownership across codecs, and fetched batch reads.
+/// Tests Snappy codecs, producer precompression buffer ownership across codecs (including the Brotli add-on),
+/// and fetched batch reads.
 /// </summary>
 [MemoryDiagnoser]
 [ThroughputJob]
@@ -38,6 +40,7 @@ public class CompressionBenchmarks
     private Action _snappy1MB = null!;
     private Action _snappy5MB = null!;
     private Action _gzip1MB = null!;
+    private Action _brotli1MB = null!;
     private CompressionCodecRegistry _registry = null!;
     private byte[] _zstdBatchWire = null!;
     private PooledResponseMemory _zstdBatchFrame = null!;
@@ -45,6 +48,8 @@ public class CompressionBenchmarks
     private PooledResponseMemory _zstdStreamedBatchFrame = null!;
     private byte[] _gzipBatchWire = null!;
     private PooledResponseMemory _gzipBatchFrame = null!;
+    private byte[] _brotliBatchWire = null!;
+    private PooledResponseMemory _brotliBatchFrame = null!;
     private Dekaf.Consumer.FetchBufferMemoryPool _fetchBudget = null!;
 
     [GlobalSetup]
@@ -54,7 +59,7 @@ public class CompressionBenchmarks
         _largeData = GenerateTestData(1024 * 1024);    // 1 MB
 
         var registry = new CompressionCodecRegistry();
-        registry.AddZstd().AddLz4().AddSnappy();
+        registry.AddZstd().AddLz4().AddSnappy().AddBrotli();
         byte[] data1MB = GenerateMixedData(1024 * 1024);
         byte[] data5MB = GenerateMixedData(5 * 1024 * 1024);
         _batch1MB = new RecordBatch();
@@ -68,6 +73,7 @@ public class CompressionBenchmarks
         _snappy1MB = BindPreCompression(_batch1MB, registry, CompressionType.Snappy, data1MB);
         _snappy5MB = BindPreCompression(_batch5MB, registry, CompressionType.Snappy, data5MB);
         _gzip1MB = BindPreCompression(_batch1MB, registry, CompressionType.Gzip, data1MB);
+        _brotli1MB = BindPreCompression(_batch1MB, registry, CompressionType.Brotli, data1MB);
         _registry = registry;
         _zstdBatchWire = CreateBatchWire(registry, CompressionType.Zstd);
         _zstdBatchFrame = PooledResponseMemory.Create(_zstdBatchWire, _zstdBatchWire.Length, isPooled: false, offset: 0);
@@ -77,6 +83,8 @@ public class CompressionBenchmarks
         _zstdStreamedBatchFrame = PooledResponseMemory.Create(_zstdStreamedBatchWire, _zstdStreamedBatchWire.Length, isPooled: false, offset: 0);
         _gzipBatchWire = CreateBatchWire(registry, CompressionType.Gzip);
         _gzipBatchFrame = PooledResponseMemory.Create(_gzipBatchWire, _gzipBatchWire.Length, isPooled: false, offset: 0);
+        _brotliBatchWire = CreateBatchWire(registry, CompressionType.Brotli);
+        _brotliBatchFrame = PooledResponseMemory.Create(_brotliBatchWire, _brotliBatchWire.Length, isPooled: false, offset: 0);
         _fetchBudget = new Dekaf.Consumer.FetchBufferMemoryPool(100L * 1024 * 1024);
 
         _outputBuffer = new ArrayBufferWriter<byte>(2 * 1024 * 1024);
@@ -171,6 +179,13 @@ public class CompressionBenchmarks
         return PreCompressAndReturn(_batch1MB, _gzip1MB);
     }
 
+    // Brotli is not a Kafka codec, but the batch path is the one a custom storage round trip takes.
+    [Benchmark]
+    public int Brotli_PreCompress_1MB()
+    {
+        return PreCompressAndReturn(_batch1MB, _brotli1MB);
+    }
+
     // A fetched zstd batch of 256 KiB records data, read the way fetch parsing reads it: inside the
     // response parsing scope, decompressed into a pooled buffer charged to the fetch budget, returned
     // and released on dispose. Per batch.
@@ -192,6 +207,12 @@ public class CompressionBenchmarks
     public long Gzip_FetchedBatchRead()
     {
         return ReadFetchedBatch(_gzipBatchFrame, _gzipBatchWire);
+    }
+
+    [Benchmark]
+    public long Brotli_FetchedBatchRead()
+    {
+        return ReadFetchedBatch(_brotliBatchFrame, _brotliBatchWire);
     }
 
     private long ReadFetchedBatch(PooledResponseMemory frame, byte[] wire)
@@ -246,6 +267,7 @@ public class CompressionBenchmarks
         _zstdBatchFrame.Dispose();
         _zstdStreamedBatchFrame.Dispose();
         _gzipBatchFrame.Dispose();
+        _brotliBatchFrame.Dispose();
         _fetchBudget.Dispose();
     }
 
