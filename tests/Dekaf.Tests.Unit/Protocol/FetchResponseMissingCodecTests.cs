@@ -1,7 +1,5 @@
 using System.Buffers;
-using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
-using System.Reflection;
 using Dekaf.Compression;
 using Dekaf.Compression.Zstd;
 using Dekaf.Diagnostics;
@@ -135,11 +133,8 @@ public sealed class FetchResponseMissingCodecTests
 
     private static RegistryRestore DefaultRegistryWithout(CompressionType type)
     {
-        var codecs = (ConcurrentDictionary<CompressionType, ICompressionCodec>)typeof(CompressionCodecRegistry)
-            .GetField("_codecs", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(CompressionCodecRegistry.Default)!;
-        codecs.TryRemove(type, out ICompressionCodec? removed);
-        return new RegistryRestore(codecs, removed);
+        CompressionCodecRegistry.Default.TryUnregister(type, out ICompressionCodec? removed);
+        return new RegistryRestore(removed);
     }
 
     private static FetchResponse ReadResponse(ReadOnlyMemory<byte> buffer)
@@ -220,15 +215,13 @@ public sealed class FetchResponseMissingCodecTests
         return buffer.WrittenMemory;
     }
 
-    private readonly struct RegistryRestore(
-        ConcurrentDictionary<CompressionType, ICompressionCodec> codecs,
-        ICompressionCodec? removed) : IDisposable
+    private readonly struct RegistryRestore(ICompressionCodec? removed) : IDisposable
     {
         public void Dispose()
         {
             if (removed is not null)
             {
-                codecs[removed.Type] = removed;
+                CompressionCodecRegistry.Default.Register(removed);
             }
         }
     }

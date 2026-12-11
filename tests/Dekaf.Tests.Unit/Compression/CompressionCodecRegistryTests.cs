@@ -166,6 +166,68 @@ public class CompressionCodecRegistryTests
         await Assert.That(configured.DefaultCompressionLevel).IsNull();
     }
 
+    [Test]
+    public async Task Register_ReplacesBuiltInCodec_ForEveryLookup()
+    {
+        var registry = new CompressionCodecRegistry();
+        var replacement = new GzipCompressionCodec(9);
+
+        registry.Register(replacement);
+
+        await Assert.That(registry.GetCodec(CompressionType.Gzip)).IsSameReferenceAs(replacement);
+        await Assert.That(registry.GetCodecForBatch(CompressionType.Gzip, 42)).IsSameReferenceAs(replacement);
+        await Assert.That(registry.IsSupported(CompressionType.Gzip)).IsTrue();
+    }
+
+    [Test]
+    public async Task Register_TypeOutsideProtocolValues_IsFoundThroughTheDictionary()
+    {
+        var registry = new CompressionCodecRegistry();
+        var custom = new CustomTypeCodec((CompressionType)42);
+
+        registry.Register(custom);
+
+        await Assert.That(registry.GetCodec((CompressionType)42)).IsSameReferenceAs(custom);
+        await Assert.That(registry.GetCodecForBatch((CompressionType)42, 7)).IsSameReferenceAs(custom);
+        await Assert.That(registry.IsSupported((CompressionType)42)).IsTrue();
+        await Assert.That(() => registry.GetCodec((CompressionType)43)).Throws<NotSupportedException>();
+        await Assert.That(() => registry.GetCodec((CompressionType)(-1))).Throws<NotSupportedException>();
+    }
+
+    [Test]
+    public async Task WithCompressionLevel_Copy_DoesNotShareLaterRegistrations()
+    {
+        var registry = new CompressionCodecRegistry();
+        registry.Register(new ConfigurableCodec(1));
+        CompressionCodecRegistry configured = registry.WithCompressionLevel(CompressionType.Lz4, 5);
+        ICompressionCodec configuredLz4 = configured.GetCodec(CompressionType.Lz4);
+
+        var later = new ConfigurableCodec(9);
+        registry.Register(later);
+        var laterSnappy = new CustomTypeCodec(CompressionType.Snappy);
+        registry.Register(laterSnappy);
+
+        await Assert.That(registry.GetCodec(CompressionType.Lz4)).IsSameReferenceAs(later);
+        await Assert.That(configured.GetCodec(CompressionType.Lz4)).IsSameReferenceAs(configuredLz4);
+        await Assert.That(((ConfigurableCodec)configuredLz4).Level).IsEqualTo(5);
+        await Assert.That(configured.GetCodec(CompressionType.Gzip)).IsSameReferenceAs(registry.GetCodec(CompressionType.Gzip));
+        await Assert.That(configured.IsSupported(CompressionType.Snappy)).IsFalse();
+        await Assert.That(() => configured.GetCodecForBatch(CompressionType.Snappy, 3)).Throws<CompressionCodecNotRegisteredException>();
+    }
+
+    private sealed class CustomTypeCodec(CompressionType type) : ICompressionCodec
+    {
+        public CompressionType Type => type;
+        public void Compress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+        {
+            throw new NotSupportedException();
+        }
+        public void Decompress(ReadOnlySequence<byte> source, IBufferWriter<byte> destination)
+        {
+            throw new NotSupportedException();
+        }
+    }
+
     private sealed class ConfigurableCodec(int level) : ICompressionCodecWithLevel
     {
         public int Level

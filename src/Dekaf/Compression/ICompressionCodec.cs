@@ -1,5 +1,7 @@
 using System.Buffers;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Dekaf.Protocol.Records;
 
 namespace Dekaf.Compression;
@@ -48,7 +50,12 @@ public interface ICompressionCodecWithLevel : ICompressionCodec
 /// </summary>
 public sealed class CompressionCodecRegistry
 {
+    // One slot per protocol-defined CompressionType (None..Brotli), read on every compressed batch
+    // without a dictionary probe. The dictionary stays the source of truth for any other value.
+    private const int FastSlotCount = (int)CompressionType.Brotli + 1;
+
     private readonly ConcurrentDictionary<CompressionType, ICompressionCodec> _codecs;
+    private readonly ICompressionCodec?[] _fastCodecs = new ICompressionCodec?[FastSlotCount];
 
     /// <summary>
     /// Sentinel value indicating no compression level is set (<see cref="DefaultCompressionLevel"/> returns null).
@@ -103,6 +110,14 @@ public sealed class CompressionCodecRegistry
     private CompressionCodecRegistry(CompressionCodecRegistry source)
     {
         _codecs = new ConcurrentDictionary<CompressionType, ICompressionCodec>(source._codecs);
+        foreach (KeyValuePair<CompressionType, ICompressionCodec> entry in _codecs)
+        {
+            if ((uint)entry.Key < FastSlotCount)
+            {
+                _fastCodecs[(int)entry.Key] = entry.Value;
+            }
+        }
+
         DefaultCompressionLevel = source.DefaultCompressionLevel;
     }
 
@@ -126,7 +141,38 @@ public sealed class CompressionCodecRegistry
     /// </summary>
     public void Register(ICompressionCodec codec)
     {
-        _codecs[codec.Type] = codec;
+        CompressionType type = codec.Type;
+
+        // Serialize writers so the slot and the dictionary always name the same codec.
+        lock (_fastCodecs)
+        {
+            _codecs[type] = codec;
+            if ((uint)type < FastSlotCount)
+            {
+                Volatile.Write(ref _fastCodecs[(int)type], codec);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Removes the codec for <paramref name="type"/>. Tests use it to simulate a missing codec package.
+    /// </summary>
+    internal bool TryUnregister(CompressionType type, [NotNullWhen(true)] out ICompressionCodec? removed)
+    {
+        lock (_fastCodecs)
+        {
+            if (!_codecs.TryRemove(type, out removed))
+            {
+                return false;
+            }
+
+            if ((uint)type < FastSlotCount)
+            {
+                Volatile.Write(ref _fastCodecs[(int)type], null);
+            }
+
+            return true;
+        }
     }
 
     /// <summary>
@@ -134,7 +180,7 @@ public sealed class CompressionCodecRegistry
     /// </summary>
     public ICompressionCodec GetCodec(CompressionType type)
     {
-        if (_codecs.TryGetValue(type, out ICompressionCodec? codec))
+        if (TryGetCodec(type, out ICompressionCodec? codec))
         {
             return codec;
         }
@@ -153,7 +199,7 @@ public sealed class CompressionCodecRegistry
     /// </summary>
     internal ICompressionCodec GetCodecForBatch(CompressionType type, long baseOffset)
     {
-        if (_codecs.TryGetValue(type, out ICompressionCodec? codec))
+        if (TryGetCodec(type, out ICompressionCodec? codec))
         {
             return codec;
         }
@@ -164,6 +210,18 @@ public sealed class CompressionCodecRegistry
         }
 
         return GetCodec(type);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryGetCodec(CompressionType type, [NotNullWhen(true)] out ICompressionCodec? codec)
+    {
+        if ((uint)type < FastSlotCount)
+        {
+            codec = Volatile.Read(ref _fastCodecs[(int)type]);
+            return codec is not null;
+        }
+
+        return _codecs.TryGetValue(type, out codec);
     }
 
     /// <summary>
