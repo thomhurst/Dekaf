@@ -173,8 +173,24 @@ internal readonly struct BatchIterationGuard
         }
     }
 
+    /// <summary>
+    /// Whether the batch may deliver the partition's next record. Per record, only an unchanged
+    /// stable (even) version is checked inline: equality proves no writer ran since it was
+    /// observed. A change, a writer in progress or a guard without an epoch takes the outlined loop.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsCurrent(TopicPartition partition, ref int observedVersion)
+    {
+        if (_epoch is not null && (observedVersion & 1) == 0 && Volatile.Read(ref _epoch.Version) == observedVersion)
+        {
+            return true;
+        }
+
+        return IsCurrentSlow(partition, ref observedVersion);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool IsCurrentSlow(TopicPartition partition, ref int observedVersion)
     {
         if (_epoch is null)
         {
@@ -215,8 +231,23 @@ internal readonly struct BatchIterationGuard
         }
     }
 
+    /// <summary>
+    /// Whether a record read after <see cref="IsCurrent"/> may still be delivered. Per record, only
+    /// the unchanged version is checked inline, as in <see cref="IsCurrent"/>.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public BatchIterationStatus GetStatusAfterRead(TopicPartition partition, ref int observedVersion)
+    {
+        if (_epoch is not null && (observedVersion & 1) == 0 && Volatile.Read(ref _epoch.Version) == observedVersion)
+        {
+            return BatchIterationStatus.Continue;
+        }
+
+        return GetStatusAfterReadSlow(partition, ref observedVersion);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private BatchIterationStatus GetStatusAfterReadSlow(TopicPartition partition, ref int observedVersion)
     {
         if (_epoch is null)
         {
@@ -272,12 +303,13 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
     private readonly IDeserializer<TKey>? _keyDeserializer;
     private readonly IDeserializer<TValue>? _valueDeserializer;
     private readonly bool _usesRawValues;
+    private readonly bool _usesBuiltInDeserializers;
     private readonly bool _ignoresKeys;
     private readonly bool _hasRecordHeaderDeserializers;
     private readonly RecordHeaderRoutingPlan? _recordHeaderRoutingPlan;
     private readonly Headers? _recordHeaderDeserializationHeaders;
     private readonly BatchIterationGuard _iterationGuard;
-    private readonly Action<TopicPartition, long, int>? _storeOffsetOnDelivery;
+    private readonly Action<PendingFetchData, long, int>? _storeOffsetOnDelivery;
     private readonly Action<PendingFetchData, long>? _rewindAfterDeliveryFailure;
     private readonly IConsumerRecordFilter? _recordFilter;
     private readonly Func<bool>? _tryRecordPollFast;
@@ -291,7 +323,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
         IDeserializer<TKey>? keyDeserializer,
         IDeserializer<TValue>? valueDeserializer,
         BatchIterationGuard iterationGuard = default,
-        Action<TopicPartition, long, int>? storeOffsetOnDelivery = null,
+        Action<PendingFetchData, long, int>? storeOffsetOnDelivery = null,
         int maxRecords = int.MaxValue,
         Action<PendingFetchData, long>? rewindAfterDeliveryFailure = null,
         IConsumerRecordFilter? recordFilter = null,
@@ -309,6 +341,8 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
             && ReferenceEquals(valueDeserializer, Serializers.RawBytes);
         _ignoresKeys = keyDeserializer is null
             || typeof(TKey) == typeof(Ignore) && ReferenceEquals(keyDeserializer, Serializers.Ignore);
+        _usesBuiltInDeserializers = BuiltInDeserializerFastPath.IsBuiltIn(keyDeserializer)
+                                    && BuiltInDeserializerFastPath.IsBuiltIn(valueDeserializer);
         _iterationGuard = iterationGuard;
         pendingFetchData.BeginCheckpointWindow(this);
         _storeOffsetOnDelivery = storeOffsetOnDelivery;
@@ -529,7 +563,22 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
 
             try
             {
-                if (_batch._usesRawValues && (record.IsKeyNull || _batch._ignoresKeys))
+                // Built-in deserializers ignore SerializationContext, so they decode inline. Input
+                // they reject (a short integer) falls through to the deserializer itself, which
+                // throws with its key or value origin and rewinds like any other failure.
+                if (_batch._usesBuiltInDeserializers
+                    && BuiltInDeserializerFastPath.TryDeserializeKey(record.Key, record.IsKeyNull, out TKey? key)
+                    && BuiltInDeserializerFastPath.TryDeserialize(
+                        record.IsValueNull ? ReadOnlyMemory<byte>.Empty : record.Value,
+                        out TValue value))
+                {
+                    Current = new ConsumeResult<TKey, TValue>(pending.Topic, pending.PartitionIndex,
+                        offset, key, value, record.Headers, record.HeaderCount, pending, timestampMs,
+                        timestampType,
+                        pending.CurrentPartitionLeaderEpoch >= 0 ? pending.CurrentPartitionLeaderEpoch : null,
+                        isKeyNull: record.IsKeyNull);
+                }
+                else if (_batch._usesRawValues && (record.IsKeyNull || _batch._ignoresKeys))
                 {
                     ReadOnlyMemory<byte> rawValue = record.IsValueNull ? ReadOnlyMemory<byte>.Empty : record.Value;
                     Current = new ConsumeResult<TKey, TValue>(pending.Topic, pending.PartitionIndex,
@@ -581,7 +630,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
 
             pending.TrackConsumed(offset, messageBytes);
             _batch._storeOffsetOnDelivery?.Invoke(
-                pending.TopicPartition,
+                pending,
                 offset + 1,
                 pending.LastYieldedLeaderEpoch);
             _recordsExamined++;
@@ -788,7 +837,7 @@ public sealed class ConsumeBatch<TKey, TValue> : IEnumerable<ConsumeResult<TKey,
             }
 
             _batch._storeOffsetOnDelivery?.Invoke(
-                pending.TopicPartition,
+                pending,
                 offset + 1,
                 pending.LastYieldedLeaderEpoch);
             _recordsExamined++;

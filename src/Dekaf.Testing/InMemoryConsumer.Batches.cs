@@ -292,15 +292,16 @@ public sealed partial class InMemoryConsumer<TKey, TValue>
         });
     }
 
-    private Action<TopicPartition, long, int>? CreateBatchOffsetStore()
+    private Action<PendingFetchData, long, int>? CreateBatchOffsetStore()
     {
         if (!_options.EnableAutoOffsetStore || _options.OffsetStoreTiming != OffsetStoreTiming.OnDelivery)
         {
             return null;
         }
 
-        return (partition, nextOffset, _) =>
+        return (pending, nextOffset, _) =>
         {
+            TopicPartition partition = pending.TopicPartition;
             lock (_gate)
             {
                 if (!_disposed && GetCurrentAssignmentUnderLock().Contains(partition))

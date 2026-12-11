@@ -107,6 +107,103 @@ public sealed partial class ConsumeOneFastPathTests
     }
 
     [Test]
+    public async Task BuiltInDeserializers_ConsumeBatch_DecodesKeysAndValuesLikeEagerConstructor()
+    {
+        Record nullKey = CreateRecord(1, ReadOnlyMemory<byte>.Empty, Int64Bytes(7)) with
+        {
+            IsKeyNull = true,
+        };
+        await using KafkaConsumer<int, long> intConsumer = CreateInitializedConsumer(
+            Serializers.Int32,
+            Serializers.Int64,
+            PendingFetchData.Create(Topic, Partition,
+                [CreateBatch(5, CreateRecord(0, Int32Bytes(42), Int64Bytes(9_000_000_000L)), nullKey)]));
+        List<ConsumeResult<int, long>> integers = await ConsumeFirstBatchAsync(intConsumer);
+
+        await Assert.That(integers.Count).IsEqualTo(2);
+        await Assert.That(integers[0].Offset).IsEqualTo(5L);
+        await Assert.That(integers[0].Key).IsEqualTo(42);
+        await Assert.That(integers[0].Value).IsEqualTo(9_000_000_000L);
+        await Assert.That(integers[0].Timestamp.ToUnixTimeMilliseconds()).IsEqualTo(1_700_000_000_000L);
+        await Assert.That(integers[1].Key).IsEqualTo(0);
+        await Assert.That(integers[1].IsKeyNull).IsTrue();
+        await Assert.That(integers[1].Value).IsEqualTo(7L);
+
+        Record nullString = CreateRecord(1, "ignored", "ignored") with
+        {
+            IsKeyNull = true,
+            Key = ReadOnlyMemory<byte>.Empty,
+            IsValueNull = true,
+            Value = ReadOnlyMemory<byte>.Empty,
+        };
+        await using KafkaConsumer<string, string> stringConsumer = CreateInitializedConsumer(
+            Serializers.String,
+            Serializers.String,
+            PendingFetchData.Create(Topic, Partition, [CreateBatch(3, CreateRecord(0, "k", "v"), nullString)]));
+        List<ConsumeResult<string, string>> strings = await ConsumeFirstBatchAsync(stringConsumer);
+
+        await Assert.That(strings.Count).IsEqualTo(2);
+        await Assert.That(strings[0].Key).IsEqualTo("k");
+        await Assert.That(strings[0].Value).IsEqualTo("v");
+        // Serializers.String decodes a null value as an empty string; a null key is never decoded.
+        await Assert.That(strings[1].Key).IsNull();
+        await Assert.That(strings[1].IsKeyNull).IsTrue();
+        await Assert.That(strings[1].Value).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task BuiltInDeserializers_ConsumeBatchShortInteger_ReportsOriginAndRewinds(bool shortKey)
+    {
+        Record failing = shortKey
+            ? CreateRecord(1, new byte[] { 1, 2 }, Int64Bytes(1))
+            : CreateRecord(1, Int32Bytes(1), new byte[] { 1, 2, 3 });
+        var fetch = PendingFetchData.Create(Topic, Partition,
+            [CreateBatch(9, CreateRecord(0, Int32Bytes(1), Int64Bytes(1)), failing)]);
+        await using KafkaConsumer<int, long> consumer = CreateInitializedConsumer(
+            Serializers.Int32,
+            Serializers.Int64,
+            fetch);
+        await using IAsyncEnumerator<ConsumeBatch<int, long>> batches =
+            consumer.ConsumeBatchAsync(CancellationToken.None).GetAsyncEnumerator();
+
+        await Assert.That(await batches.MoveNextAsync()).IsTrue();
+        RecordDeserializationException? exception = null;
+        using (ConsumeBatch<int, long>.Enumerator records = batches.Current.GetEnumerator())
+        {
+            await Assert.That(records.MoveNext()).IsTrue();
+            await Assert.That(records.Current.Offset).IsEqualTo(9L);
+            try
+            {
+                records.MoveNext();
+            }
+            catch (RecordDeserializationException ex)
+            {
+                exception = ex;
+            }
+
+            await Assert.That(records.MoveNext()).IsFalse();
+        }
+
+        await Assert.That(exception).IsNotNull();
+        await Assert.That(exception!.Origin)
+            .IsEqualTo(shortKey ? DeserializationExceptionOrigin.Key : DeserializationExceptionOrigin.Value);
+        await Assert.That(exception.Offset).IsEqualTo(10L);
+
+        // The failed record is rewound for redelivery: both positions point at it.
+        Type consumerType = typeof(KafkaConsumer<int, long>);
+        var tp = new TopicPartition(Topic, Partition);
+        foreach (string field in new[] { "_positions", "_fetchPositions" })
+        {
+            var positions = (System.Collections.Concurrent.ConcurrentDictionary<TopicPartition, long>)consumerType
+                .GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(consumer)!;
+            await Assert.That(positions[tp]).IsEqualTo(10L);
+        }
+    }
+
+    [Test]
     public async Task ActivePosition_AfterAnotherPartitionPublishes_RepublishesThisPartition()
     {
         var fetch = PendingFetchData.Create(Topic, Partition,
@@ -234,6 +331,26 @@ public sealed partial class ConsumeOneFastPathTests
         }
 
         return records.Current;
+    }
+
+    private static async Task<List<ConsumeResult<TKey, TValue>>> ConsumeFirstBatchAsync<TKey, TValue>(
+        KafkaConsumer<TKey, TValue> consumer)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using IAsyncEnumerator<ConsumeBatch<TKey, TValue>> batches =
+            consumer.ConsumeBatchAsync(timeout.Token).GetAsyncEnumerator();
+        if (!await batches.MoveNextAsync())
+        {
+            throw new InvalidOperationException("The stream ended before the buffered batch.");
+        }
+
+        var results = new List<ConsumeResult<TKey, TValue>>();
+        foreach (ConsumeResult<TKey, TValue> result in batches.Current)
+        {
+            results.Add(result);
+        }
+
+        return results;
     }
 
     private static void PublishActiveConsumedPosition(

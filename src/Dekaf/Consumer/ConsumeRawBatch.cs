@@ -91,14 +91,14 @@ public sealed class ConsumeRawBatch : IEnumerable<ConsumeRawRecord>
 {
     private readonly PendingFetchData _pendingFetchData;
     private readonly BatchIterationGuard _iterationGuard;
-    private readonly Action<TopicPartition, long, int>? _storeOffsetOnDelivery;
+    private readonly Action<PendingFetchData, long, int>? _storeOffsetOnDelivery;
     private readonly int _maxRecords;
     private long _count;
 
     internal ConsumeRawBatch(
         PendingFetchData pendingFetchData,
         BatchIterationGuard iterationGuard = default,
-        Action<TopicPartition, long, int>? storeOffsetOnDelivery = null,
+        Action<PendingFetchData, long, int>? storeOffsetOnDelivery = null,
         int maxRecords = int.MaxValue)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxRecords, 1);
@@ -284,7 +284,7 @@ public sealed class ConsumeRawBatch : IEnumerable<ConsumeRawRecord>
 
             pending.TrackConsumed(offset, messageBytes);
             _batch._storeOffsetOnDelivery?.Invoke(
-                pending.TopicPartition,
+                pending,
                 offset + 1,
                 pending.LastYieldedLeaderEpoch);
             _recordsYielded++;
