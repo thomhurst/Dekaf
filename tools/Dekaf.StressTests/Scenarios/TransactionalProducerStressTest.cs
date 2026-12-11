@@ -174,7 +174,7 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
 
         runCts.Cancel();
         throughput.Stop();
-        LogBudgetEnd(options, transactionIndex, transactionLogBytes, throughput.Elapsed);
+        bool endedByLogBudget = LogBudgetEnd(options, transactionIndex, transactionLogBytes, throughput.Elapsed);
         gcStats.Capture();
         try
         {
@@ -236,7 +236,8 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
             GcStats = gcStats.ToSnapshot(),
             CpuTimeSeconds = throughput.CpuTimeSeconds,
             ProducerDeliveryDiagnostics = producerDiagnostics,
-            TransactionVerification = verification
+            TransactionVerification = verification,
+            EndedByLogBudget = endedByLogBudget
         };
     }
 
@@ -264,7 +265,8 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
         return completedTransactions * transactionLogBytes >= options.RetentionFreeMaxLogBytes;
     }
 
-    internal static void LogBudgetEnd(
+    /// <returns><see langword="true"/> when the log budget, not the duration, ended the workload.</returns>
+    internal static bool LogBudgetEnd(
         StressTestOptions options,
         long completedTransactions,
         long transactionLogBytes,
@@ -276,7 +278,10 @@ internal sealed class TransactionalProducerStressTest : IStressTestScenario
                 $"  Log budget ({MarkdownReporter.FormatDiagnosticBytes(options.RetentionFreeMaxLogBytes)} estimated) " +
                 $"ended the workload after {elapsed.TotalSeconds:N1}s / {options.DurationMinutes * 60:N0}s " +
                 $"at {completedTransactions:N0} transactions.");
+            return true;
         }
+
+        return false;
     }
 
     /// <summary>

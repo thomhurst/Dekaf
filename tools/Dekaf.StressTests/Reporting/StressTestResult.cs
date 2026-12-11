@@ -93,6 +93,14 @@ internal sealed class StressTestResult
     {
         get; init;
     }
+    /// <summary>
+    /// True when the retention-free log budget, not the configured duration, ended the
+    /// workload: the run is complete even though it is shorter than the duration.
+    /// </summary>
+    public bool EndedByLogBudget
+    {
+        get; init;
+    }
     public OutboxWorkloadSnapshot? Outbox
     {
         get; init;

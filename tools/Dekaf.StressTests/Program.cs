@@ -602,7 +602,7 @@ public static class Program
             if (StressRunCompletionPolicy.EndedEarly(
                     result.Throughput.ElapsedSeconds + (result.Outbox?.Idle.ElapsedSeconds ?? 0),
                     result.DurationMinutes,
-                    isSelfBounded: result.RoundTripSteadySeconds is not null))
+                    isSelfBounded: result.RoundTripSteadySeconds is not null || result.EndedByLogBudget))
             {
                 int expectedSeconds = result.DurationMinutes * 60;
                 reasons.Add(

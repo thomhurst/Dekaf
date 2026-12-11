@@ -46,4 +46,26 @@ public sealed class TransactionalLogBudgetTests
         await Assert.That(TransactionalProducerStressTest.HasReachedLogBudget(options, 9, transactionLogBytes)).IsFalse();
         await Assert.That(TransactionalProducerStressTest.HasReachedLogBudget(options, 10, transactionLogBytes)).IsTrue();
     }
+
+    [Test]
+    public async Task LogBudgetEnd_ReportsWhetherTheBudgetEndedTheWorkload()
+    {
+        // A budget-ended workload is shorter than --duration by design; the result carries this
+        // so the completion check does not report it as a run that ended early.
+        string directory = Path.Join(Path.GetTempPath(), "dekaf-tx-budget-" + Guid.NewGuid().ToString("N"));
+        using var watchdog = new ProgressWatchdog(directory);
+        var options = new StressTestOptions
+        {
+            BootstrapServers = "unused:9092",
+            Topic = "test",
+            DurationMinutes = 5,
+            MessageSizeBytes = 1000,
+            ProgressWatchdog = watchdog,
+            RetentionFreeMaxLogBytes = 1_000_000
+        };
+        const long transactionLogBytes = 100_000;
+
+        await Assert.That(TransactionalProducerStressTest.LogBudgetEnd(options, 9, transactionLogBytes, TimeSpan.FromMinutes(5))).IsFalse();
+        await Assert.That(TransactionalProducerStressTest.LogBudgetEnd(options, 10, transactionLogBytes, TimeSpan.FromSeconds(219))).IsTrue();
+    }
 }

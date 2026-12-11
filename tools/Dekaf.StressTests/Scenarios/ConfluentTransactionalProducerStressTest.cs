@@ -170,7 +170,7 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
 
         runCts.Cancel();
         throughput.Stop();
-        TransactionalProducerStressTest.LogBudgetEnd(options, transactionIndex, transactionLogBytes, throughput.Elapsed);
+        bool endedByLogBudget = TransactionalProducerStressTest.LogBudgetEnd(options, transactionIndex, transactionLogBytes, throughput.Elapsed);
         gcStats.Capture();
         try
         {
@@ -228,7 +228,8 @@ internal sealed class ConfluentTransactionalProducerStressTest : IStressTestScen
             DeliveredMessages = verification.DeliveredMessages,
             GcStats = gcStats.ToSnapshot(),
             CpuTimeSeconds = throughput.CpuTimeSeconds,
-            TransactionVerification = verification
+            TransactionVerification = verification,
+            EndedByLogBudget = endedByLogBudget
         };
     }
 
