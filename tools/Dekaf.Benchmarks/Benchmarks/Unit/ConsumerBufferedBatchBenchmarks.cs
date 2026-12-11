@@ -61,6 +61,12 @@ public class ConsumerBufferedBatchBenchmarks
         {
             throw new InvalidOperationException("The interceptor must run once per delivered record.");
         }
+
+        if (await SingleRecordFetchBatches().ConfigureAwait(false) != SingleRecordFetchCount - 1
+            || await SingleRecordFetchRawBatches().ConfigureAwait(false) != SingleRecordFetchCount - 1)
+        {
+            throw new InvalidOperationException("Batch delivery must reach the last single-record fetch.");
+        }
     }
 
     private static KafkaConsumer<Ignore, ReadOnlyMemory<byte>> CreateConsumer(params IConsumerInterceptor<Ignore, ReadOnlyMemory<byte>>[] interceptors)
@@ -140,16 +146,7 @@ public class ConsumerBufferedBatchBenchmarks
     [Benchmark(OperationsPerInvoke = SingleRecordFetchCount)]
     public async Task<long> SingleRecordFetches()
     {
-        BufferedConsumerHarness.DrainPendingFetches(_consumer);
-        for (int i = 0; i < SingleRecordFetchCount; i++)
-        {
-            var batch = RecordBatch.RentFromPool();
-            batch.BaseOffset = i;
-            batch.LastOffsetDelta = 0;
-            batch.Records = _singleRecord;
-            _enqueuePendingFetch(PendingFetchData.Create(Topic, 0, [batch]));
-        }
-
+        SeedSingleRecordFetches();
         long lastOffset = -1;
         for (int i = 0; i < SingleRecordFetchCount; i++)
         {
@@ -163,6 +160,63 @@ public class ConsumerBufferedBatchBenchmarks
         }
 
         return lastOffset;
+    }
+
+    /// <summary>One record per fetch through ConsumeBatchAsync, so every operation builds a batch.</summary>
+    [Benchmark(OperationsPerInvoke = SingleRecordFetchCount)]
+    public async Task<long> SingleRecordFetchBatches()
+    {
+        SeedSingleRecordFetches();
+        long lastOffset = -1;
+        await foreach (ConsumeBatch<Ignore, ReadOnlyMemory<byte>> batch in _consumer.ConsumeBatchAsync().ConfigureAwait(false))
+        {
+            foreach (ConsumeResult<Ignore, ReadOnlyMemory<byte>> record in batch)
+            {
+                lastOffset = record.Offset;
+            }
+
+            if (lastOffset == SingleRecordFetchCount - 1)
+            {
+                break;
+            }
+        }
+
+        return lastOffset;
+    }
+
+    /// <summary>One record per fetch through ConsumeRawBatchAsync, so every operation builds a batch.</summary>
+    [Benchmark(OperationsPerInvoke = SingleRecordFetchCount)]
+    public async Task<long> SingleRecordFetchRawBatches()
+    {
+        SeedSingleRecordFetches();
+        long lastOffset = -1;
+        await foreach (ConsumeRawBatch batch in _consumer.ConsumeRawBatchAsync().ConfigureAwait(false))
+        {
+            foreach (ConsumeRawRecord record in batch)
+            {
+                lastOffset = record.Offset;
+            }
+
+            if (lastOffset == SingleRecordFetchCount - 1)
+            {
+                break;
+            }
+        }
+
+        return lastOffset;
+    }
+
+    private void SeedSingleRecordFetches()
+    {
+        BufferedConsumerHarness.DrainPendingFetches(_consumer);
+        for (int i = 0; i < SingleRecordFetchCount; i++)
+        {
+            var batch = RecordBatch.RentFromPool();
+            batch.BaseOffset = i;
+            batch.LastOffsetDelta = 0;
+            batch.Records = _singleRecord;
+            _enqueuePendingFetch(PendingFetchData.Create(Topic, 0, [batch]));
+        }
     }
 
     [GlobalCleanup]
