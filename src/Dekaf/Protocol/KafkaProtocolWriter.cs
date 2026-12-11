@@ -272,6 +272,9 @@ public ref struct KafkaProtocolWriter
     /// <summary>
     /// Writes a string with 2-byte length prefix (legacy format).
     /// </summary>
+    // The public string writers no longer stackalloc, but they keep [SkipLocalsInit]: the released
+    // package carries it, and package validation (CP0014) rejects removing an attribute.
+    [SkipLocalsInit]
     public void WriteString(string? value)
     {
         if (value is null)
@@ -287,6 +290,7 @@ public ref struct KafkaProtocolWriter
     /// Writes a string's UTF-8 bytes without any length prefix.
     /// Use when length is written separately (e.g., with VarInt).
     /// </summary>
+    [SkipLocalsInit]
     public void WriteStringContent(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -296,6 +300,7 @@ public ref struct KafkaProtocolWriter
     /// <summary>
     /// Writes a string with 2-byte length prefix (legacy format) from a span.
     /// </summary>
+    [SkipLocalsInit]
     public void WriteString(ReadOnlySpan<char> value)
     {
         WriteStringValue(value);
@@ -305,6 +310,7 @@ public ref struct KafkaProtocolWriter
     /// Writes a compact string with unsigned varint length prefix (flexible format).
     /// Length is encoded as length + 1 (0 means null).
     /// </summary>
+    [SkipLocalsInit]
     public void WriteCompactString(string? value)
     {
         if (value is null)
@@ -319,6 +325,7 @@ public ref struct KafkaProtocolWriter
     /// <summary>
     /// Writes a compact string with unsigned varint length prefix (flexible format) from a span.
     /// </summary>
+    [SkipLocalsInit]
     public void WriteCompactString(ReadOnlySpan<char> value)
     {
         WriteCompactStringValue(value);
