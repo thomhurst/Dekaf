@@ -1549,7 +1549,8 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
     /// its leader, ISR and high watermark, and the coordinator the cluster reports for
     /// <paramref name="groupId"/> and <paramref name="highWatermarkWriteGroupId"/>, which must be
     /// the same broker. Each lookup that fails is reported in place of its value, because the
-    /// cluster is still failing over.
+    /// cluster is still failing over. The lookups share a short deadline, so a slow broker cannot
+    /// hold up the workaround commits or use up the test's time before the failure is reported.
     /// </summary>
     private static async Task<string> DescribeOffsetsPartitionAsync(
         Admin.IAdminClient admin,
@@ -1558,8 +1559,11 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         CancellationToken cancellationToken)
     {
         const string OffsetsTopic = "__consumer_offsets";
+        var deadline = TimeSpan.FromSeconds(5);
         int partition = OffsetsTopicPartition(groupId);
         var offsetsPartition = new TopicPartition(OffsetsTopic, partition);
+        using var lookups = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lookups.CancelAfter(deadline);
 
         string coordinators = $"coordinator {await CoordinatorAsync(groupId).ConfigureAwait(false)}, " +
             $"{highWatermarkWriteGroupId} coordinator {await CoordinatorAsync(highWatermarkWriteGroupId).ConfigureAwait(false)}";
@@ -1567,7 +1571,7 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         string leadership;
         try
         {
-            IReadOnlyDictionary<string, Admin.TopicDescription> topics = await admin.DescribeTopicsAsync([OffsetsTopic], cancellationToken)
+            IReadOnlyDictionary<string, Admin.TopicDescription> topics = await admin.DescribeTopicsAsync([OffsetsTopic], lookups.Token)
                 .ConfigureAwait(false);
             Metadata.PartitionInfo? info = topics.GetValueOrDefault(OffsetsTopic)?.Partitions
                 .FirstOrDefault(candidate => candidate.PartitionIndex == partition);
@@ -1575,9 +1579,9 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
                 ? "partition not described"
                 : $"leader {info.LeaderId} epoch {info.LeaderEpoch}, isr [{string.Join(',', info.IsrNodes)}]";
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            leadership = $"leader unknown ({exception.GetType().Name}: {exception.Message})";
+            leadership = $"leader unknown ({Failure(exception)})";
         }
 
         string highWatermark;
@@ -1585,15 +1589,15 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         {
             IReadOnlyDictionary<TopicPartition, Admin.ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync(
                     [new Admin.TopicPartitionOffsetSpec { TopicPartition = offsetsPartition, Spec = Admin.OffsetSpec.Latest }],
-                    cancellationToken: cancellationToken)
+                    cancellationToken: lookups.Token)
                 .ConfigureAwait(false);
             highWatermark = offsets.TryGetValue(offsetsPartition, out Admin.ListOffsetsResultInfo? result)
                 ? result.Offset.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 : "not reported";
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            highWatermark = $"unknown ({exception.GetType().Name}: {exception.Message})";
+            highWatermark = $"unknown ({Failure(exception)})";
         }
 
         return $"{OffsetsTopic}-{partition}: {leadership}, high watermark {highWatermark}; {groupId} {coordinators}";
@@ -1602,15 +1606,22 @@ public sealed class ConsumerCoordinatorFailoverIntegrationTests(RackAwareKafkaCo
         {
             try
             {
-                IReadOnlyDictionary<string, Admin.GroupDescription> groups = await admin.DescribeConsumerGroupsAsync([id], cancellationToken)
+                IReadOnlyDictionary<string, Admin.GroupDescription> groups = await admin.DescribeConsumerGroupsAsync([id], lookups.Token)
                     .ConfigureAwait(false);
                 return groups.GetValueOrDefault(id)?.CoordinatorId?.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     ?? "not reported";
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
-                return $"unknown ({exception.GetType().Name}: {exception.Message})";
+                return $"unknown ({Failure(exception)})";
             }
+        }
+
+        string Failure(Exception exception)
+        {
+            return lookups.IsCancellationRequested
+                ? $"no answer within the {deadline.TotalSeconds:F0} s diagnostic deadline"
+                : $"{exception.GetType().Name}: {exception.Message}";
         }
     }
 
