@@ -53,6 +53,67 @@ public class OutboxHeaderCodecTests
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(4)]
+    public async Task Decode_BlobShorterThanPreamble_ThrowsFormatException(int length)
+    {
+        byte[] blob = new byte[length];
+        if (length > 0)
+        {
+            blob[0] = 1;
+        }
+
+        await Assert.That(() => OutboxHeaderCodec.Decode(blob)).Throws<FormatException>();
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(3)]
+    [Arguments(4)]
+    [Arguments(7)]
+    [Arguments(8)]
+    [Arguments(10)]
+    [Arguments(11)]
+    [Arguments(14)]
+    public async Task Decode_TruncatedHeader_ThrowsFormatException(int bytesRemoved)
+    {
+        // The 16-byte first value keeps the header count plausible for every truncation, so
+        // each case reaches an in-loop bound of the last header. From the end, the last
+        // header is: value payload (bytes 1-3), value length (4-7), key payload (8-10) and
+        // key length (11-14).
+        byte[] full = OutboxHeaderCodec.Encode(new Headers().Add("a", new byte[16]).Add("key", "val"))!;
+        byte[] blob = full.AsSpan(0, full.Length - bytesRemoved).ToArray();
+
+        await Assert.That(() => OutboxHeaderCodec.Decode(blob)).Throws<FormatException>();
+    }
+
+    [Test]
+    [Arguments(-1)]
+    [Arguments(int.MinValue)]
+    [Arguments(int.MaxValue)]
+    public async Task Decode_InvalidKeyLength_ThrowsFormatException(int keyLength)
+    {
+        byte[] blob = OutboxHeaderCodec.Encode(new Headers().Add("a", "b"))!;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(blob.AsSpan(5), keyLength);
+
+        await Assert.That(() => OutboxHeaderCodec.Decode(blob)).Throws<FormatException>();
+    }
+
+    [Test]
+    [Arguments(-2)]
+    [Arguments(int.MinValue)]
+    [Arguments(int.MaxValue)]
+    public async Task Decode_InvalidValueLength_ThrowsFormatException(int valueLength)
+    {
+        // Layout: version(1) count(4) keyLength(4) "a"(1) valueLength(4) "b"(1).
+        byte[] blob = OutboxHeaderCodec.Encode(new Headers().Add("a", "b"))!;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(blob.AsSpan(10), valueLength);
+
+        await Assert.That(() => OutboxHeaderCodec.Decode(blob)).Throws<FormatException>();
+    }
+
+    [Test]
     public async Task RoundTrip_PreservesKeysValuesAndOrder()
     {
         Headers headers = new Headers()

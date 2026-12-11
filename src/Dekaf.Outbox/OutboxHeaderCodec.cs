@@ -68,6 +68,7 @@ public static class OutboxHeaderCodec
     /// <summary>
     /// Decodes a blob produced by <see cref="Encode"/>. Returns null for a null blob.
     /// </summary>
+    /// <exception cref="FormatException">The blob is truncated, corrupt, or has an unknown format version.</exception>
     public static Headers? Decode(byte[]? data)
     {
         if (data is null)
@@ -75,7 +76,12 @@ public static class OutboxHeaderCodec
             return null;
         }
 
-        Span<byte> span = data.AsSpan();
+        ReadOnlySpan<byte> span = data.AsSpan();
+        if (span.Length < 5)
+        {
+            throw new FormatException("Outbox header blob is shorter than its version and count preamble.");
+        }
+
         if (span[0] != FormatVersion)
         {
             throw new FormatException($"Unknown outbox header blob version {span[0]}; expected {FormatVersion}.");
@@ -100,16 +106,23 @@ public static class OutboxHeaderCodec
 
         for (int i = 0; i < count; i++)
         {
-            int keyLength = BinaryPrimitives.ReadInt32LittleEndian(span[offset..]);
-            offset += 4;
+            int keyLength = ReadLength(span, ref offset);
+            if (keyLength < 0 || keyLength > span.Length - offset)
+            {
+                throw new FormatException("Outbox header blob has an invalid or truncated header key.");
+            }
+
             string key = Encoding.UTF8.GetString(span.Slice(offset, keyLength));
             offset += keyLength;
 
-            int valueLength = BinaryPrimitives.ReadInt32LittleEndian(span[offset..]);
-            offset += 4;
-            if (valueLength < 0)
+            int valueLength = ReadLength(span, ref offset);
+            if (valueLength == -1)
             {
                 headers.Add(key, (byte[]?)null);
+            }
+            else if (valueLength < 0 || valueLength > span.Length - offset)
+            {
+                throw new FormatException("Outbox header blob has an invalid or truncated header value.");
             }
             else
             {
@@ -119,5 +132,17 @@ public static class OutboxHeaderCodec
         }
 
         return headers;
+    }
+
+    private static int ReadLength(ReadOnlySpan<byte> span, ref int offset)
+    {
+        if (span.Length - offset < 4)
+        {
+            throw new FormatException("Outbox header blob is truncated inside a length prefix.");
+        }
+
+        int length = BinaryPrimitives.ReadInt32LittleEndian(span[offset..]);
+        offset += 4;
+        return length;
     }
 }
