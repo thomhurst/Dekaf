@@ -168,28 +168,28 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Release_StampsTheRelayStopped_BeforeItTouchesALease_SoAFailedLeaseWriteCannotSkipIt()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         var calls = new List<string>();
         ReturnCoordination(client, [.. Leases("relay-a", 0, 1)]);
-        client.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<PutItemRequest, PutItemResponse>(request =>
         {
             lock (calls)
             {
-                calls.Add(call.Arg<PutItemRequest>().Item.ContainsKey("StoppedAtUtc") ? "stopped" : "heartbeat");
+                calls.Add(request.Item.ContainsKey("StoppedAtUtc") ? "stopped" : "heartbeat");
             }
 
             return new PutItemResponse();
         });
-        client.UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>())
-            .Returns<UpdateItemResponse>(_ =>
+        // The leases are released concurrently.
+        client.On<UpdateItemRequest, UpdateItemResponse>(_ =>
+        {
+            lock (calls)
             {
-                lock (calls)
-                {
-                    calls.Add("lease");
-                }
+                calls.Add("lease");
+            }
 
-                throw new ProvisionedThroughputExceededException("Throttled");
-            });
+            throw new ProvisionedThroughputExceededException("Throttled");
+        });
         var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
         await Assert.That(async () => await store.ReleaseBucketLeasesAsync(s_request, previousBuckets: [0, 1]))
@@ -204,13 +204,13 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task ShutdownDeadlineDuringRelease_TombstoneStillWritten()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         using var deadline = new CancellationTokenSource();
         int stopped = 0;
         ReturnCoordination(client, [.. Leases("relay-a", 0, 1)]);
-        client.PutItemAsync(Arg.Any<PutItemRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<PutItemRequest, PutItemResponse>(request =>
         {
-            if (call.Arg<PutItemRequest>().Item.ContainsKey("StoppedAtUtc"))
+            if (request.Item.ContainsKey("StoppedAtUtc"))
             {
                 Interlocked.Increment(ref stopped);
             }
@@ -218,13 +218,12 @@ public sealed class DynamoDbOutboxStoreTests
             return new PutItemResponse();
         });
         // The host's shutdown deadline fires while the leases are being handed back.
-        client.UpdateItemAsync(Arg.Any<UpdateItemRequest>(), Arg.Any<CancellationToken>())
-            .Returns<UpdateItemResponse>(call =>
-            {
-                deadline.Cancel();
-                call.Arg<CancellationToken>().ThrowIfCancellationRequested();
-                return new UpdateItemResponse();
-            });
+        client.On<UpdateItemRequest, UpdateItemResponse>((_, cancellationToken) =>
+        {
+            deadline.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new UpdateItemResponse());
+        });
         var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
         await Assert.That(async () => await store.ReleaseBucketLeasesAsync(s_request, [0, 1], deadline.Token))
@@ -370,11 +369,11 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task PendingMetrics_CountASmallBacklogWithTheHeadRead_InOneQueryPerBucket()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         var queries = new List<QueryRequest>();
-        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<QueryRequest, QueryResponse>(request =>
         {
-            QueryRequest request = call.Arg<QueryRequest>();
+            // The buckets are read concurrently.
             lock (queries)
             {
                 queries.Add(request);
@@ -400,18 +399,18 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task PendingMetrics_ResumeCountingAfterTheHeadPage_AndStopAtTheLimit()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         var options = new DynamoDbOutboxOptions { TableName = "outbox", BucketCount = 1, PendingCountLimit = 250 };
         var queries = new List<QueryRequest>();
         Dictionary<string, AttributeValue> headPageEnd = PageEnd("head-page-end");
         Dictionary<string, AttributeValue> countPageEnd = PageEnd("count-page-end");
-        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<QueryRequest, QueryResponse>(request =>
         {
-            // Gap probes run concurrently: record and number each call under the lock.
+            // One bucket: the head read, then the count pages, one after another.
             int callNumber;
             lock (queries)
             {
-                queries.Add(call.Arg<QueryRequest>());
+                queries.Add(request);
                 callNumber = queries.Count;
             }
 
@@ -479,15 +478,15 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_ReadsAgain_WhenAMessageCommittedIntoAGapBehindTheQuery()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         var queries = new List<QueryRequest>();
-        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<QueryRequest, QueryResponse>(request =>
         {
             // Gap probes run concurrently: record and number each call under the lock.
             int callNumber;
             lock (queries)
             {
-                queries.Add(call.Arg<QueryRequest>());
+                queries.Add(request);
                 callNumber = queries.Count;
             }
 
@@ -517,15 +516,15 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task FirstFetchOfABucket_ProbesEverythingBelowItsHead_BecauseAHandoverLeavesNoBaseline()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         var queries = new List<QueryRequest>();
-        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<QueryRequest, QueryResponse>(request =>
         {
             // Gap probes run concurrently: record and number each call under the lock.
             int callNumber;
             lock (queries)
             {
-                queries.Add(call.Arg<QueryRequest>());
+                queries.Add(request);
                 callNumber = queries.Count;
             }
 
@@ -545,8 +544,7 @@ public sealed class DynamoDbOutboxStoreTests
         });
         var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        client.BatchWriteItemAsync(Arg.Any<BatchWriteItemRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new BatchWriteItemResponse());
+        client.On<BatchWriteItemRequest, BatchWriteItemResponse>(_ => new BatchWriteItemResponse());
 
         IReadOnlyList<OutboxMessage> first = await store.GetNextBatchAsync(4, 100);
         await store.MarkPublishedAsync(4, first);
@@ -563,15 +561,15 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_KeepsABatch_WhoseGapsStayEmpty_AndProbesTheGapBehindThePreviousBatch()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         var queries = new List<QueryRequest>();
-        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<QueryRequest, QueryResponse>(request =>
         {
             // Gap probes run concurrently: record and number each call under the lock.
             int callNumber;
             lock (queries)
             {
-                queries.Add(call.Arg<QueryRequest>());
+                queries.Add(request);
                 callNumber = queries.Count;
             }
 
@@ -585,8 +583,7 @@ public sealed class DynamoDbOutboxStoreTests
         });
         var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
 
-        client.BatchWriteItemAsync(Arg.Any<BatchWriteItemRequest>(), Arg.Any<CancellationToken>())
-            .Returns(new BatchWriteItemResponse());
+        client.On<BatchWriteItemRequest, BatchWriteItemResponse>(_ => new BatchWriteItemResponse());
 
         await store.MarkPublishedAsync(4, await store.GetNextBatchAsync(4, 100));
         IReadOnlyList<OutboxMessage> batch = await store.GetNextBatchAsync(4, 100);
@@ -600,15 +597,15 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task RefetchOfAnUnmarkedBatch_ProbesItsGapsAgain_BecauseATransactionCanCommitIntoThemLater()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         var queries = new List<QueryRequest>();
-        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<QueryRequest, QueryResponse>(request =>
         {
             // Gap probes run concurrently: record and number each call under the lock.
             int callNumber;
             lock (queries)
             {
-                queries.Add(call.Arg<QueryRequest>());
+                queries.Add(request);
                 callNumber = queries.Count;
             }
 
@@ -639,11 +636,11 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_BoundsItsProbes_WhenManyWritersLeaveManyGaps()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         int probes = 0;
-        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<QueryRequest, QueryResponse>(request =>
         {
-            if (call.Arg<QueryRequest>().Select != Select.COUNT)
+            if (request.Select != Select.COUNT)
             {
                 return new QueryResponse { Items = [.. Enumerable.Range(0, 40).Select(index => Message(1 + (index * 2)))] };
             }
@@ -664,15 +661,15 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_StopsAtTheNinthGap_BecauseAnUnprobedGapCanHoldALateArrival()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         var queries = new List<QueryRequest>();
-        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<QueryRequest, QueryResponse>(request =>
         {
             // Gap probes run concurrently: record and number each call under the lock.
             int callNumber;
             lock (queries)
             {
-                queries.Add(call.Arg<QueryRequest>());
+                queries.Add(request);
                 callNumber = queries.Count;
             }
 
@@ -699,15 +696,15 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_ChecksTheSecondRead_BecauseAnotherTransactionCanCommitIntoItsGaps()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         var queries = new List<QueryRequest>();
-        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<QueryRequest, QueryResponse>(request =>
         {
             // Gap probes run concurrently: record and number each call under the lock.
             int callNumber;
             lock (queries)
             {
-                queries.Add(call.Arg<QueryRequest>());
+                queries.Add(request);
                 callNumber = queries.Count;
             }
 
@@ -785,15 +782,15 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_ReportsMore_WhenASecondLateArrivalCutsEveryRow()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         var queries = new List<QueryRequest>();
-        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        client.On<QueryRequest, QueryResponse>(request =>
         {
             // Gap probes run concurrently: record and number each call under the lock.
             int callNumber;
             lock (queries)
             {
-                queries.Add(call.Arg<QueryRequest>());
+                queries.Add(request);
                 callNumber = queries.Count;
             }
 
@@ -819,13 +816,12 @@ public sealed class DynamoDbOutboxStoreTests
     [Test]
     public async Task Fetch_ProbesItsGapsConcurrently_AndCutsAtTheEarliestLateArrival()
     {
-        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        using var client = new HandlerDynamoDbClient();
         int reads = 0;
         int probes = 0;
         var firstProbesInFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        client.On<QueryRequest, QueryResponse>(async (request, cancellationToken) =>
         {
-            QueryRequest request = call.Arg<QueryRequest>();
             if (request.Select != Select.COUNT)
             {
                 // Both reads leave four gaps: in front of 2, 4, 6 and 8.
@@ -840,7 +836,7 @@ public sealed class DynamoDbOutboxStoreTests
                 firstProbesInFlight.SetResult();
             }
 
-            await firstProbesInFlight.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await firstProbesInFlight.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
 
             // Transactions keep committing into the gaps at 3 and 5; the one at 3 decides.
             string first = request.ExpressionAttributeValues[":first"].S;
@@ -986,6 +982,11 @@ public sealed class DynamoDbOutboxStoreTests
     {
         client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>())
             .Returns(new QueryResponse { Items = items });
+    }
+
+    private static void ReturnCoordination(HandlerDynamoDbClient client, List<Dictionary<string, AttributeValue>> items)
+    {
+        client.On<QueryRequest, QueryResponse>(_ => new QueryResponse { Items = items });
     }
 
     private static void RefuseLeaseWrites(IAmazonDynamoDB client, int bucket)
