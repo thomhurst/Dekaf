@@ -100,6 +100,16 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(capacity).IsEqualTo(KafkaConnection.DefaultPreSerializeInitialCapacity);
     }
 
+    // RentedBufferWriter rents capacity + the 4-byte size prefix. Assert the requested size rather
+    // than the rented array's length: the shared pool may hand out a larger bucket's array.
+    [Test]
+    [Arguments(KafkaConnection.DefaultPreSerializeInitialCapacity, 4096)]
+    [Arguments(KafkaConnection.SegmentedProduceMetadataInitialCapacity, 1024)]
+    public async Task PreSerializeCapacity_PlusSizePrefix_IsExactlyOneBucket(int initialCapacity, int bucketSize)
+    {
+        await Assert.That(initialCapacity + sizeof(int)).IsEqualTo(bucketSize);
+    }
+
     [Test]
     public async Task GetPreSerializeInitialCapacity_WithProduceHint_AddsHeaderSlack()
     {
@@ -202,6 +212,9 @@ public sealed partial class KafkaConnectionTests
                 .CopyTo(actual.AsSpan(prefixLength + encodedRecordsLength));
 
             await Assert.That(actual).IsEquivalentTo(expected);
+            await Assert.That(suffixOffset + suffixLength)
+                .IsLessThanOrEqualTo(KafkaConnection.SegmentedProduceMetadataInitialCapacity + sizeof(int))
+                .Because("the metadata prefix and suffix fit the 1 KiB rental without growing");
             MemoryMarshal.TryGetArray(encodedRecords.First, out ArraySegment<byte> firstRecordsSegment);
             await Assert.That(firstRecordsSegment.Array).IsSameReferenceAs(encodedRecordsBackingArray);
         }
