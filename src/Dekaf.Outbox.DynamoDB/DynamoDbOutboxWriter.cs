@@ -161,6 +161,13 @@ public sealed class DynamoDbOutboxWriter : IDynamoDbOutboxWriter
             return;
         }
 
+        // One conditional put is as atomic as a one-item transaction at half the write units.
+        if (messages.Count == 1)
+        {
+            await EnqueueAsync(messages[0], cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         if (messages.Count > MaxTransactionItems)
         {
             throw new ArgumentException(

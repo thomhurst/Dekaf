@@ -83,15 +83,23 @@ public sealed class DynamoDbOutboxWriterTests
     {
         IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
         CountSequences(client);
-        var writer = new DynamoDbOutboxWriter(client, s_options);
+        IOutboxBucketNotifier notifier = Substitute.For<IOutboxBucketNotifier>();
+        var writer = new DynamoDbOutboxWriter(client, s_options, notifier);
 
         await writer.EnqueueAsync(Message(1));
+        // A one-message list is a put too: a one-item transaction costs twice the write units.
+        await writer.EnqueueAsync([Message(5)]);
         await writer.EnqueueAsync([Message(1), Message(3)]);
 
         await client.Received(1).PutItemAsync(
             Arg.Is<PutItemRequest>(request => request.ConditionExpression == "attribute_not_exists(#pk)"
-                && request.Item["SK"].S == "0000000000000000001"),
+                && request.Item["PK"].S == "OUTBOX#MESSAGES#1" && request.Item["SK"].S == "0000000000000000001"),
             Arg.Any<CancellationToken>());
+        await client.Received(1).PutItemAsync(
+            Arg.Is<PutItemRequest>(request => request.ConditionExpression == "attribute_not_exists(#pk)"
+                && request.Item["PK"].S == "OUTBOX#MESSAGES#5"),
+            Arg.Any<CancellationToken>());
+        notifier.Received(1).NotifyCommitted(5);
         await client.Received(1).TransactWriteItemsAsync(
             Arg.Is<TransactWriteItemsRequest>(request => request.TransactItems.Count == 2),
             Arg.Any<CancellationToken>());

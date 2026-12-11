@@ -368,6 +368,93 @@ public sealed class DynamoDbOutboxStoreTests
     }
 
     [Test]
+    public async Task PendingMetrics_CountASmallBacklogWithTheHeadRead_InOneQueryPerBucket()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        var queries = new List<QueryRequest>();
+        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            QueryRequest request = call.Arg<QueryRequest>();
+            lock (queries)
+            {
+                queries.Add(request);
+            }
+
+            return request.ExpressionAttributeValues[":pk"].S == "OUTBOX#MESSAGES#4"
+                ? new QueryResponse { Items = [Message(1), Message(2), Message(3)], Count = 3 }
+                : new QueryResponse();
+        });
+        var store = new DynamoDbOutboxStore(client, s_options, new FixedClock());
+
+        OutboxPendingMetrics? sample = await store.GetPendingMetricsAsync();
+
+        await Assert.That(sample!.PendingCount).IsEqualTo(3);
+        await Assert.That(sample.OldestCreatedAtUtc).IsEqualTo(s_now);
+        // One query per bucket, projecting only the timestamp: no separate count query.
+        await Assert.That(queries.Count).IsEqualTo(8);
+        await Assert.That(queries.All(query => query.Select is null && query.Limit == 100
+            && query.ExclusiveStartKey is null && query.ProjectionExpression == "#projected"
+            && query.ExpressionAttributeNames["#projected"] == "CreatedAtUtc")).IsTrue();
+    }
+
+    [Test]
+    public async Task PendingMetrics_ResumeCountingAfterTheHeadPage_AndStopAtTheLimit()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        var options = new DynamoDbOutboxOptions { TableName = "outbox", BucketCount = 1, PendingCountLimit = 250 };
+        var queries = new List<QueryRequest>();
+        Dictionary<string, AttributeValue> headPageEnd = PageEnd("head-page-end");
+        Dictionary<string, AttributeValue> countPageEnd = PageEnd("count-page-end");
+        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            queries.Add(call.Arg<QueryRequest>());
+            return queries.Count switch
+            {
+                1 => new QueryResponse
+                {
+                    Items = [.. Enumerable.Range(1, 100).Select(sequence => Message(sequence))],
+                    Count = 100,
+                    LastEvaluatedKey = headPageEnd
+                },
+                2 => new QueryResponse { Count = 60, LastEvaluatedKey = countPageEnd },
+                _ => new QueryResponse { Count = 90, LastEvaluatedKey = countPageEnd }
+            };
+        });
+        var store = new DynamoDbOutboxStore(client, options, new FixedClock());
+
+        OutboxPendingMetrics? sample = await store.GetPendingMetricsAsync();
+
+        await Assert.That(sample!.PendingCount).IsEqualTo(250);
+        await Assert.That(queries.Count).IsEqualTo(3);
+        // The count starts after the rows the head page already counted, so none is read twice.
+        await Assert.That(queries[1].Select).IsEqualTo(Select.COUNT);
+        await Assert.That(queries[1].ExclusiveStartKey).IsSameReferenceAs(headPageEnd);
+        await Assert.That(queries[1].Limit).IsEqualTo(150);
+        await Assert.That(queries[2].ExclusiveStartKey).IsSameReferenceAs(countPageEnd);
+        await Assert.That(queries[2].Limit).IsEqualTo(90);
+    }
+
+    [Test]
+    public async Task PendingMetrics_ReadNoFurther_WhenTheHeadPageReachesTheLimit()
+    {
+        IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
+        var options = new DynamoDbOutboxOptions { TableName = "outbox", BucketCount = 1, PendingCountLimit = 2 };
+        client.QueryAsync(Arg.Any<QueryRequest>(), Arg.Any<CancellationToken>()).Returns(new QueryResponse
+        {
+            Items = [Message(1), Message(2)],
+            Count = 2,
+            LastEvaluatedKey = PageEnd("more")
+        });
+        var store = new DynamoDbOutboxStore(client, options, new FixedClock());
+
+        OutboxPendingMetrics? sample = await store.GetPendingMetricsAsync();
+
+        await Assert.That(sample!.PendingCount).IsEqualTo(2);
+        await client.Received(1).QueryAsync(
+            Arg.Is<QueryRequest>(request => request.Limit == 2), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
     public async Task LeaseWithoutAnExpiry_IsFree_NotStuckWithWhoeverItNames()
     {
         IAmazonDynamoDB client = Substitute.For<IAmazonDynamoDB>();
@@ -691,6 +778,17 @@ public sealed class DynamoDbOutboxStoreTests
                 S = DynamoDbOutboxSchema.RelaySortKey(relayId)
             },
             ["LastSeenUtc"] = DynamoDbOutboxSchema.Number(s_now.AddSeconds(-10).UtcTicks)
+        };
+    }
+
+    private static Dictionary<string, AttributeValue> PageEnd(string sortKey)
+    {
+        return new()
+        {
+            ["SK"] = new()
+            {
+                S = sortKey
+            }
         };
     }
 
