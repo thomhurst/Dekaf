@@ -733,7 +733,14 @@ jobs:
           # from being logged as a disk-usage line.
           taskset -c "${BROKER_CPUS}" bash -c '
             set -o pipefail
+            # Retain cumulative per-CPU busy, idle and steal ticks alongside the UTC
+            # timestamps so both client orders can be compared on the same VM.
+            echo "broker_cpus=$BROKER_CPUS client_cpus=$CLIENT_CPUS" > "$GITHUB_WORKSPACE/host-cpu.log"
             while true; do
+              {
+                date -u "+%FT%TZ"
+                grep "^cpu[0-9]" /proc/stat
+              } >> "$GITHUB_WORKSPACE/host-cpu.log"
               containers=$(docker ps --format "{{.Names}}" | grep -v "^testcontainers-ryuk" || true)
               if [ -z "$containers" ]; then
                 # A dead broker vanishes from docker ps; log that instead of going
@@ -1030,6 +1037,7 @@ jobs:
           path: |
             tools/Dekaf.StressTests/results/
             broker-disk.log
+            host-cpu.log
           retention-days: 90
 
       - name: Upload exact baseline A-B-A controls

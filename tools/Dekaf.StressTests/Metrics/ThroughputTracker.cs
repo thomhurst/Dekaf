@@ -36,6 +36,11 @@ internal sealed class ThroughputTracker
     private RuntimeObservation? _runtimeStart;
     private RuntimeObservation? _runtimeEnd;
 
+    internal Action<DateTimeOffset>? IntervalObserver
+    {
+        get; set;
+    }
+
     internal ProducerWarmupSnapshot? Warmup
     {
         get; set;
@@ -212,12 +217,14 @@ internal sealed class ThroughputTracker
             long messagesInInterval = currentCount - _lastSampleMessageCount;
             double rate = messagesInInterval / elapsedSeconds;
 
+            DateTimeOffset capturedAtUtc = DateTimeOffset.UtcNow;
+            IntervalObserver?.Invoke(capturedAtUtc);
             lock (_samplesLock)
             {
                 _messagesPerSecondSamples.Add(rate);
                 _intervalSamples.Add(new ThroughputIntervalSample
                 {
-                    CapturedAtUtc = DateTimeOffset.UtcNow,
+                    CapturedAtUtc = capturedAtUtc,
                     ElapsedSeconds = _stopwatch.Elapsed.TotalSeconds,
                     MessagesPerSecond = rate,
                     AcceptedMessages = currentCount,
