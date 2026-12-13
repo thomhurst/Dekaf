@@ -8,8 +8,10 @@ using System.Reflection;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Engines;
 using Dekaf.Networking;
+using Dekaf.Producer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
+using Dekaf.Serialization;
 using Dekaf.Telemetry;
 
 namespace Dekaf.Benchmarks.Benchmarks.Unit;
@@ -23,6 +25,8 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 [SimpleJob(RunStrategy.Throughput, launchCount: 1, warmupCount: 3, iterationCount: 3)]
 public class PipelinedResponseAllocationBenchmarks
 {
+    private KafkaProducer<string, string>? _producer;
+    private Func<CancellationToken, ValueTask<bool>> _poll = null!;
     private TcpListener _listener = null!;
     private TcpClient _serverClient = null!;
     private KafkaConnection _connection = null!;
@@ -69,6 +73,43 @@ public class PipelinedResponseAllocationBenchmarks
         });
         _metricsListener.Start();
         return Setup();
+    }
+
+    [GlobalSetup(Target = nameof(TransactionCompletionPoll))]
+    public async Task SetupCompletionPoll()
+    {
+        _listener = new TcpListener(IPAddress.Loopback, 0);
+        _listener.Start();
+        int port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        string host = IPAddress.Loopback.ToString();
+        _producer = new KafkaProducer<string, string>(
+            new ProducerOptions { BootstrapServers = [$"{host}:{port}"], TransactionalId = "benchmark" },
+            Serializers.String, Serializers.String);
+
+        // Bind once on both revisions. Keep the real lease, negotiation, request and response path.
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        Type type = _producer.GetType();
+        var pool = (ConnectionPool)type.GetField("_connectionPool", Flags)!.GetValue(_producer)!;
+        pool.RegisterBroker(1, host, port);
+        type.GetField("_transactionCoordinatorId", Flags)!.SetValue(_producer, 1);
+        _poll = type.GetMethod("IsPreviousTransactionCompleteAsync", Flags)!
+            .CreateDelegate<Func<CancellationToken, ValueTask<bool>>>(_producer);
+
+        ValueTask<IKafkaConnection> connect = pool.GetConnectionAsync(1);
+        _serverClient = await _listener.AcceptTcpClientAsync();
+        _serverCancellation = new CancellationTokenSource();
+        _serverTask = RunServerAsync(_serverClient.GetStream(), _serverCancellation.Token, transactionPoll: true);
+        await connect;
+        if (await TransactionCompletionPoll())
+        {
+            throw new InvalidOperationException("The coordinator should still be preparing the commit.");
+        }
+    }
+
+    [Benchmark]
+    public ValueTask<bool> TransactionCompletionPoll()
+    {
+        return _poll(_serverCancellation.Token);
     }
 
     [GlobalSetup]
@@ -291,7 +332,15 @@ public class PipelinedResponseAllocationBenchmarks
     {
         _metricsListener?.Dispose();
         await _serverCancellation.CancelAsync().ConfigureAwait(false);
-        await _connection.DisposeAsync().ConfigureAwait(false);
+        if (_producer is not null)
+        {
+            await _producer.DisposeAsync();
+        }
+        else
+        {
+            await _connection.DisposeAsync().ConfigureAwait(false);
+        }
+
         try
         {
             await _serverTask.ConfigureAwait(false);
@@ -314,7 +363,7 @@ public class PipelinedResponseAllocationBenchmarks
         };
     }
 
-    private static async Task RunServerAsync(NetworkStream stream, CancellationToken cancellationToken)
+    private static async Task RunServerAsync(NetworkStream stream, CancellationToken cancellationToken, bool transactionPoll = false)
     {
         byte[] lengthBuffer = new byte[4];
         while (!cancellationToken.IsCancellationRequested)
@@ -327,7 +376,10 @@ public class PipelinedResponseAllocationBenchmarks
                 await stream.ReadExactlyAsync(request.AsMemory(0, length), cancellationToken)
                     .ConfigureAwait(false);
                 int correlationId = BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4, 4));
-                await stream.WriteAsync(BuildResponseFrame(correlationId), cancellationToken)
+                byte[] response = transactionPoll && BinaryPrimitives.ReadInt16BigEndian(request) == (short)ApiKey.DescribeTransactions
+                    ? BuildPollResponse(correlationId)
+                    : BuildResponseFrame(correlationId, transactionPoll);
+                await stream.WriteAsync(response, cancellationToken)
                     .ConfigureAwait(false);
             }
             finally
@@ -337,12 +389,40 @@ public class PipelinedResponseAllocationBenchmarks
         }
     }
 
-    private static byte[] BuildResponseFrame(int correlationId)
+    private static byte[] BuildPollResponse(int correlationId)
+    {
+        var body = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(body);
+        writer.WriteEmptyTaggedFields(); // Flexible response header.
+        writer.WriteInt32(0);
+        writer.WriteUnsignedVarInt(2);
+        writer.WriteInt16(0);
+        writer.WriteCompactString("benchmark");
+        writer.WriteCompactString("PrepareCommit");
+        writer.WriteInt32(60000);
+        writer.WriteInt64(1);
+        writer.WriteInt64(1);
+        writer.WriteInt16(0);
+        writer.WriteUnsignedVarInt(1); // Empty topics.
+        writer.WriteEmptyTaggedFields();
+        writer.WriteEmptyTaggedFields();
+        return Frame(correlationId, body);
+    }
+
+    private static byte[] BuildResponseFrame(int correlationId, bool transactionPoll)
     {
         var bodyBuffer = new ArrayBufferWriter<byte>();
         var writer = new KafkaProtocolWriter(bodyBuffer);
         writer.WriteInt16(0);
-        writer.WriteUnsignedVarInt(2);
+        writer.WriteUnsignedVarInt(transactionPoll ? 3 : 2);
+        if (transactionPoll)
+        {
+            writer.WriteInt16((short)ApiKey.DescribeTransactions);
+            writer.WriteInt16(0);
+            writer.WriteInt16(0);
+            writer.WriteEmptyTaggedFields();
+        }
+
         writer.WriteInt16((short)ApiKey.ApiVersions);
         writer.WriteInt16(0);
         writer.WriteInt16(3);
@@ -350,6 +430,11 @@ public class PipelinedResponseAllocationBenchmarks
         writer.WriteInt32(0);
         writer.WriteEmptyTaggedFields();
 
+        return Frame(correlationId, bodyBuffer);
+    }
+
+    private static byte[] Frame(int correlationId, ArrayBufferWriter<byte> bodyBuffer)
+    {
         byte[] frame = new byte[8 + bodyBuffer.WrittenCount];
         BinaryPrimitives.WriteInt32BigEndian(frame, frame.Length - 4);
         BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(4), correlationId);

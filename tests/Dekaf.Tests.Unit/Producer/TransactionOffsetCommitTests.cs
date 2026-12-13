@@ -610,6 +610,19 @@ public sealed class TransactionOffsetCommitTests
         await Assert.That(harness.Producer._transactionState).IsEqualTo(TransactionState.AbortableError);
     }
 
+    [Test]
+    public async Task TV2_SharedConnection_ReusesTheCompletionPollAcrossTransactions()
+    {
+        await using Harness harness = CreateHarness(transactionVersion: 2, txnOffsetCommitMaxVersion: 6);
+        harness.Producer.StartPreviousTransactionCompletionWait();
+        harness.Producer.StartPreviousTransactionCompletionWait();
+
+        List<DescribeTransactionsRequest> polls = harness.Connection.CompletionPolls;
+        await Assert.That(polls).Count().IsEqualTo(2);
+        await Assert.That(polls[1]).IsSameReferenceAs(polls[0]);
+        await Assert.That(polls[0].TransactionalIds).IsEquivalentTo(["transaction-1"]);
+    }
+
     private static Harness CreateHarness(
         short transactionVersion,
         short txnOffsetCommitMaxVersion,
@@ -798,6 +811,7 @@ public sealed class TransactionOffsetCommitTests
                 [
                     new ApiVersion(ApiKey.AddOffsetsToTxn, 3, 4),
                     new ApiVersion(ApiKey.EndTxn, 3, 5),
+                    new ApiVersion(ApiKey.DescribeTransactions, 0, 0),
                     new ApiVersion(ApiKey.InitProducerId, 3, 5),
                     new ApiVersion(ApiKey.FindCoordinator, 4, 5),
                     new ApiVersion(ApiKey.Metadata, 9, 13),
@@ -809,6 +823,10 @@ public sealed class TransactionOffsetCommitTests
             get;
         } = [];
         internal List<TxnOffsetCommitRequest> CommitRequests
+        {
+            get;
+        } = [];
+        internal List<DescribeTransactionsRequest> CompletionPolls
         {
             get;
         } = [];
@@ -857,6 +875,7 @@ public sealed class TransactionOffsetCommitTests
             IKafkaResponse response = request switch
             {
                 AddOffsetsToTxnRequest => new AddOffsetsToTxnResponse { ErrorCode = ErrorCode.None },
+                DescribeTransactionsRequest poll => CreateCompletionResponse(poll),
                 EndTxnRequest endTxn => CreateEndTxnResponse(endTxn),
                 InitProducerIdRequest => new InitProducerIdResponse
                 {
@@ -965,6 +984,23 @@ public sealed class TransactionOffsetCommitTests
             }
 
             return new TxnOffsetCommitResponse { Topics = topics.ToArray() };
+        }
+
+        private DescribeTransactionsResponse CreateCompletionResponse(DescribeTransactionsRequest poll)
+        {
+            CompletionPolls.Add(poll);
+            return new DescribeTransactionsResponse
+            {
+                TransactionStates =
+                [
+                    new DescribeTransactionsResponseState
+                    {
+                        TransactionalId = poll.TransactionalIds[0],
+                        TransactionState = "CompleteCommit",
+                        Topics = []
+                    }
+                ]
+            };
         }
 
         private EndTxnResponse CreateEndTxnResponse(EndTxnRequest request)

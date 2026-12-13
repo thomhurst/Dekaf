@@ -18,7 +18,7 @@ public sealed class TransactionMultiLeaderEnrollmentIntegrationTests(RackAwareKa
 {
     private const int PartitionCount = 6;
     private const int Transactions = 12;
-    private const int RecordsPerTransaction = 30;
+    private const int RecordsPerTransaction = 100;
     private const string EndMarkerKey = "end";
 
     [Test]
@@ -32,6 +32,7 @@ public sealed class TransactionMultiLeaderEnrollmentIntegrationTests(RackAwareKa
             .WithBootstrapServers(kafka.BootstrapServers)
             .WithTransactionalId($"multi-leader-enrollment-{Guid.NewGuid():N}")
             .WithAcks(Acks.All)
+            .WithBatchSize(1024 * 1024)
             .WithLinger(TimeSpan.FromMilliseconds(5))
             .WithRequestTimeout(TimeSpan.FromSeconds(5))
             .WithDeliveryTimeout(TimeSpan.FromSeconds(60))
@@ -39,6 +40,7 @@ public sealed class TransactionMultiLeaderEnrollmentIntegrationTests(RackAwareKa
             .ConfigureAwait(false);
         await producer.InitTransactionsAsync(cancellationToken).ConfigureAwait(false);
 
+        string payload = new string('x', 1000);
         var committedKeys = new HashSet<string>();
         var abortedKeys = new HashSet<string>();
         var deliveries = new ValueTask<RecordMetadata>[RecordsPerTransaction];
@@ -55,7 +57,7 @@ public sealed class TransactionMultiLeaderEnrollmentIntegrationTests(RackAwareKa
                     Topic = topic,
                     Partition = record % PartitionCount,
                     Key = key,
-                    Value = key
+                    Value = payload
                 }, cancellationToken);
             }
 
