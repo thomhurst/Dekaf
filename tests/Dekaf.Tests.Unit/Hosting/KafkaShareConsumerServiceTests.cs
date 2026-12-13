@@ -200,6 +200,74 @@ public sealed partial class KafkaShareConsumerServiceTests
     }
 
     [Test]
+    [Arguments(1L)]
+    [Arguments(4_294_967_294L)]
+    public async Task ValidShutdownTimeout_IsAccepted(long milliseconds)
+    {
+        var consumer = new TestConsumer();
+        await using var service = new TestService(consumer,
+            options: new KafkaShareConsumerServiceOptions { ShutdownTimeout = TimeSpan.FromMilliseconds(milliseconds) });
+
+        await Assert.That(consumer.PollAttempts).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(0L)]
+    [Arguments((long)Timeout.Infinite)]
+    [Arguments(-2L)]
+    [Arguments(4_294_967_295L)]
+    public async Task InvalidShutdownTimeout_IsRejected(long milliseconds)
+    {
+        await Assert.That(() => new TestService(new TestConsumer(),
+            options: new KafkaShareConsumerServiceOptions { ShutdownTimeout = TimeSpan.FromMilliseconds(milliseconds) }))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    [Arguments(1L)]
+    [Arguments(2_147_483_646L)]
+    public async Task ValidRenewalInterval_IsAccepted(long milliseconds)
+    {
+        var consumer = new TestConsumer();
+        await using var service = new TestService(consumer,
+            options: new KafkaShareConsumerServiceOptions { RenewalInterval = TimeSpan.FromMilliseconds(milliseconds) });
+
+        await Assert.That(consumer.PollAttempts).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(0L)]
+    [Arguments((long)Timeout.Infinite)]
+    [Arguments(-2L)]
+    [Arguments(2_147_483_647L)]
+    public async Task InvalidRenewalInterval_IsRejected(long milliseconds)
+    {
+        await Assert.That(() => new TestService(new TestConsumer(),
+            options: new KafkaShareConsumerServiceOptions { RenewalInterval = TimeSpan.FromMilliseconds(milliseconds) }))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    [Arguments(2_147_483_646L)]
+    public async Task ValidMaxPollRetryBackoff_IsAccepted(long milliseconds)
+    {
+        var consumer = new TestConsumer();
+        await using var service = new TestService(consumer,
+            options: new KafkaShareConsumerServiceOptions { MaxPollRetryBackoff = TimeSpan.FromMilliseconds(milliseconds) });
+
+        await Assert.That(consumer.PollAttempts).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(2_147_483_647L)]
+    public async Task InvalidMaxPollRetryBackoff_IsRejected(long milliseconds)
+    {
+        await Assert.That(() => new TestService(new TestConsumer(),
+            options: new KafkaShareConsumerServiceOptions { MaxPollRetryBackoff = TimeSpan.FromMilliseconds(milliseconds) }))
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task MaxPollRetryBackoffBelowPollRetryBackoff_IsRejected()
     {
         await Assert.That(() => new TestService(new TestConsumer(),
