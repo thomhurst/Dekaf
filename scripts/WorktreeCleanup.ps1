@@ -149,9 +149,8 @@ function Get-WorktreeCleanupLockName {
                 # against Git's root as well, which is the path the writer records.
                 $top = git -C $Worktree rev-parse --show-toplevel 2>$null
                 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($top)) { throw 'Cannot resolve worktree root.' }
-                $recorded = Get-WorktreePhysicalPath -Path $owner.Trim()
                 foreach ($candidate in @($Worktree, $top.Trim())) {
-                    if ($recorded -eq (Get-WorktreePhysicalPath -Path $candidate)) { return $marker.Trim() }
+                    if (Test-SameWorktreePath -Left $owner.Trim() -Right $candidate) { return $marker.Trim() }
                 }
             }
         }
@@ -202,6 +201,19 @@ function Get-WorktreePhysicalPath {
     $trimmed = $resolved.TrimEnd('\', '/')
     if ($trimmed.Length -eq 0) { return $root }
     return $trimmed
+}
+
+function Test-SameWorktreePath {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$Left,
+        [Parameter(Mandatory)][string]$Right
+    )
+
+    # Path identity: both sides physical, compared with the platform's case rules.
+    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    return [string]::Equals((Get-WorktreePhysicalPath -Path $Left), (Get-WorktreePhysicalPath -Path $Right), $comparison)
 }
 
 function Invoke-WorktreeOwnershipCommand {
@@ -335,8 +347,8 @@ function Remove-MergedWorktreeCore {
         return
     }
 
-    $repoPath = Get-WorktreePhysicalPath -Path (Resolve-Path -LiteralPath $Repo).Path
-    $worktreePath = Get-WorktreePhysicalPath -Path (Resolve-Path -LiteralPath $Worktree).Path
+    $repoPath = Get-WorktreePhysicalPath -Path $Repo
+    $worktreePath = Get-WorktreePhysicalPath -Path $Worktree
     $relativePath = [IO.Path]::GetRelativePath($repoPath, $worktreePath)
     if ($relativePath -eq '.' -or (-not [IO.Path]::IsPathRooted($relativePath) -and
         $relativePath -ne '..' -and -not $relativePath.StartsWith("..$([IO.Path]::DirectorySeparatorChar)"))) {
@@ -344,7 +356,7 @@ function Remove-MergedWorktreeCore {
         return
     }
     $topLevel = git -C $Worktree rev-parse --show-toplevel 2>$null
-    if ($LASTEXITCODE -ne 0 -or (Get-WorktreePhysicalPath -Path $topLevel) -ne $worktreePath) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-SameWorktreePath -Left $topLevel -Right $worktreePath)) {
         Write-Host "Preserving worktree $Label : $Worktree (could not verify repository path)"
         return
     }
@@ -356,7 +368,8 @@ function Remove-MergedWorktreeCore {
     $commonDirectory = git -C $Worktree rev-parse --path-format=absolute --git-common-dir 2>$null
     if ($LASTEXITCODE -ne 0) { return }
     $repoCommonDirectory = git -C $Repo rev-parse --path-format=absolute --git-common-dir 2>$null
-    if ($LASTEXITCODE -ne 0 -or $commonDirectory -ne $repoCommonDirectory -or $gitDirectory -eq $commonDirectory) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-SameWorktreePath -Left $commonDirectory -Right $repoCommonDirectory) -or
+        (Test-SameWorktreePath -Left $gitDirectory -Right $commonDirectory)) {
         Write-Host "Preserving worktree from another repository or main checkout: $Worktree"
         return
     }
@@ -629,7 +642,7 @@ function Register-PendingWorktreeRemoval {
 
     $directory = Get-PendingWorktreeRemovalDirectory -Repo $Repo
     if (-not $directory) { return $null }
-    $path = [IO.Path]::GetFullPath($Worktree).TrimEnd([char[]]@('/', '\'))
+    $path = Get-WorktreePhysicalPath -Path $Worktree
     $gitDirectory = git -C $path rev-parse --absolute-git-dir 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $gitDirectory) { return $null }
     try { $names = @(Get-WorktreeCleanupLockName -Worktree $path) + $LockNames }
@@ -641,7 +654,7 @@ function Register-PendingWorktreeRemoval {
     New-Item -ItemType Directory -Force -Path $directory | Out-Null
     [ordered]@{
         path         = $path
-        gitDirectory = [IO.Path]::GetFullPath($gitDirectory.Trim())
+        gitDirectory = Get-WorktreePhysicalPath -Path $gitDirectory.Trim()
         lockNames    = @($names | Where-Object { $_ } | Sort-Object -CaseSensitive -Unique)
         recordedAt   = [DateTimeOffset]::UtcNow.ToString('o')
     } | ConvertTo-Json -Compress | Set-Content -LiteralPath $record -NoNewline
@@ -670,7 +683,6 @@ function Complete-PendingWorktreeRemovals {
 
     $directory = Get-PendingWorktreeRemovalDirectory -Repo $Repo
     if (-not $directory -or -not (Test-Path -LiteralPath $directory)) { return 0 }
-    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     $completed = 0
     foreach ($recordFile in (Get-ChildItem -LiteralPath $directory -File -Filter '*.json')) {
         try {
@@ -692,7 +704,7 @@ function Complete-PendingWorktreeRemovals {
             $gitDirectory = ((Get-Content -LiteralPath $marker -TotalCount 1) -replace '^gitdir:\s*', '').Trim()
             if ($gitDirectory -and -not [IO.Path]::IsPathRooted($gitDirectory)) { $gitDirectory = Join-Path $path $gitDirectory }
             if ($gitDirectory -and (Test-Path -LiteralPath $gitDirectory) -and (
-                    -not [string]::Equals([IO.Path]::GetFullPath($gitDirectory).TrimEnd('\', '/'), ([string]$record.gitDirectory).TrimEnd('\', '/'), $comparison) -or
+                    -not (Test-SameWorktreePath -Left $gitDirectory -Right ([string]$record.gitDirectory)) -or
                     (Get-Item -LiteralPath $gitDirectory -Force).CreationTimeUtc -gt $recordedAt.UtcDateTime)) {
                 Write-Host "sweep: dropping pending removal superseded by a new checkout: $path"
                 & $drop

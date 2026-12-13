@@ -11,19 +11,19 @@ function Remove-ReleasedWorktree {
     if (-not (Test-Path -LiteralPath $Worktree)) { return }
     . (Join-Path $PSScriptRoot 'WorktreeCleanup.ps1')
     # Git reports paths with symbolic links resolved; compare in that form.
-    $target = Get-WorktreePhysicalPath -Path (Resolve-Path -LiteralPath $Worktree).Path
+    $target = Get-WorktreePhysicalPath -Path $Worktree
     $common = git rev-parse --path-format=absolute --git-common-dir 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the calling repository.' }
     $targetCommon = git -C $target rev-parse --path-format=absolute --git-common-dir 2>$null
-    if ($LASTEXITCODE -ne 0 -or $targetCommon -ne $common) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-SameWorktreePath -Left $targetCommon -Right $common)) {
         throw "Worktree belongs to another repository: $target"
     }
     $top = git -C $target rev-parse --show-toplevel 2>$null
-    if ($LASTEXITCODE -ne 0 -or (Get-WorktreePhysicalPath -Path $top) -ne $target) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-SameWorktreePath -Left $top -Right $target)) {
         throw "Not a worktree root: $target"
     }
     $gitDirectory = git -C $target rev-parse --absolute-git-dir 2>$null
-    if ($LASTEXITCODE -ne 0 -or $gitDirectory -eq $common -or
+    if ($LASTEXITCODE -ne 0 -or (Test-SameWorktreePath -Left $gitDirectory -Right $common) -or
         (Test-Path -LiteralPath (Join-Path $gitDirectory 'locked'))) {
         Write-Host "Preserving main or Git-locked worktree: $target"
         return
@@ -32,7 +32,7 @@ function Remove-ReleasedWorktree {
     $markerOwner = git -C $target config --worktree --get agent.lockWorktree 2>$null
     # A marker copied in by `git worktree add` names another checkout's path.
     if ($marker -cne $LockName -or -not $markerOwner -or
-        (Get-WorktreePhysicalPath -Path $markerOwner.Trim()) -ne $target) {
+        -not (Test-SameWorktreePath -Left $markerOwner.Trim() -Right $target)) {
         Write-Host "Preserving worktree without a matching lock marker: $target"
         return
     }
@@ -40,7 +40,9 @@ function Remove-ReleasedWorktree {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot list registered worktrees.' }
     $paths = @($entries | Where-Object { $_.StartsWith('worktree ') } |
         ForEach-Object { Get-WorktreePhysicalPath -Path $_.Substring(9) })
-    if ($target -notin $paths -or $paths.Count -eq 0) { throw "Unregistered worktree: $target" }
+    if (@($paths | Where-Object { Test-SameWorktreePath -Left $_ -Right $target }).Count -eq 0) {
+        throw "Unregistered worktree: $target"
+    }
     $repo = $paths[0]
     $relative = [IO.Path]::GetRelativePath($repo, $target)
     if ($relative -eq '.' -or (-not [IO.Path]::IsPathRooted($relative) -and

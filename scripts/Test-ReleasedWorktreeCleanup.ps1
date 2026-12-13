@@ -4,7 +4,10 @@ param([string]$AgentLocksScript = (Join-Path $PSScriptRoot 'AgentLocks.ps1'))
 $ErrorActionPreference = 'Stop'
 $agentLocks = (Resolve-Path -LiteralPath $AgentLocksScript).Path
 $suffix = [Guid]::NewGuid().ToString('N')
-$testRoot = Join-Path ([IO.Path]::GetTempPath()) "released-worktree-tests-$suffix"
+$fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) "released-worktree-tests-$suffix"
+# Reach the fixture through a directory link, so release must resolve a link in any
+# ancestor the way Git does (macOS's /var -> /private/var is one such link).
+$testRoot = if ($IsWindows) { $fixtureRoot } else { "$fixtureRoot-link" }
 $repo = Join-Path $testRoot 'repo'
 $owner = "release-tests-$suffix"
 $locks = [Collections.Generic.List[string]]::new()
@@ -35,6 +38,8 @@ function Claim([string]$Name, [string]$Path) {
 }
 
 try {
+    New-Item -ItemType Directory -Path $fixtureRoot -Force | Out-Null
+    if ($testRoot -ne $fixtureRoot) { New-Item -ItemType SymbolicLink -Path $testRoot -Target $fixtureRoot | Out-Null }
     New-Item -ItemType Directory -Path $repo -Force | Out-Null
     Invoke-TestGit init --initial-branch=main $repo
     Invoke-TestGit -C $repo config user.email 'cleanup-tests@example.invalid'
@@ -91,6 +96,7 @@ try {
         . (Join-Path $PSScriptRoot 'WorktreeCleanup.ps1')
         New-Item -ItemType Directory (Join-Path $repo 'scripts') -Force | Out-Null
         Copy-Item $agentLocks (Join-Path $repo 'scripts/AgentLocks.ps1')
+        Copy-Item (Join-Path $PSScriptRoot 'WorktreeCleanup.ps1') (Join-Path $repo 'scripts/WorktreeCleanup.ps1')
         foreach ($kind in @('busy', 'busy-new-work')) {
             $path = New-Checkout $kind
             New-Item -ItemType Directory (Join-Path $path 'bin') | Out-Null
@@ -156,7 +162,11 @@ try {
         }
     }
     Pop-Location -ErrorAction SilentlyContinue
-    $resolved = [IO.Path]::GetFullPath($testRoot)
+    # Delete the link itself first; never recurse through it.
+    if ($testRoot -ne $fixtureRoot -and (Get-Item -LiteralPath $testRoot -Force -ErrorAction Ignore).LinkTarget) {
+        [IO.Directory]::Delete($testRoot)
+    }
+    $resolved = [IO.Path]::GetFullPath($fixtureRoot)
     $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
     if (-not $resolved.StartsWith($temp, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe test cleanup path.' }
     Remove-Item -LiteralPath $resolved -Recurse -Force
