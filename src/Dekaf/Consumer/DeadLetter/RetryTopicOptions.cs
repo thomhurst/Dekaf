@@ -39,11 +39,7 @@ public sealed class RetryTopicOptions
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceTopic);
         ValidateDelay(delay);
-        ValidateTopicSuffixFormat(TopicSuffixFormat);
-        return sourceTopic + string.Format(
-            CultureInfo.InvariantCulture,
-            TopicSuffixFormat,
-            FormatDelayLabel(delay));
+        return sourceTopic + FormatTopicSuffix(TopicSuffixFormat, FormatDelayLabel(delay));
     }
 
     /// <summary>
@@ -94,11 +90,52 @@ public sealed class RetryTopicOptions
 
     internal static void ValidateTopicSuffixFormat(string suffixFormat)
     {
+        // Exercise the same one-argument formatter used when resolving a tier.
+        _ = FormatTopicSuffix(suffixFormat, "5s");
+    }
+
+    private static string FormatTopicSuffix(string suffixFormat, string delayLabel)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(suffixFormat);
-        if (!suffixFormat.Contains("{0}", StringComparison.Ordinal))
+
+        if (!ContainsDelayPlaceholder(suffixFormat))
         {
-            throw new ArgumentException("Retry topic suffix format must contain the {0} delay placeholder.", nameof(suffixFormat));
+            throw new ArgumentException("Retry topic suffix format must contain an unescaped {0} delay placeholder.", nameof(suffixFormat));
         }
+
+        try
+        {
+            return string.Format(CultureInfo.InvariantCulture, suffixFormat, delayLabel);
+        }
+        catch (FormatException ex)
+        {
+            throw new ArgumentException(
+                "Retry topic suffix format must be a valid composite format with only the {0} delay argument.",
+                nameof(suffixFormat), ex);
+        }
+    }
+
+    private static bool ContainsDelayPlaceholder(string format)
+    {
+        for (int i = 0; i < format.Length - 2; i++)
+        {
+            if (format[i] != '{')
+            {
+                continue;
+            }
+
+            if (format[i + 1] == '{')
+            {
+                // A doubled opening brace starts a literal, even in {{0}}.
+                i++;
+            }
+            else if (format[i + 1] == '0' && format[i + 2] == '}')
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string FormatDelayLabel(TimeSpan delay)

@@ -88,6 +88,8 @@ public class DeadLetterQueueBuilderTests
 
         await Assert.That(options.RetryTopics).IsNotNull();
         await Assert.That(options.RetryTopics!.IsEnabled).IsTrue();
+        await Assert.That(options.RetryTopics.GetRetryTopics("orders").ToArray())
+            .IsEquivalentTo(["orders-retry-5s", "orders-retry-30s"], CollectionOrdering.Matching);
         await Assert.That(options.RetryTopics.Delays).IsEquivalentTo(
             [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)]);
         await Assert.That(options.RetryTopics.GetRetryTopic("orders", TimeSpan.FromSeconds(5)))
@@ -100,13 +102,15 @@ public class DeadLetterQueueBuilderTests
     public async Task Build_WithRetryTopicSuffixFormat_UsesCustomFormat()
     {
         DeadLetterOptions options = new DeadLetterQueueBuilder()
-            .WithRetryTopics(TimeSpan.FromMinutes(1))
+            .WithRetryTopics(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(5))
             .WithRetryTopicSuffixFormat(".retry.{0}")
             .Build();
 
         await Assert.That(options.RetryTopics).IsNotNull();
         await Assert.That(options.RetryTopics!.GetRetryTopic("orders", TimeSpan.FromMinutes(1)))
             .IsEqualTo("orders.retry.1m");
+        await Assert.That(options.RetryTopics.GetRetryTopics("orders").ToArray())
+            .IsEquivalentTo(["orders.retry.1m", "orders.retry.5s"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -208,11 +212,35 @@ public class DeadLetterQueueBuilderTests
     }
 
     [Test]
-    public async Task WithRetryTopicSuffixFormat_WithoutDelayPlaceholder_ThrowsArgumentException()
+    public async Task GetRetryTopics_EscapedAndRepeatedPlaceholders_ExpandsOnlyActivePlaceholders()
+    {
+        DeadLetterOptions options = new DeadLetterQueueBuilder()
+            .WithRetryTopics(TimeSpan.FromSeconds(5))
+            .WithRetryTopicSuffixFormat("-{{0}}-{{{0}}}-{0}")
+            .Build();
+
+        await Assert.That(options.RetryTopics!.GetRetryTopics("orders").Single())
+            .IsEqualTo("orders-{0}-{5s}-5s");
+    }
+
+    [Test]
+    [Arguments("-retry")]
+    [Arguments("-retry-{0}-{")]
+    [Arguments("-retry-{0}-}")]
+    [Arguments("-retry-{0}-{1}")]
+    [Arguments("-retry-{{0}}")]
+    public async Task InvalidRetryTopicSuffix_ThrowsArgumentExceptionForBuilderAndDirectOptions(string suffix)
     {
         var builder = new DeadLetterQueueBuilder();
+        var options = new RetryTopicOptions
+        {
+            Delays = [TimeSpan.FromSeconds(5)],
+            TopicSuffixFormat = suffix
+        };
 
-        await Assert.That(() => builder.WithRetryTopicSuffixFormat("-retry"))
+        await Assert.That(() => builder.WithRetryTopicSuffixFormat(suffix))
+            .Throws<ArgumentException>();
+        await Assert.That(() => options.GetRetryTopics("orders").ToArray())
             .Throws<ArgumentException>();
     }
 
