@@ -158,6 +158,9 @@ try {
     $deferred = Invoke-AgentLocks $repo @('deferred', '-LockName', "$deferB,$deferA")
     Assert-ExitZero -Result $deferred -Operation 'batch deferred lookup'
     if ($deferred.Output -ne "$deferA=fp-a") { throw "batch deferred lookup returned '$($deferred.Output)'" }
+    Assert-ExitZero -Result (Invoke-AgentLocks $repo @('undefer', '-LockName', $deferA)) -Operation 'undefer A'
+    $dropped = Invoke-AgentLocks $repo @('deferred', '-LockName', $deferA)
+    if ($dropped.Output) { throw "undefer left the deferral record '$($dropped.Output)'" }
     $missing = Invoke-AgentLocks $repo @('defer', '-LockName', $deferB)
     if ($missing.ExitCode -ne 2) { throw "defer without a fingerprint exited $($missing.ExitCode)" }
 

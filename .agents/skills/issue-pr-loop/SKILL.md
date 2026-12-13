@@ -21,7 +21,7 @@ Run unattended. The driver schedules shared maintenance in the background. Witho
 
 After pushing or deferring, survey again. Pending CI or review means work another item; do not watch, sleep, poll one item, or schedule monitors while work is queueable. When only CI or review remains, periodically survey the whole queue and stay responsive.
 
-Stop on the user's stop or pause, or when a fresh survey finds no queueable issue, recovery candidate, or actionable PR and the remaining work needs an external decision or dependency. Pending CI alone is not completion. Continue without blocking questions.
+Stop on the user's stop or pause, or when a fresh survey finds no queueable issue, recovery candidate, or actionable PR and the remaining work needs an external decision or dependency. Pending CI alone is not completion. Continue without blocking questions. To stop every running driver after its current unit, run `pwsh scripts/Start-IssuePrLoop.ps1 -Stop`.
 
 Preserve item IDs, worktree path, lock name and script, owned services, and unresolved validation across compaction.
 
@@ -34,8 +34,8 @@ Every unit costs a full agent run, so a deferral that changes nothing is wasted.
 - **Finished parent.** When every native sub-issue of a parent is closed, check the parent's own acceptance criteria against `origin/main`; close it with evidence or implement what is left.
 - **Stale issue.** When the body no longer matches the code (part of it shipped), rewrite it to the remaining work, then implement that.
 - **Pushed and waiting.** A pushed fix that waits for CI, hosted generation, or review is `pushed fixes to #N` or `opened #N closing #M`, not `deferred`.
-- **Waiting on review.** When only a reviewer’s verdict is pending, report `waiting #N: review`. The driver wakes on a new verdict, head, conflict or failed check, and ignores successful check transitions.
-- **Waiting on a run.** When the item waits only for a workflow run that you or an earlier unit started, report `waiting #N: run <id>`; the driver returns the item when that run completes. Never add `on-hold` for a wait that ends by itself.
+- **Waiting on review.** When a PR waits only for a requested Codex review of its current head, report `waiting #N: Codex review <head sha>`, never `failed`, `deferred` or `triaged`. The driver wakes on a new verdict, head, conflict or failed check, and ignores successful check transitions. A pending review workflow run is a run wait.
+- **Waiting on a run.** When the item waits only for a workflow run that you or an earlier unit started for this item's own change, report `waiting #N: run <id>`; the driver returns the item when the newest run of that workflow on the same head completes, so a run that promotion or arming cancelled still serves. Never add `on-hold` for a wait that ends by itself, and never wait on another item's run.
 - **Superseded PR.** Close a PR that another open or merged PR replaces, or a defective or conflicting automated PR, and link the replacement. Closed PRs keep their history; an open PR is not a place to keep evidence.
 - **Intermittent failures.** After diagnostics have shipped and subsequent runs pass, park an unreproduced failure with `on-hold` and the condition “next recurrence”. Follow the root instructions when it recurs.
 - **Earlier deferral.** When the prompt quotes an earlier deferral reason, start from that blocker: check whether it still holds and try each route above before deferring again for the same reason. For a run or review wait, check the head, reviews, comments and checks first. Return the same result immediately if the wait still holds.
@@ -71,7 +71,7 @@ Follow [references/queue-units.md](references/queue-units.md) § Red main, under
 When the invocation asks for single-unit mode ("run once", "single unit"), it overrides the loop. Run the cleanup script, survey, and complete exactly one unit in priority order. Release every lock you hold and stop owned services. Print one final line and stop:
 
 ```text
-RESULT: merged #N | pushed fixes to #N: <reason> | opened #N closing #M[, #K...] | pushed <sha> to main[ closing #M, #K...] | reran main run <id> | waiting #N: run <id> | waiting #N: review | deferred #N [category]: reason | deferred main [category]: reason | failed #N: reason | triaged: summary; audited #12 #15; skipped #18 | queue-empty
+RESULT: merged #N | pushed fixes to #N: <reason> | opened #N closing #M[, #K...] | pushed <sha> to main[ closing #M, #K...] | reran main run <id> | waiting #N: run <id> | waiting #N: Codex review <sha> | deferred #N [category]: reason | deferred main [category]: reason | failed #N: reason | triaged: summary; audited #12 #15; skipped #18 | queue-empty
 ```
 
 Do not survey again, start a second item, or wait for CI or reviews. When the survey finds nothing actionable now, including when only pending CI or reviews remain, run a triage unit instead; print `RESULT: queue-empty` only when triage finds every item current and audited. Record anything a later run needs, such as a defer reason, on the issue or PR, not in agent memory. `scripts/Start-IssuePrLoop.ps1` runs this mode repeatedly, with a fresh agent process per unit.
@@ -153,7 +153,7 @@ Survey with `gh pr list --author @me --state open --json number,title,headRefNam
 
 ### Draft review lifecycle
 
-Follow the PR review lifecycle that [repository guidance](references/repository.md) names. It owns draft use, reviewer requests, current-head evidence, promotion, and review recovery for ordinary work and this loop. After requesting reviews, use this skill's scheduling and single-unit completion rules.
+Follow the PR review lifecycle that [repository guidance](references/repository.md) names. It owns draft use, reviewer requests, current-head evidence, promotion, and review recovery for ordinary work and this loop. After requesting reviews, use this skill's scheduling and single-unit completion rules. Once the current head's reviews are clean, promote and merge it; new scope goes in a new PR, never another slice pushed to a converged draft.
 
 ### Rework budget
 
@@ -179,7 +179,8 @@ The merge protocol (fresh mechanical gate, reading every review body and comment
 
 Follow the repository's validation, TDD, review, commit, and PR rules from the root instructions. Loop-specific rules:
 
-- Document validation you could not run; never silently raise guard limits or claim unrun tests passed. Use CI for environment-specific validation, with the limitation stated; avoid arbitrary local retry counts.
+- Document validation you could not run; never silently raise guard limits or claim unrun tests passed. Use CI for environment-specific validation, with the limitation stated; avoid arbitrary local retry counts. When an acceptance criterion needs a check that neither you nor CI can run, or a required check cannot be verified, record it as unverified in the PR body and keep the PR draft; never promote it unverified.
+- Before porting a feature from one implementation or platform to another, list every action, option, field and state of the source in the PR body, and check each off before the first push.
 - Never let git open an editor: commit with `-m`, `--file`, or `--amend --no-edit`, and run rebases as `git -c core.editor=true -c sequence.editor=true rebase ...`.
 - Reference the issue in commits. Open PRs per [Draft review lifecycle](#draft-review-lifecycle); use `--body-file` for multiline bodies. Put `Closes #<N>` on its own line only when the full issue is delivered.
 - Push new commits normally; use `git push --force-with-lease` only to rewrite an owned PR branch. Never bare `--force`, never rewrite `main`.

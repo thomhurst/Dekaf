@@ -155,6 +155,27 @@ $MaxOpenPrs = 0
 Reset-SurveyStats
 Assert-Equal @(Get-Candidates).Count 5 'A zero open-PR limit must not hold issues'
 
+# A child closing is no new evidence for its parent; a new child, or the last one closing, is.
+$parent = New-TestIssue 40 @()
+$parent.subIssuesSummary = @{ total = 2; completed = 0 }
+$before = Get-IssueFingerprint $parent
+$parent.subIssuesSummary = @{ total = 2; completed = 1 }
+Assert-Equal (Get-IssueFingerprint $parent) $before 'A child closing must not make its parent due again'
+$parent.subIssuesSummary = @{ total = 2; completed = 2 }
+Assert-Equal ((Get-IssueFingerprint $parent) -ne $before) $true 'The last child closing must make its parent due again'
+$before = Get-IssueFingerprint $parent
+$parent.subIssuesSummary = @{ total = 3; completed = 2 }
+Assert-Equal ((Get-IssueFingerprint $parent) -ne $before) $true 'A new child must make its parent due again'
+
+# An open PR on an issue's branch owns that issue's work even when it does not close it.
+$partial = $draft.PSObject.Copy(); $partial.number = 31
+$partial | Add-Member -NotePropertyName headRefName -NotePropertyValue 'issue-30-partial' -Force
+$script:prs = @($partial)
+$script:issues = @((New-TestIssue 30 @()), (New-TestIssue 32 @()))
+Reset-SurveyStats
+Assert-Equal @((Get-Candidates).Number) @(31, 32) 'An issue whose branch has an open PR must be worked under the PR lock'
+Assert-Equal $surveyStats['issue-has-pr'] 1 'An issue on an open PR branch counts as having a PR'
+
 # Exercise a PR that changes between the list query and the Redis claim.
 $loopMarker = '<!-- issue-pr-loop -->'
 $surveyStats = @{}
@@ -166,7 +187,6 @@ function Get-Candidates { $script:item }
 function Get-Deferrals { @{} }
 function Get-ReferenceStates { @{} }
 function Get-CurrentFingerprint { $script:fresh }
-function Get-DeferralNote {}
 function Invoke-Locks($Arguments) {
     $script:lockCalls += $Arguments[0]
     @{ ExitCode = 0; Output = '' }
@@ -177,6 +197,66 @@ if ($null -ne (Select-Item) -or ($script:lockCalls -join ',') -ne 'acquire,relea
 }
 $script:fresh = 'open'
 if ((Select-Item).Number -ne 7) { throw 'An unchanged PR must still dispatch.' }
+
+# A deferral keeps its reason in its own record, so the next unit sees it only while the
+# item is unchanged; any other result drops the record.
+$script:item = New-Candidate 'issue' 50 6 'changed' $false
+function Get-Deferrals { @{ 'issue-50' = 'old|until=1|n=1|reason=deferred #50 [human]: a | b' } }
+Assert-Equal (Select-Item).PreviousReason $null 'A changed item must not receive a stale deferral reason'
+$script:item = New-Candidate 'issue' 50 6 'old' $false
+Assert-Equal (Select-Item).PreviousReason 'deferred #50 [human]: a | b' 'An unchanged item must receive its deferral reason'
+function Get-Deferrals { @{} }
+function Invoke-Locks($Arguments) {
+    $script:lockCalls += , $Arguments
+    @{ ExitCode = 0; Output = '' }
+}
+$DeferSeconds = 21600
+$MaxDeferSeconds = 259200
+$deferCategories = @('human', 'upstream', 'credentials', 'locked')
+$script:fresh = 'fp'
+$script:lockCalls = @()
+Save-UnitOutcome $script:item "deferred #50 [human]: needs `"a`"`n decision"
+$recorded = Split-Deferral $script:lockCalls[-1][4]
+Assert-Equal @($script:lockCalls[-1][0], $recorded.Fingerprint, $recorded.Reason) @('defer', 'fp', "deferred #50 [human]: needs 'a' decision") 'A deferral records its reason with its fingerprint'
+function Get-Deferrals { @{ 'issue-50' = 'fp|until=1|n=2|reason=deferred #50 [human]: earlier' } }
+$script:lockCalls = @()
+Save-UnitOutcome $script:item ''
+Assert-Equal (Split-Deferral $script:lockCalls[-1][4]).Reason 'deferred #50 [human]: earlier' 'A crash says nothing about the item, so it keeps the earlier reason'
+$script:fresh = 'moved'
+Save-UnitOutcome $script:item ''
+Assert-Equal (Split-Deferral $script:lockCalls[-1][4]).Reason $null 'A crash on a changed item must not carry a stale reason'
+$script:fresh = 'fp'
+function Get-Deferrals { @{} }
+$script:lockCalls = @()
+Save-UnitOutcome $script:item 'opened #60 closing #61'
+Assert-Equal @($script:lockCalls | ForEach-Object { $_ -join ' ' }) @('undefer -LockName issue-50') 'Progress must drop the deferral and its reason'
+Assert-Equal (Get-DeferCategory 'deferred #50 [human]: x') 'human' 'A deferral names its category'
+$script:lockCalls = @()
+$script:item = New-Candidate 'pr' 7 2 'open' $false ''
+Save-UnitOutcome $script:item 'waiting #7: Codex review abc1234'
+Assert-Equal (Split-Deferral $script:lockCalls[-1][4]).Wait 'review' 'A Codex review wait keys on the review fingerprint'
+
+Assert-Equal (Test-CodexReviewWait 'waiting #7: Codex review abc1234') $true 'A Codex review wait must be recognised'
+Assert-Equal (Test-CodexReviewWait 'waiting #7: review') $false 'A Codex review wait has one result form'
+Assert-Equal (Test-CodexReviewWait 'waiting #7: run 45983690868') $false 'A run wait is not a review wait'
+Assert-Equal (Test-CodexReviewWait 'pushed fixes to #7') $false 'Progress is not a review wait'
+
+# Arming cancels the reported run, so a wait follows the newest run of the same workflow
+# on the same head.
+$script:runs = @{ 'view 111' = '{"headSha":"abc","workflowDatabaseId":9}'; 'list abc 9' = '[{"status":"in_progress"}]' }
+function gh {
+    $global:LASTEXITCODE = 0
+    $key = if ($args[1] -eq 'view') { "view $($args[2])" } else { "list $($args[$args.IndexOf('--commit') + 1]) $($args[$args.IndexOf('--workflow') + 1])" }
+    if (-not $script:runs.ContainsKey($key)) { $global:LASTEXITCODE = 1; return }
+    $script:runs[$key]
+}
+$runCompleted = @{}
+Assert-Equal (Test-RunCompleted '111') $false 'A wait on a cancelled run must follow the newest run for its head'
+$script:runs['list abc 9'] = '[{"status":"completed"}]'
+$runCompleted = @{}
+Assert-Equal (Test-RunCompleted '111') $true 'A wait ends when the newest run for its head completes'
+$runCompleted = @{}
+Assert-Equal (Test-RunCompleted '404') $true 'A run that cannot be read cannot be waited on'
 
 $pr = [pscustomobject]@{
     number = 7; state = 'OPEN'; headRefOid = 'head'; mergeable = 'MERGEABLE'
@@ -213,9 +293,11 @@ foreach ($suffix in 'skipped #2 (locked)', 'audited #1; skipped #2', 'audited #1
         if ((Split-Deferral $script:records[$entry.LockName][4]).Count -ne 3) { throw "Unconfirmed audit advanced for $suffix" }
     }
 }
+$script:records = @{}
 Save-TriageAudits $entries 'triaged: no changes; audited #1 #3; skipped #2'
 if ($script:records['audit-1'][-1] -ne 8 * 86400) { throw 'The weekly parked audit needs a day of retention beyond its due date.' }
-if ((Split-Deferral $script:records['audit-2'][4]).Count -ne 3) { throw 'Peer contention cannot count as a completed audit.' }
+# A lock-skipped item keeps its record, so it stays due and returns once the lock is released.
+if ($script:records.ContainsKey('audit-2')) { throw 'A lock-skipped item must stay due until its lock is released.' }
 if ($script:records['audit-3'][-1] -ne 91 * 86400) { throw 'A 90-day audit needs 91 days of retention.' }
 
 $summary = [pscustomobject]@{ id = 'summary'; body = 'Review pending'; createdAt = '2026-12-01T00:00:00Z' }
@@ -251,6 +333,9 @@ try {
     $requestTime = $stopFile.LastWriteTimeUtc
     if (-not (Test-StopRequested $stopFile $requestTime.AddMinutes(-1))) { throw 'An active worker missed the stop request.' }
     if (Test-StopRequested $stopFile $requestTime.AddMinutes(1)) { throw 'A new worker consumed an old stop request.' }
+    $stopFile.LastWriteTimeUtc = $requestTime.AddMinutes(-10)
+    Request-LoopStop $stopFile
+    if (-not (Test-StopRequested $stopFile $requestTime.AddMinutes(-5))) { throw 'Request-LoopStop must stop every running driver.' }
 }
 finally { Remove-Item -LiteralPath $stopFile }
 
@@ -341,10 +426,6 @@ try {
 }
 finally { Remove-Item -LiteralPath $checkoutRoot -Recurse -Force -ErrorAction SilentlyContinue }
 
-Write-Host 'Issue/PR loop survey, fingerprint and checkout tests passed.'
-# The failed fetch above leaves a nonzero $LASTEXITCODE, which GitHub Actions would report as a failed step.
-exit 0
-
 function Invoke-Locks($Arguments) { @{ ExitCode = 0; Output = $script:busy } }
 $TriageBatch = 1
 $pool = @(@{Kind='pr'; Number=1}, @{Kind='issue'; Number=2})
@@ -372,6 +453,14 @@ try {
     Assert-Equal $rows[0].closingIssue 45 'Identify the actual child'
     Assert-Equal $rows[0].usage.input_tokens 30 'Preserve provider usage'
     Assert-Equal $rows[1].deliveryPr $null 'An issue waiting on a workflow is not a PR'
+    # `gh --json` reports bot logins without `[bot]`; the Claude workflow posts as github-actions.
+    $script:lastPrs = @([pscustomobject]@{ number = 77; headRefOid = 'h'
+            reviews = @(@{ author = @{ login = 'chatgpt-codex-connector' }; body = '' })
+            comments = @(@{ author = @{ login = 'github-actions' }; body = '<!-- REVIEW_RUN: 1/1; HEAD: h -->' },
+                @{ author = @{ login = 'github-actions' }; body = 'other bot output' },
+                @{ author = @{ login = 'chatgpt-codex-connector' }; body = 'summary' }, @{ author = @{ login = 'author' }; body = 'x' }) })
+    Write-UnitRecord 'c' (New-Candidate 'pr' 77 2 'abc' $false) 'pushed fixes to #77: x' '' 0 5
+    Assert-Equal @(Get-LoopRecords $unitsFile)[2].reviewRounds 3 'Review rounds count every automated reviewer'
     $scriptDir = New-Item -ItemType Directory -Path (Join-Path $fixture 'scripts')
     $sweep = Join-Path $scriptDir 'sweep.ps1'
     $log = Join-Path $fixture 'sweep.log'
@@ -396,3 +485,7 @@ try {
     Invoke-LoopMaintenance $fixture $sweep $log 'test/repo'
     Assert-Equal @(Get-Content (Join-Path $fixture 'maintenance.jsonl')).Count 1 'Share a completed scan across drivers'
 } finally { Remove-Item -LiteralPath $fixture -Recurse -Force }
+
+Write-Host 'Issue/PR loop survey, fingerprint and checkout tests passed.'
+# The failed fetch above leaves a nonzero $LASTEXITCODE, which GitHub Actions would report as a failed step.
+exit 0
