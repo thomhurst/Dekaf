@@ -103,6 +103,57 @@ public sealed class RetryTopicHeadersTests
     }
 
     [Test]
+    [Arguments("not-a-count")]
+    [Arguments("2147483648")]
+    [Arguments("0")]
+    [Arguments("-1")]
+    public async Task GetFailureCount_InvalidOrNonPositive_ReturnsZero(string value)
+    {
+        Headers headers = new Headers().Add(RetryTopicHeaders.FailureCountKey, value);
+
+        await Assert.That(RetryTopicHeaders.GetFailureCount(headers.ToList())).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task GetSourceCoordinates_WhenHeadersMissing_ReturnNull()
+    {
+        IReadOnlyList<Header> headers = new Headers().Add(RetryTopicHeaders.FailureCountKey, "1").ToList();
+
+        await Assert.That(RetryTopicHeaders.GetSourcePartition(headers)).IsNull();
+        await Assert.That(RetryTopicHeaders.GetSourceOffset(headers)).IsNull();
+    }
+
+    [Test]
+    [Arguments("not-a-partition", "not-an-offset")]
+    [Arguments("2147483648", "9223372036854775808")]
+    public async Task GetSourceCoordinates_InvalidOrOverflowing_ReturnNull(string partition, string offset)
+    {
+        IReadOnlyList<Header> headers = new Headers()
+            .Add(RetryTopicHeaders.SourcePartitionKey, partition)
+            .Add(RetryTopicHeaders.SourceOffsetKey, offset)
+            .ToList();
+
+        await Assert.That(RetryTopicHeaders.GetSourcePartition(headers)).IsNull();
+        await Assert.That(RetryTopicHeaders.GetSourceOffset(headers)).IsNull();
+    }
+
+    [Test]
+    [Arguments(3, 0, 0L)]
+    [Arguments(int.MaxValue, 2, 2_147_483_648L)]
+    public async Task Build_RoundTripsFailureCountAndSourceCoordinates(int failureCount, int partition, long offset)
+    {
+        IReadOnlyList<Header> headers = RetryTopicHeaders.Build(
+            CreateTestConsumeResult("orders", partition, offset),
+            failureCount,
+            TimeSpan.FromSeconds(5),
+            DateTimeOffset.UnixEpoch).ToList();
+
+        await Assert.That(RetryTopicHeaders.GetFailureCount(headers)).IsEqualTo(failureCount);
+        await Assert.That(RetryTopicHeaders.GetSourcePartition(headers)).IsEqualTo(partition);
+        await Assert.That(RetryTopicHeaders.GetSourceOffset(headers)).IsEqualTo(offset);
+    }
+
+    [Test]
     public async Task TryGetDueAt_WhenHeaderPresent_ReturnsTimestamp()
     {
         var dueAt = DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000);
