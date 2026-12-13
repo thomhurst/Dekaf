@@ -559,6 +559,38 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    public async Task BrokerMetrics_RequestInstruments_AllocateNothingPerRequest()
+    {
+        using var listener = new MeterListener();
+        listener.SetMeasurementEventCallback<long>(static (_, _, _, _) =>
+        {
+        });
+        listener.SetMeasurementEventCallback<double>(static (_, _, _, _) =>
+        {
+        });
+        listener.EnableMeasurementEvents(BrokerMetrics.Requests);
+        listener.EnableMeasurementEvents(BrokerMetrics.RequestDuration);
+
+        // The first calls create the cached tag values. Other tests' listeners also run inline on
+        // this thread and may allocate, so take the smallest of many measurements.
+        long requestBytes = long.MaxValue;
+        long durationBytes = long.MaxValue;
+        for (int i = 0; i < 1_000; i++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            BrokerMetrics.RecordRequest(5, "client", ApiKey.Produce);
+            long between = GC.GetAllocatedBytesForCurrentThread();
+            BrokerMetrics.RecordRequestDuration(5, "client", ApiKey.Produce, 0.001);
+            long after = GC.GetAllocatedBytesForCurrentThread();
+            requestBytes = Math.Min(requestBytes, between - before);
+            durationBytes = Math.Min(durationBytes, after - between);
+        }
+
+        await Assert.That(requestBytes).IsEqualTo(0);
+        await Assert.That(durationBytes).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task BrokerMetrics_Classification_MapsFailuresToBoundedErrorTypes()
     {
         await Assert.That(BrokerMetrics.ClassifyConnectionFailure(new AuthenticationException("rejected")))

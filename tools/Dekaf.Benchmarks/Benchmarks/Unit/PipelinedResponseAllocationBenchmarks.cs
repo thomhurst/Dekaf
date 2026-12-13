@@ -266,16 +266,24 @@ public class PipelinedResponseAllocationBenchmarks
         return parsed.ErrorCode;
     }
 
+    // The two metrics cases repeat the bodies of their counterparts: forwarding to them would add
+    // the allocation of a wrapped task to the result.
     [Benchmark]
-    public ValueTask<ErrorCode> OrdinaryRequestWithMetrics()
+    public async ValueTask<ErrorCode> OrdinaryRequestWithMetrics()
     {
-        return OrdinaryRequest();
+        ApiVersionsResponse response = await _connection.SendAsync<ApiVersionsRequest, ApiVersionsResponse>(CreateRequest(), 3);
+        return response.ErrorCode;
     }
 
     [Benchmark]
-    public ValueTask<ErrorCode> PooledProducerPathWithMetrics()
+    public async ValueTask<ErrorCode> PooledProducerPathWithMetrics()
     {
-        return PooledProducerPath();
+        PipelinedResponse<ApiVersionsResponse> response = await ((IKafkaPipelinedWriteCompletionConnection)_connection)
+            .SendPipelinedAfterWriteAsync<ApiVersionsRequest, ApiVersionsResponse>(
+                CreateRequest(),
+                apiVersion: 3).ConfigureAwait(false);
+        ApiVersionsResponse parsed = await response.AsValueTask().ConfigureAwait(false);
+        return parsed.ErrorCode;
     }
 
     [GlobalCleanup]
