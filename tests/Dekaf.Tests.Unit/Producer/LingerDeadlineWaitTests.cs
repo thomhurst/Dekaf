@@ -96,6 +96,34 @@ public class LingerDeadlineWaitTests
     }
 
     [Test]
+    public async Task TransactionalLinger_SecondPublishFails_WakesSenderForFirstBatch()
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(lingerMs: 60_000)) { IsTransactional = true };
+        for (int partition = 0; partition < 2; partition++)
+        {
+            await AppendAsync(accumulator, partition: partition);
+            ExpireCurrentBatch(accumulator, partition);
+        }
+
+        int attempts = 0;
+        accumulator.BeforeCompletedBatchPublishForTest = () =>
+        {
+            if (++attempts == 2)
+            {
+                throw new InvalidOperationException("Second publication failed.");
+            }
+        };
+
+        await Assert.That(async () => await accumulator.ExpireLingerAsync(CancellationToken.None))
+            .Throws<InvalidOperationException>()
+            .WithMessage("Second publication failed.");
+
+        await Assert.That(await accumulator.WaitForWakeupAsync(0)).IsTrue();
+        await Assert.That(accumulator.TryDrainPublishedBatch(out ReadyBatch? batch)).IsTrue();
+        LeakGateHarness.RetireBatch(accumulator, batch!, offset: 0);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task ReactivatedDeferredBatch_WithYoungerBatch_SealsOnNextSweep(bool unmute)
