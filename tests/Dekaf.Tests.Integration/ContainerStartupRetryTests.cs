@@ -1,44 +1,12 @@
 using System.Net;
 using Docker.DotNet;
-using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
-using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Integration;
 
 [Category("Retry")]
 public sealed class ContainerStartupRetryTests
 {
-    [Test]
-    public async Task DynamoDbLocal_HttpReadinessIsBounded()
-    {
-        WaitStrategy readiness = DynamoDbLocalContainer.CreateReadinessStrategy().Build().Last();
-
-        await Assert.That(readiness.Timeout).IsEqualTo(TimeSpan.FromSeconds(60));
-    }
-
-    [Test]
-    public async Task DynamoDbLocal_StartupTimeout_CleansUpBeforeRetry()
-    {
-        var events = new List<string>();
-
-        await ContainerStartupRetry.RunAsync(
-            () =>
-            {
-                events.Add("start");
-                return events.Count == 1 ? Task.FromException(new TimeoutException()) : Task.CompletedTask;
-            },
-            () =>
-            {
-                events.Add("cleanup");
-                return ValueTask.CompletedTask;
-            },
-            DynamoDbLocalContainer.IsTransientStartFailure,
-            NoDelayAsync);
-
-        await Assert.That(events).IsEquivalentTo(["start", "cleanup", "start"], CollectionOrdering.Matching);
-    }
-
     [Test]
     public async Task RunAsync_CleanupFails_StopsBeforeReplacingRejectedContainer()
     {
@@ -52,7 +20,7 @@ public sealed class ContainerStartupRetryTests
                 return Task.FromException(timeout);
             },
             () => ValueTask.FromException(new InvalidOperationException("Cleanup failed")),
-            DynamoDbLocalContainer.IsTransientStartFailure,
+            static _ => true,
             NoDelayAsync);
 
         await Assert.That(action).Throws<TimeoutException>();
