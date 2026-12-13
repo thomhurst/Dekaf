@@ -147,6 +147,24 @@ var manuallyTunedProducer = await Kafka.CreateProducer<string, string>()
     .BuildAsync();
 ```
 
+#### CPU use during back-to-back transactions
+
+If you pipeline records within each transaction and CPU per message is high, profile the
+producer while it waits for broker replies. Look for .NET thread-pool workers spinning
+between bursts of work. Use an on-CPU profile so time asleep does not count as CPU time.
+
+In a [three-broker investigation](https://github.com/thomhurst/Dekaf/issues/5064) on
+macOS arm64 and .NET 11, worker spinning accounted for nearly half the running samples
+during transactional production. With 100 records per transaction, setting
+`DOTNET_ThreadPool_UnfairSemaphoreSpinLimit=0` before startup reduced CPU per message
+in a separate run. The effect depends on the runtime, operating system and workload.
+
+This [thread-pool setting](#cpu-use-while-catching-up) affects the whole process and can
+delay other work. Compare the default and zero with the same broker topology, transaction
+size and concurrency. Measure throughput, CPU and allocations per message, and p50 and p99
+latency for transactions and other work in the process. Keep the default unless the results
+justify changing it.
+
 #### Low Latency
 
 When every millisecond counts:
