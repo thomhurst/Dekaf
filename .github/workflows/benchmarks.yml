@@ -553,7 +553,11 @@ jobs:
         id: cpr
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
         with:
-          commit-message: "docs: Update benchmark results"
+          # Bot-created PR runs need approval that expires on immediate merge.
+          # Skip only the generated commit. Keep the squash clean for docs.yml on push.
+          add-paths: |
+            docs/docs/benchmarks.md
+          commit-message: "docs: Update benchmark results [skip ci]"
           branch: docs/benchmark-results
           title: "docs: Update benchmark results"
           body: "Automated update of benchmark results documentation."
@@ -562,7 +566,7 @@ jobs:
 
       - name: Auto-merge Pull Request
         # NOTE: GITHUB_TOKEN / github-actions[bot] cannot merge here. The default-branch
-        # ruleset requires 19 status checks, and on a user-owned repo the bot cannot be a
+        # ruleset requires status checks, and on a user-owned repo the bot cannot be a
         # bypass actor. Only Admin/Maintain users can bypass, so --admin must run as a token
         # that represents such a user. BENCHMARK_MERGE_TOKEN is a fine-grained PAT (owner)
         # with Contents: write + Pull requests: write.
@@ -570,7 +574,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.BENCHMARK_MERGE_TOKEN }}
           PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
-        run: gh pr merge "$PR_NUMBER" --squash --delete-branch --admin
+          PR_HEAD: ${{ steps.cpr.outputs.pull-request-head-sha }}
+        run: >-
+          gh pr merge "$PR_NUMBER" --squash --delete-branch --admin
+          --match-head-commit "$PR_HEAD"
+          --subject "docs: Update benchmark results (#$PR_NUMBER)"
+          --body "Automated results publication."
 
   benchmark-gate:
     name: Benchmark Gate
