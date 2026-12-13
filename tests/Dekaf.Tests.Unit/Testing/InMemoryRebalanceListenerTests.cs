@@ -13,6 +13,29 @@ public sealed class InMemoryRebalanceListenerTests
     private static readonly TopicPartition s_partition1 = new("topic", 1);
 
     [Test]
+    public async Task ConsumeOneAsync_CancelledDuringAssignment_ThrowsOnEmptyPoll()
+    {
+        InMemoryKafkaCluster cluster = CreateCluster(partitions: 1);
+        using var cancellation = new CancellationTokenSource();
+        var listener = new RecordingListener
+        {
+            OnAssigned = () =>
+            {
+                cancellation.Cancel();
+                return ValueTask.CompletedTask;
+            }
+        };
+        await using InMemoryConsumer<string, string> consumer = CreateConsumer(cluster, "a", listener);
+        consumer.Subscribe("topic");
+
+        OperationCanceledException? error = await Assert.ThrowsAsync<OperationCanceledException>(
+            () => consumer.ConsumeOneAsync(TimeSpan.Zero, cancellation.Token).AsTask());
+
+        await Assert.That(error!.CancellationToken).IsEqualTo(cancellation.Token);
+        await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
+    }
+
+    [Test]
     public async Task Subscribe_ReportsAssignedPartitionsOnNextConsume()
     {
         InMemoryKafkaCluster cluster = CreateCluster(partitions: 2);
