@@ -2415,6 +2415,8 @@ public sealed class ConsumerBuilder<TKey, TValue>
     /// <item><description><see cref="IsolationLevel.ReadUncommitted"/>: Read all records including uncommitted transactions (default)</description></item>
     /// <item><description><see cref="IsolationLevel.ReadCommitted"/>: Only read committed records, filtering out aborted transactional messages</description></item>
     /// </list>
+    /// Pass <see cref="IsolationLevel.ReadCommitted"/> to match the default in librdkafka
+    /// and Confluent.Kafka.
     /// </remarks>
     public ConsumerBuilder<TKey, TValue> WithIsolationLevel(IsolationLevel isolationLevel)
     {

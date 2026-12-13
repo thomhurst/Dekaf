@@ -106,6 +106,7 @@ important ones with code.
 | `ConsumeResult<TKey, TValue>` | `ConsumeResult<TKey, TValue>` | Key and value are on the result itself, not under `.Message` |
 | `Commit` / `StoreOffset` | `CommitAsync` / `StoreOffset` | Explicit commits are asynchronous; stored offsets stay local until committed |
 | `SetPartitionsAssignedHandler`, `SetPartitionsRevokedHandler`, `SetPartitionsLostHandler` | `WithRebalanceListener(IRebalanceListener)` | One interface with `OnPartitionsAssignedAsync`, `OnPartitionsRevokedAsync`, and `OnPartitionsLostAsync`. See [rebalance listener](./consumer/consumer-groups.md#rebalance-listener) |
+| `ConsumerConfig.IsolationLevel` (`isolation.level`) | `.WithIsolationLevel(IsolationLevel.ReadCommitted)` | Confluent.Kafka uses librdkafka's `read_committed` default. Dekaf's native builder defaults to `ReadUncommitted`, which can expose records from open or aborted transactions. |
 | `PartitionAssignmentStrategy` | `WithGroupRemoteAssignor("uniform")` or `"range"` | Assignment runs on the broker under KIP-848, and every rebalance is cooperative. See [assignors](./consumer/consumer-groups.md#rebalance-protocols-and-assignors) |
 | `Assign`, `Seek`, `Pause`, `Resume` | `Assign`, `Seek`, `Pause`, `Resume` | Same names on the consumer. See [manual assignment](./consumer/manual-assignment.md) |
 | `Position`, `Committed`, `QueryWatermarkOffsets` | `Positions.GetPosition`, `GetCommittedOffsetsAsync`, `QueryWatermarkOffsetsAsync` | See [offset management](./consumer/offset-management.md) |
@@ -264,16 +265,20 @@ finally
 }
 ```
 
-Dekaf gives you an async stream instead:
+Dekaf gives you an async stream. The example sets `ReadCommitted` explicitly to preserve
+Confluent.Kafka's default. If you [reuse existing configuration](#reuse-existing-configuration),
+`AddConsumerFromConfluentConfig` already uses `ReadCommitted` when you omit `IsolationLevel`.
 
 ```csharp
 using Dekaf;
 using Dekaf.Consumer;
+using Dekaf.Protocol.Messages;
 
 await using var consumer = await Kafka.CreateConsumer<string, string>()
     .WithBootstrapServers("localhost:9092")
     .WithGroupId("orders-service")
     .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+    .WithIsolationLevel(IsolationLevel.ReadCommitted)
     .SubscribeTo("orders")
     .BuildAsync(cancellationToken);
 

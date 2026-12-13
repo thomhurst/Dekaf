@@ -343,6 +343,11 @@ public sealed class ConsumerOptions
     /// <summary>
     /// Isolation level for transactional reads.
     /// </summary>
+    /// <remarks>
+    /// The default is <see cref="IsolationLevel.ReadUncommitted"/>, which can expose records
+    /// from open or aborted transactions. Set <see cref="IsolationLevel.ReadCommitted"/>
+    /// to match the default in librdkafka and Confluent.Kafka.
+    /// </remarks>
     public IsolationLevel IsolationLevel
     {
         get; init;
