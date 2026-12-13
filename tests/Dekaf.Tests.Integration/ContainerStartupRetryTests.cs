@@ -1,12 +1,44 @@
 using System.Net;
 using Docker.DotNet;
+using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Integration;
 
 [Category("Retry")]
 public sealed class ContainerStartupRetryTests
 {
+    [Test]
+    public async Task DynamoDbLocal_HttpReadinessIsBounded()
+    {
+        WaitStrategy readiness = DynamoDbLocalContainer.CreateReadinessStrategy().Build().Last();
+
+        await Assert.That(readiness.Timeout).IsEqualTo(TimeSpan.FromSeconds(60));
+    }
+
+    [Test]
+    public async Task DynamoDbLocal_StartupTimeout_CleansUpBeforeRetry()
+    {
+        var events = new List<string>();
+
+        await ContainerStartupRetry.RunAsync(
+            () =>
+            {
+                events.Add("start");
+                return events.Count == 1 ? Task.FromException(new TimeoutException()) : Task.CompletedTask;
+            },
+            () =>
+            {
+                events.Add("cleanup");
+                return ValueTask.CompletedTask;
+            },
+            DynamoDbLocalContainer.IsTransientStartFailure,
+            NoDelayAsync);
+
+        await Assert.That(events).IsEquivalentTo(["start", "cleanup", "start"], CollectionOrdering.Matching);
+    }
+
     [Test]
     [Arguments("Bind for 0.0.0.0:32769 failed: port is already allocated")]
     [Arguments("failed to bind host port 0.0.0.0:58162/tcp: address already in use")]
