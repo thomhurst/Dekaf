@@ -1,10 +1,111 @@
 using System.Buffers;
+using System.Text;
 using Dekaf.Protocol;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Unit.Protocol;
 
 public class KafkaProtocolReaderTests
 {
+    [Test]
+    [MatrixDataSource]
+    public async Task ReadArrayInto_ReplacesItemsThenClearsDestination(
+        [Matrix(false, true)] bool compact,
+        [Matrix(false, true)] bool segmented,
+        [Matrix(false, true)] bool nullArray)
+    {
+        static void WriteItem(ref KafkaProtocolWriter writer, int item)
+        {
+            writer.WriteInt32(item);
+        }
+
+        static int ReadItem(ref KafkaProtocolReader reader, List<int> calls)
+        {
+            int item = reader.ReadInt32();
+            calls.Add(item);
+            return item + 1;
+        }
+
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        IReadOnlyList<int> items = [42, 7];
+        IReadOnlyList<int>? next = nullArray ? null : [];
+        if (compact)
+        {
+            writer.WriteCompactNullableArray(items, WriteItem);
+            writer.WriteUInt8(91);
+            writer.WriteCompactNullableArray(next, WriteItem);
+        }
+        else
+        {
+            writer.WriteNullableArray(items, WriteItem);
+            writer.WriteUInt8(91);
+            writer.WriteNullableArray(next, WriteItem);
+        }
+
+        writer.WriteUInt8(92);
+
+        // Split inside the first Int32 after the array length.
+        KafkaProtocolReader reader = segmented
+            ? new KafkaProtocolReader(SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), compact ? 2 : 5))
+            : new KafkaProtocolReader(buffer.WrittenMemory);
+        List<int> destination = [-1];
+        List<int> calls = [];
+        int count = compact
+            ? reader.ReadCompactArrayInto(destination, ReadItem, calls)
+            : reader.ReadArrayInto(destination, ReadItem, calls);
+        int marker = reader.ReadUInt8();
+        int[] first = destination.ToArray();
+        int firstCalls = calls.Count;
+
+        int nextCount = compact
+            ? reader.ReadCompactArrayInto(destination, ReadItem, calls)
+            : reader.ReadArrayInto(destination, ReadItem, calls);
+        int nextMarker = reader.ReadUInt8();
+
+        await Assert.That(count).IsEqualTo(2);
+        await Assert.That(first).IsEquivalentTo([43, 8], CollectionOrdering.Matching);
+        await Assert.That(firstCalls).IsEqualTo(2);
+        await Assert.That(marker).IsEqualTo(91);
+        await Assert.That(nextCount).IsEqualTo(0);
+        await Assert.That(destination).IsEmpty();
+        await Assert.That(calls).IsEquivalentTo(items, CollectionOrdering.Matching);
+        await Assert.That(nextMarker).IsEqualTo(92);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ReadCompactStringBytes_DistinguishesNullEmptyAndUtf8(bool segmented)
+    {
+        const string Value = "雪🌍";
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        writer.WriteCompactNullableString(Value);
+        writer.WriteUInt8(91);
+        writer.WriteCompactNullableString(string.Empty);
+        writer.WriteUInt8(92);
+        writer.WriteCompactNullableString(null);
+        writer.WriteUInt8(93);
+
+        KafkaProtocolReader reader = segmented
+            ? new KafkaProtocolReader(SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), splitAt: 2))
+            : new KafkaProtocolReader(buffer.WrittenMemory);
+        ReadOnlyMemory<byte>? bytes = reader.ReadCompactStringBytes();
+        int valueMarker = reader.ReadUInt8();
+        ReadOnlyMemory<byte>? empty = reader.ReadCompactStringBytes();
+        int emptyMarker = reader.ReadUInt8();
+        ReadOnlyMemory<byte>? missing = reader.ReadCompactStringBytes();
+        int nullMarker = reader.ReadUInt8();
+
+        await Assert.That(bytes?.ToArray()).IsEquivalentTo(Encoding.UTF8.GetBytes(Value), CollectionOrdering.Matching);
+        await Assert.That(valueMarker).IsEqualTo(91);
+        await Assert.That(empty?.Length).IsEqualTo(0);
+        await Assert.That(emptyMarker).IsEqualTo(92);
+        await Assert.That(missing).IsNull();
+        await Assert.That(nullMarker).IsEqualTo(93);
+    }
+
     [Test]
     [Arguments(-1)]
     [Arguments(5)]
