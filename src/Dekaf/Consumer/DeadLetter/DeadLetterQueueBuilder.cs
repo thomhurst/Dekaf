@@ -111,7 +111,7 @@ public sealed class DeadLetterQueueBuilder
     /// For example, delays of 5s and 30s produce topics such as <c>orders-retry-5s</c>
     /// and <c>orders-retry-30s</c> before routing to the DLQ.
     /// </summary>
-    /// <param name="delays">Ordered retry delays.</param>
+    /// <param name="delays">Ordered retry delays, each a positive number of whole milliseconds.</param>
     /// <returns>The builder instance for method chaining.</returns>
     public DeadLetterQueueBuilder WithRetryTopics(params TimeSpan[] delays)
     {
@@ -121,12 +121,13 @@ public sealed class DeadLetterQueueBuilder
             throw new ArgumentException("At least one retry topic delay is required.", nameof(delays));
         }
 
-        _retryTopicDelays.Clear();
         foreach (TimeSpan delay in delays)
         {
             RetryTopicOptions.ValidateDelay(delay);
-            _retryTopicDelays.Add(delay);
         }
+
+        _retryTopicDelays.Clear();
+        _retryTopicDelays.AddRange(delays);
 
         return this;
     }
