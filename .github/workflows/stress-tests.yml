@@ -1244,7 +1244,12 @@ jobs:
         id: create-pr
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
         with:
-          commit-message: 'docs: Update stress test results'
+          # Bot-created PR runs need approval that expires on immediate merge.
+          # Skip only the generated commit. Keep the squash clean for docs.yml on push.
+          add-paths: |
+            docs/docs/stress-tests.md
+            .github/stress-history.json
+          commit-message: "docs: Update stress test results [skip ci]"
           title: 'docs: Update stress test results'
           body: 'Automated update of stress test results and rolling trend history from latest CI run.'
           branch: docs/stress-test-results
@@ -1257,7 +1262,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.BENCHMARK_MERGE_TOKEN }}
           PR_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
-        run: gh pr merge "$PR_NUMBER" --squash --delete-branch --admin
+          PR_HEAD: ${{ steps.create-pr.outputs.pull-request-head-sha }}
+        run: >-
+          gh pr merge "$PR_NUMBER" --squash --delete-branch --admin
+          --match-head-commit "$PR_HEAD"
+          --subject "docs: Update stress test results (#$PR_NUMBER)"
+          --body "Automated results publication."
 
   regression-gate:
     name: Fail on Stress Regressions
