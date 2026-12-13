@@ -9062,6 +9062,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // win above, but a zero-timeout miss must not enter a CancelAfter(0) scheduling race.
         if (IsNonBlockingConsumeOneTimeout(timeout))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             return new ValueTask<ConsumeResult<TKey, TValue>?>((ConsumeResult<TKey, TValue>?)null);
         }
 
@@ -9105,17 +9106,23 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Slow path: need to link external cancellation with timeout
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
+        ConsumeResult<TKey, TValue>? result;
         try
         {
-            return await ConsumeOneCoreAsync(pollRecorded, preparedKey, linkedCts.Token).ConfigureAwait(false);
+            result = await ConsumeOneCoreAsync(pollRecorded, preparedKey, linkedCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
         {
-            // Timeout expired — no message arrived. If the external token also fired by the time
-            // this filter evaluates (race under load), the internal timeout still takes priority.
+            result = null;
         }
 
-        return null;
+        // The poll loop can observe cancellation between awaits and exit without throwing.
+        if (result is null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        return result;
     }
 
     private async ValueTask<ConsumeResult<TKey, TValue>?> ConsumeOneWithTimeoutAfterPreparationMissAsync(

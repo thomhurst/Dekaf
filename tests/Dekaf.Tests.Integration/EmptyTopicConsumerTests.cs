@@ -244,7 +244,7 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
     }
 
     [Test]
-    public async Task Consumer_LongPollingOnEmptyTopic_RespectsTimeout()
+    public async Task Consumer_LongPollingOnEmptyTopic_DistinguishesTimeoutFromCancellation()
     {
         // Arrange - create an empty topic and attempt to consume with a short timeout
         string topic = await KafkaContainer.CreateTestTopicAsync();
@@ -274,6 +274,10 @@ public class EmptyTopicConsumerTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         // Verify the operation completed within a reasonable time (not hanging)
         await Assert.That(sw.Elapsed).IsLessThan(TimeSpan.FromSeconds(30));
+
+        assignCts.Cancel();
+        await Assert.That(async () => await consumer.ConsumeOneAsync(pollTimeout, assignCts.Token))
+            .Throws<OperationCanceledException>();
     }
 
     [Test]

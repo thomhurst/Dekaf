@@ -1063,6 +1063,19 @@ public sealed partial class ConsumeOneFastPathTests
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(50)]
+    [Arguments(-1)]
+    public async Task ConsumeOneAsync_AlreadyCanceled_Throws(int timeoutMilliseconds)
+    {
+        await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(queuedMinMessages: 2, fetchMaxWaitMs: 1);
+        var canceled = new CancellationToken(canceled: true);
+
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(timeoutMilliseconds), canceled))
+            .Throws<OperationCanceledException>();
+    }
+
+    [Test]
     public async Task ConsumeOneAsync_TimeoutDoesNotCancelPrefetchLoop()
     {
         await using KafkaConsumer<string, string> consumer = CreateInitializedConsumer(queuedMinMessages: 2, fetchMaxWaitMs: 1);

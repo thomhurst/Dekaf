@@ -198,6 +198,10 @@ public interface IKafkaConsumer<TKey, TValue> : IInitializableKafkaClient, IAsyn
     /// <summary>
     /// Consumes a single message.
     /// </summary>
+    /// <returns>The next message, or <see langword="null"/> if the timeout expires before a message is available.</returns>
+    /// <exception cref="OperationCanceledException">
+    /// The consumer observes cancellation of <paramref name="cancellationToken"/> before delivering a message.
+    /// </exception>
     ValueTask<ConsumeResult<TKey, TValue>?> ConsumeOneAsync(TimeSpan timeout, CancellationToken cancellationToken = default);
 
     /// <summary>
