@@ -3231,6 +3231,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // The callback is invoked only during metric collection (~every 5-60s), not on the hot path.
         Diagnostics.DekafMetrics.RegisterConsumerLagCallback(ObserveConsumerLag);
         Diagnostics.DekafMetrics.RegisterConsumerPartitionCallback(ObservePartitionFetchStates);
+
+        if (_coordinator is not null)
+        {
+            Diagnostics.DekafMetrics.RegisterConsumerGroupCallback(ObserveGroup);
+        }
+
         Diagnostics.DekafMetrics.RegisterConsumerFetchBufferState(_fetchBufferMetricSource);
         _sharedTopicRegistration = _metadataManager.SharedTopics?.Register(GetMetadataTopics);
     }
@@ -3443,6 +3449,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     /// <inheritdoc />
     public Guid? ClientInstanceId => _telemetryManager.ClientInstanceId;
+
+    // Mirror GetStatus without copying the assignment or sampling heartbeat timing.
+    private Measurement<long> ObserveGroup(bool coordinatorId)
+    {
+        ConsumerCoordinator? coordinator = IsGroupSubscribed ? _coordinator : null;
+        long value = coordinatorId
+            ? coordinator?.CoordinatorId ?? -1
+            : (long)(coordinator?.State ?? CoordinatorState.Unjoined);
+        return new Measurement<long>(value,
+            new KeyValuePair<string, object?>(Diagnostics.DekafDiagnostics.MessagingClientId, _options.ClientId ?? ConsumerOptions.DefaultClientId),
+            new KeyValuePair<string, object?>(Diagnostics.DekafDiagnostics.MessagingConsumerGroupName, _options.GroupId));
+    }
 
     /// <inheritdoc />
     public KafkaClientStatus GetStatus()
@@ -20297,6 +20315,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         // Unregister lag callback so the OTel SDK no longer invokes it on this disposed instance
         Diagnostics.DekafMetrics.UnregisterConsumerLagCallback(ObserveConsumerLag);
         Diagnostics.DekafMetrics.UnregisterConsumerPartitionCallback(ObservePartitionFetchStates);
+
+        if (_coordinator is not null)
+        {
+            Diagnostics.DekafMetrics.UnregisterConsumerGroupCallback(ObserveGroup);
+        }
+
         Diagnostics.DekafMetrics.UnregisterConsumerFetchBufferState(_fetchBufferMetricSource);
 
         // If not already closed, perform graceful close first

@@ -187,6 +187,8 @@ How to read these instruments:
 | Instrument | Description |
 |------------|-------------|
 | `dekaf.producer.sent.bytes` | Encoded record-batch bytes published (wire size after compression; counted per delivered batch, includes fire-and-forget) |
+| `dekaf.producer.batch.size` | Histogram of encoded batch bytes (`By`) after compression, including the batch header. Matches librdkafka topic `batchsize` |
+| `dekaf.producer.batch.records` | Histogram of records per batch (`{record}`). Matches librdkafka topic `batchcnt` |
 | `dekaf.producer.send.errors` | Produce errors (includes fire-and-forget delivery failures) |
 | `dekaf.producer.send.retries` | Produce retries |
 | `dekaf.producer.buffer.used_bytes` / `limit_bytes` | `BufferMemory` reservation vs configured limit |
@@ -200,6 +202,8 @@ How to read these instruments:
 | `dekaf.producer.broker.connections` | Current adaptive connection width per broker |
 | `dekaf.producer.broker.in_flight_bytes` / `in_flight_requests` | Written-but-unacknowledged bytes/requests |
 | `dekaf.producer.batch.splits` | Oversized batches split for retry (KIP-126) |
+
+Both batch histograms report one sample per successfully delivered batch, including fire-and-forget deliveries. Group by `messaging.client.id` and `messaging.destination.name` to see how linger time and batch size affect each topic. Retries do not add extra samples.
 
 **Producer, pending records and producer ID:**
 
@@ -241,6 +245,15 @@ When `record.queued` grows on some partitions only, compare their `leader.id`: a
 | `dekaf.consumer.offset_resets` | Times a partition moved to a position that no commit or seek chose (Counter). See [Offset resets](#offset-resets) |
 | `dekaf.consumer.fetch_buffer.used_bytes` / `free_bytes` | Fetch response memory reserved vs available |
 | `dekaf.consumer.fetch_buffer.depleted_percent` / `depleted_duration` | Time spent waiting for fetch response memory |
+
+**Consumer group**
+
+Consumers configured with a group ID expose two observable gauges tagged with `messaging.client.id` and `messaging.consumer.group.name`. They read the same state as `GetStatus().ConsumerGroup` when collected. Before subscribing, a consumer reports an unknown coordinator and unjoined membership. Disposal removes both series.
+
+| Instrument | Values | [librdkafka group statistics](https://github.com/confluentinc/librdkafka/blob/master/STATISTICS.md#cgrp) |
+|------------|--------|----------------------------|
+| `dekaf.consumer.group.coordinator.id` | Broker ID, or `-1` when unknown | `cgrp.state` describes coordinator connectivity. There is no numeric coordinator ID in `cgrp`. |
+| `dekaf.consumer.group.state` | `0` unjoined, `1` joining or rejoining, `2` stable | `cgrp.join_state` describes membership in more detail. |
 
 **Consumer, per partition:**
 

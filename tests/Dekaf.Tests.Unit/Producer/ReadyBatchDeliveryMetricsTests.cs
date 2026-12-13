@@ -18,6 +18,54 @@ public sealed class ReadyBatchDeliveryMetricsTests
         ["messaging.client.sent.messages", "dekaf.producer.sent.bytes"];
 
     [Test]
+    [NotInParallel] // Other listeners can allocate inline on the recording thread.
+    public async Task RecordBatchDelivered_WithHistogramsEnabled_DoesNotAllocate()
+    {
+        int samples = 0;
+        using MeterListener listener = AccumulatorTestHelpers.StartMeterListener(
+            ["dekaf.producer.batch.size", "dekaf.producer.batch.records"],
+            onLong: (_, _, _, _) => samples++);
+
+        DekafMetrics.RecordBatchDelivered("warmup", 3, 4096);
+        samples = 0;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+        {
+            DekafMetrics.RecordBatchDelivered("allocation-test", 3, 4096);
+        }
+
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(samples).IsEqualTo(2000);
+        await Assert.That(allocated).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task CompleteSend_HistogramsAlone_RecordOneSamplePerDelivery()
+    {
+        string topic = $"batch-{Guid.NewGuid():N}";
+        var samples = new List<(string Name, long Value)>();
+        using MeterListener listener = AccumulatorTestHelpers.StartMeterListener(
+            ["dekaf.producer.batch.size", "dekaf.producer.batch.records"],
+            onLong: (instrument, value, tags, _) =>
+            {
+                if (AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingDestinationName) == topic)
+                {
+                    samples.Add((instrument.Name, value));
+                }
+            });
+
+        await using var pool = new ValueTaskSourcePool<RecordMetadata>();
+        (ReadyBatch batch, Task<RecordMetadata> delivery) = CreateBatch(pool, topic, recordCount: 3, encodedSize: 4096);
+        batch.CompleteSend(7, DateTimeOffset.UnixEpoch);
+        batch.CompleteSend(7, DateTimeOffset.UnixEpoch);
+        await delivery;
+
+        await Assert.That(samples.Count).IsEqualTo(2);
+        await Assert.That(samples).Contains(("dekaf.producer.batch.size", 4096L));
+        await Assert.That(samples).Contains(("dekaf.producer.batch.records", 3L));
+    }
+
+    [Test]
     public async Task CompleteSend_EmitsRecordCountAndEncodedBytes_OncePerBatch()
     {
         string topic = $"delivery-metrics-{Guid.NewGuid():N}";

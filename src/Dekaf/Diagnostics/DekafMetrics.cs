@@ -27,15 +27,29 @@ internal static class DekafMetrics
             unit: "By",
             description: "Total encoded record-batch bytes published to Kafka.");
 
+    internal static readonly Histogram<long> BatchSize = DekafDiagnostics.Meter.CreateHistogram<long>(
+        "dekaf.producer.batch.size", unit: "By", description: "Encoded bytes per delivered batch after compression.",
+        tags: null, advice: new InstrumentAdvice<long>
+        {
+            HistogramBucketBoundaries = [128, 512, 1024, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 4194304]
+        });
+
+    internal static readonly Histogram<long> BatchRecords = DekafDiagnostics.Meter.CreateHistogram<long>(
+        "dekaf.producer.batch.records", unit: "{record}", description: "Records per delivered batch.",
+        tags: null, advice: new InstrumentAdvice<long>
+        {
+            HistogramBucketBoundaries = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192]
+        });
+
     /// <summary>
-    /// Records a delivered batch's sent counters. Called once per batch from
+    /// Records a delivered batch's sent counters and histograms. Called once per batch from
     /// <c>ReadyBatch.CompleteSend</c> — the single once-guarded choke point both the acked
     /// and fire-and-forget send paths funnel through — so fire-and-forget traffic is counted
     /// and awaited traffic (which emits only its operation duration) is never double-counted.
-    /// Per-batch, not per-message; the TagList is a stack struct, so no heap allocation.
+    /// Per-batch, not per-message; the fixed-arity tag overloads avoid heap allocations.
     /// </summary>
     /// <remarks>
-    /// The emission itself lives in a separate method: <c>Counter.Add</c> runs listener
+    /// The emission itself lives in a separate method. Counters and histograms run listener
     /// callbacks (user or exporter code) inline on the caller's thread, and this is called
     /// after <c>ReadyBatch</c>'s once-only completion guard is claimed but before the
     /// completion sources are signalled — an escaping listener exception would retire the
@@ -45,17 +59,17 @@ internal static class DekafMetrics
     /// so the catch sits in the cold callee and the no-listener fast path stays inlinable.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void RecordBatchDelivered(string topic, int recordCount, long encodedBytes)
+    internal static void RecordBatchDelivered(string topic, int recordCount, long encodedBytes, RecordAccumulator? owner = null)
     {
-        if (!MessagesSent.Enabled && !BytesSent.Enabled)
+        if (!MessagesSent.Enabled && !BytesSent.Enabled && !BatchSize.Enabled && !BatchRecords.Enabled)
         {
             return;
         }
 
-        EmitBatchDelivered(topic, recordCount, encodedBytes);
+        EmitBatchDelivered(topic, recordCount, encodedBytes, owner?.ClientId);
     }
 
-    private static void EmitBatchDelivered(string topic, int recordCount, long encodedBytes)
+    private static void EmitBatchDelivered(string topic, int recordCount, long encodedBytes, string? clientId)
     {
         try
         {
@@ -63,6 +77,10 @@ internal static class DekafMetrics
             KeyValuePair<string, object?> topicTag = DekafDiagnostics.DestinationTag(topic);
             MessagesSent.Add(recordCount, DekafDiagnostics.MessagingSystemTag, DekafDiagnostics.SendOperationTag, topicTag);
             BytesSent.Add(encodedBytes, DekafDiagnostics.MessagingSystemTag, DekafDiagnostics.SendOperationTag, topicTag);
+
+            KeyValuePair<string, object?> clientTag = new(DekafDiagnostics.MessagingClientId, clientId ?? ProducerOptions.DefaultClientId);
+            BatchSize.Record(encodedBytes, clientTag, topicTag);
+            BatchRecords.Record(recordCount, clientTag, topicTag);
         }
         catch
         {
@@ -283,12 +301,42 @@ internal static class DekafMetrics
         }
     }
 
-    // Consumer lag — single static gauge with shared callback registry.
+    // Consumer gauges share callback registries across instances.
     // Each KafkaConsumer instance registers/unregisters its callback, avoiding
     // duplicate instrument registration and ensuring disposed consumers stop reporting.
 
     private static readonly ConcurrentDictionary<Func<IEnumerable<Measurement<long>>>, byte> s_consumerLagCallbacks = new();
     private static readonly ConcurrentDictionary<ConsumerFetchBufferStateSource, byte> s_consumerFetchBufferStateSources = new();
+
+    private static readonly ConcurrentDictionary<Func<bool, Measurement<long>>, byte> s_groupCallbacks = new();
+
+    internal static readonly ObservableGauge<long> ConsumerGroupCoordinatorId =
+        DekafDiagnostics.Meter.CreateObservableGauge(
+            "dekaf.consumer.group.coordinator.id", () => ObserveGroups(coordinatorId: true),
+            unit: "1", description: "Group coordinator broker ID, or -1 when unknown.");
+
+    internal static readonly ObservableGauge<long> ConsumerGroupState =
+        DekafDiagnostics.Meter.CreateObservableGauge(
+            "dekaf.consumer.group.state", () => ObserveGroups(coordinatorId: false),
+            unit: "1", description: "Group membership (0 unjoined, 1 joining, 2 stable).");
+
+    internal static void RegisterConsumerGroupCallback(Func<bool, Measurement<long>> callback)
+    {
+        s_groupCallbacks.TryAdd(callback, 0);
+    }
+
+    internal static void UnregisterConsumerGroupCallback(Func<bool, Measurement<long>> callback)
+    {
+        s_groupCallbacks.TryRemove(callback, out _);
+    }
+
+    private static IEnumerable<Measurement<long>> ObserveGroups(bool coordinatorId)
+    {
+        foreach ((Func<bool, Measurement<long>> callback, _) in s_groupCallbacks)
+        {
+            yield return callback(coordinatorId);
+        }
+    }
 
     internal static readonly ObservableGauge<long> ConsumerLagGauge =
         DekafDiagnostics.Meter.CreateObservableGauge(

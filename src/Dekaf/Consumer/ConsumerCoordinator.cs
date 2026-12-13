@@ -392,6 +392,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     public string? MemberId => _memberId;
     public int GenerationId => _generationId;
     public CoordinatorState State => _state;
+    internal int CoordinatorId => _coordinatorId;
     public TopicPartitionSet Assignment => _assignedPartitions;
     internal int AssignmentVersion => Volatile.Read(ref _assignmentVersion);
 
