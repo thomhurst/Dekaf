@@ -514,11 +514,11 @@ public sealed class ConsumerLeaderDiscoveryTests
 
         GetPendingFetches(consumer).Enqueue(CreatePendingFetchData());
 
-        ConsumeResult<string, string>? result = await consumer.ConsumeOneAsync(
-            TimeSpan.FromSeconds(1),
-            cancellationSource.Token);
+        await Assert.That(async () => await consumer.ConsumeOneAsync(
+                TimeSpan.FromSeconds(1),
+                cancellationSource.Token))
+            .Throws<OperationCanceledException>();
 
-        await Assert.That(result).IsNull();
         InvokeCompleteDivergingEpochResets(consumer);
         await Assert.That(ClearFetchBufferForPendingCoordinatorRevocations(consumer)).IsTrue();
         await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 0))).IsEqualTo(0);
@@ -614,9 +614,9 @@ public sealed class ConsumerLeaderDiscoveryTests
             }
         }
 
-        ConsumeResult<string, string>? result = await consumeTask.WaitAsync(TimeSpan.FromSeconds(30));
+        await Assert.That(async () => await consumeTask.WaitAsync(TimeSpan.FromSeconds(30)))
+            .Throws<OperationCanceledException>();
 
-        await Assert.That(result).IsNull();
         InvokeCompleteDivergingEpochResets(consumer);
         await Assert.That(ClearFetchBufferForPendingCoordinatorRevocations(consumer)).IsTrue();
         await Assert.That(consumer.GetPosition(new TopicPartition(Topic, 0))).IsEqualTo(0);
