@@ -10,8 +10,8 @@ using Docker.DotNet.Models;
 namespace Dekaf.Tests.Integration;
 
 /// <summary>
-/// Real-broker coverage of the per-broker connection and request health counters.
-/// The tests pause and stop their broker, so each one owns its container.
+/// Real-broker coverage of the per-broker connection and request instruments.
+/// Some tests pause or stop their broker, so each one owns its container.
 /// </summary>
 [Category("Telemetry")]
 [ClassDataSource<BrokerMetricsKafkaContainer>(Shared = SharedType.None)]
@@ -45,7 +45,7 @@ public sealed class BrokerMetricsIntegrationTests(BrokerMetricsKafkaContainer ka
 
         foreach (string clientId in new[] { "idle-producer", "idle-consumer" })
         {
-            await metrics.WaitForAsync("dekaf.broker.disconnects", clientId, brokerId, errorType: null, cancellationToken);
+            await metrics.WaitForAsync("dekaf.broker.disconnects", clientId, brokerId, detail: null, cancellationToken);
             await metrics.WaitForAsync("dekaf.broker.connection.attempts", clientId, brokerId, "transport", cancellationToken);
         }
     }
@@ -80,6 +80,51 @@ public sealed class BrokerMetricsIntegrationTests(BrokerMetricsKafkaContainer ka
         await delivery;
     }
 
+    [Test]
+    [Timeout(180_000)]
+    public async Task AnsweredRequests_AreCountedAndTimedByApiForEveryClientType(CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsRecorder();
+        string topic = $"broker-metrics-{Guid.NewGuid():N}";
+        await using IAdminClient admin = Kafka.CreateAdminClient()
+            .WithBootstrapServers(kafka.BootstrapServers)
+            .WithClientId("measured-admin")
+            .Build();
+        await admin.CreateTopicsAsync(
+            [new NewTopic { Name = topic, NumPartitions = 1, ReplicationFactor = 1 }],
+            cancellationToken: cancellationToken);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(kafka.BootstrapServers)
+            .WithClientId("measured-producer")
+            .BuildAsync(cancellationToken);
+        await producer.ProduceAsync(topic, "key", "value", cancellationToken);
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(kafka.BootstrapServers)
+            .WithClientId("measured-consumer")
+            .WithGroupId($"broker-metrics-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .SubscribeTo(topic)
+            .BuildAsync(cancellationToken);
+        ConsumeResult<string, string>? consumed = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        await Assert.That(consumed).IsNotNull();
+        await consumer.CommitAsync([new TopicPartitionOffset(topic, 0, 1)], cancellationToken);
+        int brokerId = await GetBrokerIdAsync(cancellationToken);
+
+        (string ClientId, string ApiKey)[] expected =
+        [
+            ("measured-admin", "CreateTopics"),
+            ("measured-producer", "Produce"),
+            ("measured-consumer", "Fetch"),
+            ("measured-consumer", "ConsumerGroupHeartbeat"),
+            ("measured-consumer", "OffsetCommit")
+        ];
+        foreach ((string clientId, string apiKey) in expected)
+        {
+            await metrics.WaitForAsync("dekaf.broker.requests", clientId, brokerId, apiKey, cancellationToken);
+            await metrics.WaitForAsync("dekaf.broker.request.duration", clientId, brokerId, apiKey, cancellationToken);
+        }
+    }
+
     private async Task<int> GetBrokerIdAsync(CancellationToken cancellationToken)
     {
         await using IAdminClient admin = kafka.CreateAdminClient();
@@ -89,7 +134,7 @@ public sealed class BrokerMetricsIntegrationTests(BrokerMetricsKafkaContainer ka
 
     private sealed class BrokerMetricsRecorder : IDisposable
     {
-        private readonly ConcurrentDictionary<(string Instrument, string? ClientId, int BrokerId, string? ErrorType), TaskCompletionSource> _seen = new();
+        private readonly ConcurrentDictionary<(string Instrument, string? ClientId, int BrokerId, string? Detail), TaskCompletionSource> _seen = new();
         private readonly MeterListener _listener;
 
         public BrokerMetricsRecorder()
@@ -105,36 +150,16 @@ public sealed class BrokerMetricsIntegrationTests(BrokerMetricsKafkaContainer ka
                     }
                 }
             };
-            _listener.SetMeasurementEventCallback<long>((instrument, _, tags, _) =>
-            {
-                string? clientId = null;
-                int brokerId = int.MinValue;
-                string? errorType = null;
-                foreach (KeyValuePair<string, object?> tag in tags)
-                {
-                    if (tag.Key == "messaging.client.id")
-                    {
-                        clientId = tag.Value as string;
-                    }
-                    else if (tag.Key == "dekaf.broker.id" && tag.Value is int id)
-                    {
-                        brokerId = id;
-                    }
-                    else if (tag.Key == "error.type")
-                    {
-                        errorType = tag.Value as string;
-                    }
-                }
-
-                GetSignal(instrument.Name, clientId, brokerId, errorType).TrySetResult();
-            });
+            _listener.SetMeasurementEventCallback<long>((instrument, _, tags, _) => Record(instrument, tags));
+            _listener.SetMeasurementEventCallback<double>((instrument, _, tags, _) => Record(instrument, tags));
             _listener.Start();
         }
 
+        /// <param name="detail">The expected error.type or dekaf.api.key tag, or null for neither.</param>
         public Task WaitForAsync(
-            string instrument, string clientId, int brokerId, string? errorType, CancellationToken cancellationToken)
+            string instrument, string clientId, int brokerId, string? detail, CancellationToken cancellationToken)
         {
-            return GetSignal(instrument, clientId, brokerId, errorType).Task.WaitAsync(cancellationToken);
+            return GetSignal(instrument, clientId, brokerId, detail).Task.WaitAsync(cancellationToken);
         }
 
         public void Dispose()
@@ -142,10 +167,34 @@ public sealed class BrokerMetricsIntegrationTests(BrokerMetricsKafkaContainer ka
             _listener.Dispose();
         }
 
-        private TaskCompletionSource GetSignal(string instrument, string? clientId, int brokerId, string? errorType)
+        private void Record(Instrument instrument, ReadOnlySpan<KeyValuePair<string, object?>> tags)
+        {
+            string? clientId = null;
+            int brokerId = int.MinValue;
+            string? detail = null;
+            foreach (KeyValuePair<string, object?> tag in tags)
+            {
+                if (tag.Key == "messaging.client.id")
+                {
+                    clientId = tag.Value as string;
+                }
+                else if (tag.Key == "dekaf.broker.id" && tag.Value is int id)
+                {
+                    brokerId = id;
+                }
+                else if (tag.Key is "error.type" or "dekaf.api.key")
+                {
+                    detail = tag.Value as string;
+                }
+            }
+
+            GetSignal(instrument.Name, clientId, brokerId, detail).TrySetResult();
+        }
+
+        private TaskCompletionSource GetSignal(string instrument, string? clientId, int brokerId, string? detail)
         {
             return _seen.GetOrAdd(
-                (instrument, clientId, brokerId, errorType),
+                (instrument, clientId, brokerId, detail),
                 static _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         }
     }

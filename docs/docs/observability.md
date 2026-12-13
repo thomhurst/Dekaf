@@ -149,8 +149,12 @@ Producers, consumers, share consumers and admin clients record these per broker.
 |------------|------|------|-------------|------------------|
 | `dekaf.broker.connection.attempts` | Counter | `{attempt}` | Completed connection attempts. `error.type` is set only on attempts that failed before the connection was ready | `connects`; failed attempts are part of `disconnects` |
 | `dekaf.broker.disconnects` | Counter | `{connection}` | Established connections that ended, by `dekaf.broker.disconnect.reason` | `disconnects` |
+| `dekaf.broker.requests` | Counter | `{request}` | Requests written to the broker, by `dekaf.api.key`. Includes `Acks.None` produce requests, which get no response | `req`; the sum over all APIs is `tx` |
+| `dekaf.broker.request.duration` | Histogram | `s` | Time from writing a request to receiving its whole response, by `dekaf.api.key`. Requests without a usable response record nothing: timeouts, lost connections and unreadable responses | `rtt` |
 | `dekaf.broker.request.failures` | Counter | `{request}` | Requests that failed without a usable response, by `error.type`. `timeout` means that the broker did not answer within the request timeout | `req_timeouts` for `timeout`, otherwise `txerrs` + `rxerrs` |
 | `dekaf.broker.throttle.duration` | Histogram | `s` | Nonzero throttle time reported in a response | `throttle` |
+
+`dekaf.api.key` is the Kafka API name, for example `Produce`, `Fetch`, `Metadata`, `OffsetCommit` or `ConsumerGroupHeartbeat`.
 
 `dekaf.broker.disconnect.reason` is one of:
 
@@ -165,12 +169,17 @@ Producers, consumers, share consumers and admin clients record these per broker.
 
 `error.type` is `transport`, `timeout`, `authentication` (SASL or TLS), `dns`, `unsupported_version`, `protocol` (an unreadable response) or `_OTHER`. Requests use only `timeout`, `transport`, `authentication` and `protocol`.
 
-How to read these counters:
+How to read these instruments:
 
 - To alert on a flapping connection, use the rate of `dekaf.broker.disconnects` with reason `peer_closed`, `io_error` or `timeout`, plus the rate of `dekaf.broker.connection.attempts` where `error.type` is set.
 - A client reconnects only when it needs the broker. After a broker stops, an idle producer counts the disconnect at once and the first failed attempt at its next metadata refresh; a consumer in a group retries with its next heartbeat or fetch.
 - A broker that accepts the TCP connection but does not complete the handshake counts as a failed connection attempt with `error.type = timeout`, not as a failed request.
-- Connection attempts and requests that your code cancels, or that are cut off because the client shuts down, are not counted. An error code in a broker response is not a failed request either.
+- Connection attempts that your code cancels, or that are cut off because the client shuts down, are not counted, and such requests are not counted as failures. An error code in a broker response is not a failed request either.
+- Filter `dekaf.broker.request.duration` by `dekaf.api.key` before you alert on it. A broker holds a `Fetch` or `ShareFetch` open while there are no new records, so their durations also show an idle topic.
+- `dekaf.broker.request.duration` leaves out the time a request waits in the client before it is written, so a backlog of unsent requests does not raise it. For the producer's own queue, read `dekaf.producer.broker.queue_latency_ewma`. `dekaf.consumer.fetch.duration` does include that wait. There is no equivalent of the librdkafka field `outbuf_latency`.
+- A consumer that runs out of fetch response memory stops reading from the connection until the application consumes records. That raises `dekaf.broker.request.duration` although the broker is not slow. Check `dekaf.consumer.fetch_buffer.depleted_percent` before you blame the broker.
+- `dekaf.broker.requests` counts a request when its write finishes. If the request times out or is cancelled before that, it is not counted there, even when the write still finishes later. A timeout after the write started counts in `dekaf.broker.request.failures`. A request that gives up while it still waits to be written counts in neither.
+- The requests that set up a connection (`ApiVersions` and the first SASL exchange) are part of the connection attempt and appear in neither request instrument.
 - `dekaf.broker.id` is `-1` for a bootstrap connection until metadata names the one broker at that address.
 
 **Producer:**

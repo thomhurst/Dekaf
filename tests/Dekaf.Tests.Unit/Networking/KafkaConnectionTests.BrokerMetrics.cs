@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Sockets;
@@ -9,6 +10,7 @@ using Dekaf.Errors;
 using Dekaf.Networking;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
+using Dekaf.Protocol.Records;
 using Dekaf.Security.Sasl;
 
 namespace Dekaf.Tests.Unit.Networking;
@@ -19,6 +21,8 @@ public sealed partial class KafkaConnectionTests
     private const string Disconnects = "dekaf.broker.disconnects";
     private const string RequestFailures = "dekaf.broker.request.failures";
     private const string ThrottleDuration = "dekaf.broker.throttle.duration";
+    private const string Requests = "dekaf.broker.requests";
+    private const string RequestDuration = "dekaf.broker.request.duration";
 
     [Test]
     [Timeout(30_000)]
@@ -161,6 +165,118 @@ public sealed partial class KafkaConnectionTests
             .Throws<Exception>();
 
         await Assert.That(metrics.Describe(RequestFailures)).IsEquivalentTo(["5 timeout"]);
+        await Assert.That(metrics.Describe(Requests)).IsEquivalentTo(["5 ApiVersions"]);
+        await Assert.That(metrics.Describe(RequestDuration)).IsEmpty();
+    }
+
+    // The handshake's own ApiVersions request belongs to the connection attempt, so only the
+    // request sent afterwards is counted.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool.
+    [NotInParallel("PipelinedApiVersionsPool")]
+    public async Task BrokerMetrics_AnsweredRequest_CountsRequestAndRecordsBrokerDelay(
+        bool pipelined,
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+
+        Task send = SendApiVersionsAsync(connection, pipelined, cancellationToken);
+        byte[] request = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+        // The request was written before it was read here, so this delay is a lower bound.
+        long received = Stopwatch.GetTimestamp();
+        await Task.Delay(50, cancellationToken);
+        double brokerDelay = Stopwatch.GetElapsedTime(received).TotalSeconds;
+        await client.GetStream().WriteAsync(
+            BuildApiVersionsV3ResponseFrame(BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4))), cancellationToken);
+        await send;
+
+        await Assert.That(metrics.Describe(Requests)).IsEquivalentTo(["5 ApiVersions"]);
+        await Assert.That(metrics.Describe(RequestDuration)).IsEquivalentTo(["5 ApiVersions"]);
+        BrokerMetricsCapture.Sample duration = metrics.Samples.Single(static sample => sample.Instrument == RequestDuration);
+        await Assert.That(duration.Value).IsGreaterThanOrEqualTo(brokerDelay);
+    }
+
+    // One queued writer takes over the lock and writes its own frame; the other's frame goes out
+    // in that writer's gathered send. Neither may report its wait for the lock as broker latency.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(30_000)]
+    // The pipelined case rents from the static ApiVersions pipelined-response pool.
+    [NotInParallel("PipelinedApiVersionsPool")]
+    public async Task BrokerMetrics_RequestsQueuedBehindAWrite_ExcludeTheQueueWait(
+        bool pipelined,
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+        using var holder = new WriteLockHolder(connection, CreateFireAndForgetRequest(
+            CreatePreparedBatch(CreatePayload(100, seed: 1), CompressionType.None)));
+        await holder.WaitUntilHeldAsync(cancellationToken);
+
+        Task[] sends =
+        [
+            SendApiVersionsAsync(connection, pipelined, cancellationToken),
+            SendApiVersionsAsync(connection, pipelined, cancellationToken)
+        ];
+        await WaitForQueuedWritesAsync(connection, sends.Length, cancellationToken);
+        await Task.Delay(500, cancellationToken);
+
+        // Both writes start after the release, so the time since then is an upper bound.
+        long released = Stopwatch.GetTimestamp();
+        holder.Release();
+        _ = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+        foreach (Task _ in sends)
+        {
+            byte[] request = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+            await client.GetStream().WriteAsync(
+                BuildApiVersionsV3ResponseFrame(BinaryPrimitives.ReadInt32BigEndian(request.AsSpan(4))), cancellationToken);
+        }
+
+        await Task.WhenAll(sends);
+        double sinceRelease = Stopwatch.GetElapsedTime(released).TotalSeconds;
+
+        await Assert.That(connection.CoalescedFrameCount).IsEqualTo(1);
+        double[] durations = metrics.Samples
+            .Where(static sample => sample.Instrument == RequestDuration)
+            .Select(static sample => sample.Value)
+            .ToArray();
+        await Assert.That(durations.Length).IsEqualTo(sends.Length);
+        await Assert.That(durations.Max()).IsLessThanOrEqualTo(sinceRelease);
+        await Assert.That(metrics.Describe(Requests).Count(static request => request == "5 ApiVersions"))
+            .IsEqualTo(sends.Length);
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_FireAndForgetRequest_IsCountedWithoutADuration(CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+
+        await connection.SendFireAndForgetAsync<ProduceRequest, ProduceResponse>(
+            CreateFireAndForgetRequest(CreatePreparedBatch(CreatePayload(100, seed: 1), CompressionType.None)),
+            CoalescingApiVersion,
+            cancellationToken);
+
+        await Assert.That(metrics.Describe(Requests)).IsEquivalentTo(["5 Produce"]);
+        await Assert.That(metrics.Describe(RequestDuration)).IsEmpty();
     }
 
     [Test]
@@ -186,6 +302,7 @@ public sealed partial class KafkaConnectionTests
         await Assert.That(async () => await send).Throws<Exception>();
 
         await Assert.That(metrics.Describe(RequestFailures)).IsEquivalentTo(["5 transport"]);
+        await Assert.That(metrics.Describe(RequestDuration)).IsEmpty();
         await Assert.That(metrics.Describe(Disconnects)).IsEquivalentTo(["5 peer_closed"]);
     }
 
@@ -442,6 +559,38 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    public async Task BrokerMetrics_RequestInstruments_AllocateNothingPerRequest()
+    {
+        using var listener = new MeterListener();
+        listener.SetMeasurementEventCallback<long>(static (_, _, _, _) =>
+        {
+        });
+        listener.SetMeasurementEventCallback<double>(static (_, _, _, _) =>
+        {
+        });
+        listener.EnableMeasurementEvents(BrokerMetrics.Requests);
+        listener.EnableMeasurementEvents(BrokerMetrics.RequestDuration);
+
+        // The first calls create the cached tag values. Other tests' listeners also run inline on
+        // this thread and may allocate, so take the smallest of many measurements.
+        long requestBytes = long.MaxValue;
+        long durationBytes = long.MaxValue;
+        for (int i = 0; i < 1_000; i++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            BrokerMetrics.RecordRequest(5, "client", ApiKey.Produce);
+            long between = GC.GetAllocatedBytesForCurrentThread();
+            BrokerMetrics.RecordRequestDuration(5, "client", ApiKey.Produce, 0.001);
+            long after = GC.GetAllocatedBytesForCurrentThread();
+            requestBytes = Math.Min(requestBytes, between - before);
+            durationBytes = Math.Min(durationBytes, after - between);
+        }
+
+        await Assert.That(requestBytes).IsEqualTo(0);
+        await Assert.That(durationBytes).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task BrokerMetrics_Classification_MapsFailuresToBoundedErrorTypes()
     {
         await Assert.That(BrokerMetrics.ClassifyConnectionFailure(new AuthenticationException("rejected")))
@@ -649,7 +798,7 @@ public sealed partial class KafkaConnectionTests
                 {
                     brokerId = tag.Value;
                 }
-                else if (tag.Key is BrokerMetrics.DisconnectReasonTag or DekafDiagnostics.ErrorType)
+                else if (tag.Key is BrokerMetrics.DisconnectReasonTag or DekafDiagnostics.ErrorType or "dekaf.api.key")
                 {
                     detail = tag.Value;
                 }

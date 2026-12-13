@@ -260,12 +260,14 @@ public sealed partial class KafkaConnectionTests
             };
 
             const short ApiVersion = 12;
-            await connection.SendFireAndForgetAsync<ProduceRequest, ProduceResponse>(
+            // The frame can exceed the loopback socket buffers, so the write may need the read.
+            Task send = connection.SendFireAndForgetAsync<ProduceRequest, ProduceResponse>(
                 request,
                 ApiVersion,
-                cancellationToken);
+                cancellationToken).AsTask();
 
             byte[] actual = await ReadRequestFrameAsync(serverClient.GetStream(), cancellationToken);
+            await send;
             int correlationId = BinaryPrimitives.ReadInt32BigEndian(actual.AsSpan(4));
             byte[] expected = SerializeContiguous(request, ApiVersion, correlationId, clientId: null);
 

@@ -260,6 +260,7 @@ public sealed partial class KafkaConnection
                     && (startedFrames == 0 ? ownSegmentCount : batch[startedFrames - 1].EndSegment) < windowEnd)
                 {
                     batch[startedFrames].WriteStarted?.Invoke();
+                    batch[startedFrames].Frame.Pending?.MarkWriteStarted();
                     startedFrames++;
                 }
 
@@ -339,22 +340,42 @@ public sealed partial class KafkaConnection
         private readonly bool _clearBuffer;
         private readonly SegmentedFrame _segmented;
 
-        private QueuedFrame(byte[]? buffer, int length, bool clearBuffer, SegmentedFrame segmented)
+        private QueuedFrame(
+            byte[]? buffer,
+            int length,
+            bool clearBuffer,
+            SegmentedFrame segmented,
+            PooledPendingRequest? pending)
         {
+            Pending = pending;
             _buffer = buffer;
             _length = length;
             _clearBuffer = clearBuffer;
             _segmented = segmented;
         }
 
-        public static QueuedFrame Contiguous(byte[] buffer, int length, bool clearBuffer)
+        public static QueuedFrame Contiguous(
+            byte[] buffer,
+            int length,
+            bool clearBuffer,
+            PooledPendingRequest? pending)
         {
-            return new QueuedFrame(buffer, length, clearBuffer, default);
+            return new QueuedFrame(buffer, length, clearBuffer, default, pending);
         }
 
-        public static QueuedFrame Segmented(SegmentedFrame frame)
+        public static QueuedFrame Segmented(SegmentedFrame frame, PooledPendingRequest? pending)
         {
-            return new QueuedFrame(null, 0, false, frame);
+            return new QueuedFrame(null, 0, false, frame, pending);
+        }
+
+        /// <summary>
+        /// The request whose duration starts when this frame's write does, or null when it is not
+        /// measured. Only the frame's own writer, or a lock holder that claimed the frame and so
+        /// keeps that writer waiting, may use it: an abandoned write outlives the pooled request.
+        /// </summary>
+        public PooledPendingRequest? Pending
+        {
+            get;
         }
 
         public int SegmentCount => _buffer is null ? _segmented.SegmentCount : 1;
