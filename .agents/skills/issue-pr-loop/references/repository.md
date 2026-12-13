@@ -1,5 +1,7 @@
 # Dekaf
 
+Under the PR lock run `pwsh scripts/Read-PrFeedback.ps1 -Pr <N>` for paginated review bodies, inline comments, PR conversation, thread state and the head. A failed read leaves inspection incomplete. Read every finding and apply this repository’s reviewer, evidence and disposition rules. A snapshot identifies feedback and conveys no approval.
+
 Read [AGENTS.md](../../../../AGENTS.md) for validation, public contracts, and performance acceptance. It owns the zero-allocation hot-path rules, benchmark evidence, stress-run budget, and Pareto gate; review/simplification must preserve them.
 
 - Docs-site changes require `npm run build --prefix docs`. Changes to C# samples in `README.md` or `docs/docs` also require `dotnet run --project tests/Dekaf.DocTests --configuration Release --framework net10.0 -- --repository-root .`, which compiles every sample; add placeholder names that samples share to `DocContext.cs`.
