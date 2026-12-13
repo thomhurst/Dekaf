@@ -24,9 +24,10 @@ internal enum DisconnectReason
 /// they all connect through <see cref="ConnectionPool"/>.
 /// </summary>
 /// <remarks>
-/// Recording happens only when a connection is opened or closed, a request fails, or a broker
-/// reports a nonzero throttle; a successful, unthrottled request records nothing. Listener
-/// callbacks run inline on receive loops and teardown paths, so their exceptions never escape.
+/// Recording happens when a connection is opened or closed, and at most a few times per request,
+/// never per message. Without a listener a successful, unthrottled request costs only flag checks.
+/// Listener callbacks run inline on receive loops and teardown paths, so their exceptions never
+/// escape.
 /// </remarks>
 internal static class BrokerMetrics
 {
@@ -34,6 +35,8 @@ internal static class BrokerMetrics
     internal const int UnknownBrokerId = -1;
 
     internal const string DisconnectReasonTag = "dekaf.broker.disconnect.reason";
+
+    internal const string ApiKeyTag = "dekaf.api.key";
 
     internal const string ErrorTimeout = "timeout";
     internal const string ErrorTransport = "transport";
@@ -63,6 +66,25 @@ internal static class BrokerMetrics
             unit: "{request}",
             description: "Requests that failed without a usable broker response, including timeouts.");
 
+    internal static readonly Counter<long> Requests =
+        DekafDiagnostics.Meter.CreateCounter<long>(
+            "dekaf.broker.requests",
+            unit: "{request}",
+            description: "Requests written to the broker, by API.");
+
+    internal static readonly Histogram<double> RequestDuration =
+        DekafDiagnostics.Meter.CreateHistogram<double>(
+            "dekaf.broker.request.duration",
+            unit: "s",
+            description: "Time from writing a request to receiving its response, by API.",
+            tags: null,
+            // A nearby broker answers in well under the 5 ms where the conventions' buckets start.
+            advice: new InstrumentAdvice<double>
+            {
+                HistogramBucketBoundaries =
+                    [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]
+            });
+
     internal static readonly Histogram<double> ThrottleDuration =
         DekafDiagnostics.Meter.CreateHistogram<double>(
             "dekaf.broker.throttle.duration",
@@ -78,6 +100,8 @@ internal static class BrokerMetrics
 
     // Broker ids are few and long-lived: one boxed id per broker for every broker-scoped tag.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, object> s_brokerIds = new();
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<ApiKey, string> s_apiKeyNames = new();
 
     internal static void RecordConnectionSuccess(int brokerId, string? clientId)
     {
@@ -98,6 +122,25 @@ internal static class BrokerMetrics
     internal static void RecordRequestFailure(int brokerId, string? clientId, string errorType)
     {
         Add(RequestFailures, brokerId, clientId, DekafDiagnostics.ErrorType, errorType);
+    }
+
+    internal static void RecordRequest(int brokerId, string? clientId, ApiKey apiKey)
+    {
+        Add(Requests, brokerId, clientId, ApiKeyTag, ApiKeyTagValue(apiKey));
+    }
+
+    internal static void RecordRequestDuration(int brokerId, string? clientId, ApiKey apiKey, double seconds)
+    {
+        try
+        {
+            TagList tags = CreateTags(brokerId, clientId);
+            tags.Add(ApiKeyTag, ApiKeyTagValue(apiKey));
+            RequestDuration.Record(seconds, tags);
+        }
+        catch
+        {
+            // Listener exceptions must not fail the response that was measured.
+        }
     }
 
     internal static void RecordThrottle(int brokerId, string? clientId, int throttleTimeMs)
@@ -224,6 +267,11 @@ internal static class BrokerMetrics
     internal static object BrokerIdTagValue(int brokerId)
     {
         return s_brokerIds.GetOrAdd(brokerId, static id => id);
+    }
+
+    private static string ApiKeyTagValue(ApiKey apiKey)
+    {
+        return s_apiKeyNames.GetOrAdd(apiKey, static key => key.ToString());
     }
 
     private static TagList CreateTags(int brokerId, string? clientId)

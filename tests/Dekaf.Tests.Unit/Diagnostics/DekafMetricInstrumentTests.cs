@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Dekaf.Diagnostics;
 using Dekaf.Outbox;
@@ -10,13 +11,14 @@ public sealed class DekafMetricInstrumentTests
     [Test]
     public async Task MetricInstruments_HaveCorrectNames()
     {
-        var instrumentNames = new List<string>();
+        // Parallel tests can publish instruments from their own threads while this one listens.
+        var instrumentNames = new ConcurrentQueue<string>();
         using var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, _) =>
         {
             if (instrument.Meter.Name == DekafDiagnostics.MeterName)
             {
-                instrumentNames.Add(instrument.Name);
+                instrumentNames.Enqueue(instrument.Name);
             }
         };
         listener.Start();
@@ -96,6 +98,8 @@ public sealed class DekafMetricInstrumentTests
         await Assert.That(instrumentNames).Contains("dekaf.broker.disconnects");
         await Assert.That(instrumentNames).Contains("dekaf.broker.request.failures");
         await Assert.That(instrumentNames).Contains("dekaf.broker.throttle.duration");
+        await Assert.That(instrumentNames).Contains("dekaf.broker.requests");
+        await Assert.That(instrumentNames).Contains("dekaf.broker.request.duration");
     }
 
     [Test]
@@ -122,6 +126,10 @@ public sealed class DekafMetricInstrumentTests
         await AssertBucketsAsync(DekafMetrics.OperationDuration, conventionBuckets);
         await AssertBucketsAsync(DekafMetrics.FetchDuration, conventionBuckets);
         await AssertBucketsAsync(DekafMetrics.RebalanceDuration, longBuckets);
+        // Starts below the conventions' first bucket: a nearby broker answers within a millisecond.
+        await AssertBucketsAsync(
+            BrokerMetrics.RequestDuration,
+            [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]);
         await AssertBucketsAsync(OutboxMetrics.PublishDuration, conventionBuckets);
         await AssertBucketsAsync(OutboxMetrics.CycleDuration, longBuckets);
         await AssertBucketsAsync(StreamsMetrics.CommitDuration, conventionBuckets);

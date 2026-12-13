@@ -1277,8 +1277,15 @@ public sealed partial class KafkaConnection :
                             headerVersion,
                             callerOwnsTimeout: false,
                             observation,
+                            // A handshake request is part of a connection attempt, not measured here.
+                            requireReady ? pending : null,
                             cancellationToken)
                         .ConfigureAwait(false);
+
+                    if (requireReady)
+                    {
+                        RecordRequest(KafkaMessageMetadata<TRequest, TResponse>.ApiKey);
+                    }
 
                     LogRequestSentWaitingForResponse(correlationId);
 
@@ -1578,6 +1585,7 @@ public sealed partial class KafkaConnection :
                 throw;
             }
 
+            RecordRequest(KafkaMessageMetadata<TRequest, TResponse>.ApiKey);
             TouchSuccessful();
             LogFireAndForgetRequestSent(correlationId);
         }
@@ -1806,8 +1814,11 @@ public sealed partial class KafkaConnection :
                             headerVersion,
                             callerOwnsTimeout,
                             observation,
+                            pending,
                             cancellationToken)
                         .ConfigureAwait(false);
+
+                    RecordRequest(KafkaMessageMetadata<TRequest, TResponse>.ApiKey);
 
                     return PooledPipelinedResponse<TRequest, TResponse>.Rent(
                         this,
@@ -2028,6 +2039,7 @@ public sealed partial class KafkaConnection :
                     pending.MaxDecompressedBatchBytes,
                     pending.TakeResponseMemoryReservation());
                 connection.ObserveBrokerThrottle<TRequest, TResponse>(response, _apiVersion);
+                connection.RecordRequestDuration(KafkaMessageMetadata<TRequest, TResponse>.ApiKey, pending);
 
                 connection.TouchSuccessful();
                 connection.RecordClientTelemetry<TRequest, TResponse>(
@@ -2418,6 +2430,7 @@ public sealed partial class KafkaConnection :
                 pending.MaxDecompressedBatchBytes,
                 pending.TakeResponseMemoryReservation());
             ObserveBrokerThrottle<TRequest, TResponse>(response, apiVersion);
+            RecordRequestDuration(KafkaMessageMetadata<TRequest, TResponse>.ApiKey, pending);
             return response;
         }
         finally
@@ -2614,6 +2627,25 @@ public sealed partial class KafkaConnection :
         BrokerMetrics.RecordRequestFailure(GetMetricBrokerId(), _clientId, errorType);
     }
 
+    private void RecordRequest(ApiKey apiKey)
+    {
+        // Checked here so an unobserved request does not resolve a bootstrap connection's broker.
+        if (BrokerMetrics.Requests.Enabled)
+        {
+            BrokerMetrics.RecordRequest(GetMetricBrokerId(), _clientId, apiKey);
+        }
+    }
+
+    private void RecordRequestDuration(ApiKey apiKey, PooledPendingRequest pending)
+    {
+        long elapsedTicks = pending.ResponseElapsedTicks;
+        if (elapsedTicks >= 0)
+        {
+            BrokerMetrics.RecordRequestDuration(
+                GetMetricBrokerId(), _clientId, apiKey, (double)elapsedTicks / Stopwatch.Frequency);
+        }
+    }
+
     private void RecordDisconnectOnce()
     {
         if (Interlocked.Exchange(ref _disconnectRecorded, 1) == 0)
@@ -2758,7 +2790,7 @@ public sealed partial class KafkaConnection :
     {
         return PreSerializeAndWriteCoreAsync<TRequest, TResponse, WriteObservation>(request,
             correlationId, apiVersion, headerVersion, callerOwnsTimeout,
-            new WriteObservation(requestWriteStarted), cancellationToken);
+            new WriteObservation(requestWriteStarted), measuredRequest: null, cancellationToken);
     }
 
     private async ValueTask PreSerializeAndWriteCoreAsync<
@@ -2771,6 +2803,7 @@ public sealed partial class KafkaConnection :
         short headerVersion,
         bool callerOwnsTimeout,
         TObservation observation,
+        PooledPendingRequest? measuredRequest,
         CancellationToken cancellationToken)
         where TRequest : IKafkaRequest<TResponse>
         where TResponse : IKafkaResponse
@@ -2786,7 +2819,7 @@ public sealed partial class KafkaConnection :
                 headerVersion,
                 out SegmentedFrame segmentedFrame))
         {
-            var queuedSegmentedFrame = QueuedFrame.Segmented(segmentedFrame);
+            var queuedSegmentedFrame = QueuedFrame.Segmented(segmentedFrame, measuredRequest);
             bool mustWriteSegmented;
             try
             {
@@ -2811,6 +2844,9 @@ public sealed partial class KafkaConnection :
                 return;
             }
 
+            // Marked by this writer, not inside the write: an abandoned write can still be running
+            // when the pending request is back in its pool.
+            queuedSegmentedFrame.Pending?.MarkWriteStarted();
             ValueTask segmentedWrite = HasQueuedFrameWrites
                 ? WriteCoalescedFramesHoldingLockAsync(queuedSegmentedFrame, observation.WriteStartedCallback)
                 : WriteSegmentedFrameHoldingLockAsync(
@@ -2834,7 +2870,8 @@ public sealed partial class KafkaConnection :
 
         (byte[] serializedArray, int serializedLength) = PreSerializeRequest<TRequest, TResponse>(request, correlationId, apiVersion, headerVersion);
         bool clearSerializedArray = KafkaMessageMetadata<TRequest, TResponse>.ApiKey == ApiKey.SaslAuthenticate;
-        var queuedFrame = QueuedFrame.Contiguous(serializedArray, serializedLength, clearSerializedArray);
+        var queuedFrame = QueuedFrame.Contiguous(
+            serializedArray, serializedLength, clearSerializedArray, measuredRequest);
         bool mustWrite;
         try
         {
@@ -2862,6 +2899,7 @@ public sealed partial class KafkaConnection :
         // From here the frame write owns both the lock and the buffer; the write releases them
         // itself so a timed-out caller can abandon the wait without cancelling the socket write
         // mid-frame (see AwaitFrameWriteAsync).
+        queuedFrame.Pending?.MarkWriteStarted();
         ValueTask write = HasQueuedFrameWrites
             ? WriteCoalescedFramesHoldingLockAsync(queuedFrame, observation.WriteStartedCallback)
             : WriteFrameHoldingLockAsync(
@@ -7428,6 +7466,11 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     private long _pendingKey;
     // Set before the timeout is published, read by the awaiter after the await throws.
     private bool _timedOut;
+    // When the request's frame write started, or 0 when no listener records request durations.
+    // Written before the first socket call that carries the frame, so before any response to it.
+    private long _writeStartedTimestamp;
+    // Time from that write to the complete response, or -1. Set before the response is published.
+    private long _responseElapsedTicks = -1;
     private KafkaConnection? _admissionConnection;
     private int _admissionState; // High 16 bits = core version; low 16 bits = Admission*
     private bool _checkCrcs;
@@ -7457,6 +7500,8 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         _cancellationToken = cancellationToken;
         _deadlineTimestamp = 0;
         _timedOut = false;
+        _writeStartedTimestamp = 0;
+        _responseElapsedTicks = -1;
         _checkCrcs = checkCrcs;
         _maxDecompressedBatchBytes = maxDecompressedBatchBytes;
         _responseMemoryPool = responseMemoryPool;
@@ -7611,6 +7656,24 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
     /// request. Read by the awaiter after the request completed.
     /// </summary>
     public bool TimedOut => _timedOut;
+
+    /// <summary>
+    /// Stopwatch ticks from writing the request to receiving its whole response, or -1 when that
+    /// was not measured. Read by the awaiter after the request completed.
+    /// </summary>
+    internal long ResponseElapsedTicks => _responseElapsedTicks;
+
+    /// <summary>
+    /// Starts the request duration when a listener records it. Called before the request's frame
+    /// reaches the socket, by a writer that still owns this request.
+    /// </summary>
+    internal void MarkWriteStarted()
+    {
+        if (BrokerMetrics.RequestDuration.Enabled)
+        {
+            Volatile.Write(ref _writeStartedTimestamp, Stopwatch.GetTimestamp());
+        }
+    }
 
     /// <summary>
     /// Disposes the current cancellation registration without full reset.
@@ -7806,6 +7869,11 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         PooledResponseBuffer result = default;
         Exception? parseException = null;
         _responseMemoryReservation = reservation;
+        long writeStarted = Volatile.Read(ref _writeStartedTimestamp);
+        if (writeStarted != 0)
+        {
+            _responseElapsedTicks = Stopwatch.GetTimestamp() - writeStarted;
+        }
 
         try
         {

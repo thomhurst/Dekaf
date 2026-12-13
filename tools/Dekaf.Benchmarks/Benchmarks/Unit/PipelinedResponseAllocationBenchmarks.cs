@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics.Metrics;
 using System.Linq.Expressions;
 using System.Net;
 using System.Net.Sockets;
@@ -25,6 +26,7 @@ public class PipelinedResponseAllocationBenchmarks
     private TcpListener _listener = null!;
     private TcpClient _serverClient = null!;
     private KafkaConnection _connection = null!;
+    private MeterListener? _metricsListener;
     private CancellationTokenSource _serverCancellation = null!;
     private Task _serverTask = null!;
     private ApiVersionsRequest _ordinaryRequest = null!;
@@ -43,6 +45,31 @@ public class PipelinedResponseAllocationBenchmarks
 
     private delegate ValueTask<PipelinedResponse<ApiVersionsResponse>> PipelinedTelemetrySender(ApiVersionsRequest request,
         short version, ClientTelemetryMetricCollector collector, Action callback, CancellationToken cancellationToken);
+
+    /// <summary>Listens to the per-broker request instruments, as a metrics exporter does.</summary>
+    [GlobalSetup(Targets = [nameof(OrdinaryRequestWithMetrics), nameof(PooledProducerPathWithMetrics)])]
+    public Task SetupWithMetrics()
+    {
+        _metricsListener = new MeterListener
+        {
+            InstrumentPublished = static (instrument, listener) =>
+            {
+                if (instrument.Meter.Name == "Dekaf"
+                    && instrument.Name.StartsWith("dekaf.broker.request", StringComparison.Ordinal))
+                {
+                    listener.EnableMeasurementEvents(instrument);
+                }
+            }
+        };
+        _metricsListener.SetMeasurementEventCallback<long>(static (_, _, _, _) =>
+        {
+        });
+        _metricsListener.SetMeasurementEventCallback<double>(static (_, _, _, _) =>
+        {
+        });
+        _metricsListener.Start();
+        return Setup();
+    }
 
     [GlobalSetup]
     public async Task Setup()
@@ -239,9 +266,22 @@ public class PipelinedResponseAllocationBenchmarks
         return parsed.ErrorCode;
     }
 
+    [Benchmark]
+    public ValueTask<ErrorCode> OrdinaryRequestWithMetrics()
+    {
+        return OrdinaryRequest();
+    }
+
+    [Benchmark]
+    public ValueTask<ErrorCode> PooledProducerPathWithMetrics()
+    {
+        return PooledProducerPath();
+    }
+
     [GlobalCleanup]
     public async Task Cleanup()
     {
+        _metricsListener?.Dispose();
         await _serverCancellation.CancelAsync().ConfigureAwait(false);
         await _connection.DisposeAsync().ConfigureAwait(false);
         try
