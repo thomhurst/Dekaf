@@ -961,6 +961,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         return !Volatile.Read(ref _pendingAssignmentCallbacks).IsCompleted && !IsInsideOwnRebalanceCallback();
     }
 
+    internal bool HasCallbacksForPoll => Volatile.Read(ref _pendingRebalanceCallbackCount) != 0;
+
     /// <summary>
     /// True while the group waits for the owner's next read: to join (or rejoin), or to deliver
     /// queued rebalance callbacks, including the revocation commit and OnPartitionsAssigned an
@@ -1387,7 +1389,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             // Callbacks queued while the member is Stable (a heartbeat's reconciliation, a loss, or
             // callbacks whose cancellation deferred them): no rejoin will deliver them, so the
             // read delivers them before returning.
-            if (Volatile.Read(ref _pendingRebalanceCallbackCount) != 0)
+            if (HasCallbacksForPoll)
             {
                 if (!deliverRebalanceCallbacks)
                 {
@@ -5201,7 +5203,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             cancellationToken);
     }
 
-    private async ValueTask InvokePendingRebalanceCallbacksAsync(CancellationToken cancellationToken)
+    internal async ValueTask InvokePendingRebalanceCallbacksAsync(CancellationToken cancellationToken)
     {
         if (!HasQueuedRebalanceCallbacks() || IsInsideOwnRebalanceCallback())
         {

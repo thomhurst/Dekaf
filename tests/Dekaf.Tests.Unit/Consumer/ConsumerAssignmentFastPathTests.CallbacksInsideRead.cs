@@ -13,6 +13,32 @@ namespace Dekaf.Tests.Unit.Consumer;
 public sealed partial class ConsumerAssignmentFastPathTests
 {
     [Test]
+    public async Task ZeroTimeoutPoll_DeliversQueuedRevocationAndResumesBufferedReads()
+    {
+        var listener = new CallbackListener();
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
+            listener,
+            AssignedResponse(1, 0, 1),
+            AssignedResponse(2, 0));
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        MarkInitialized(consumer);
+        InvokePrivate(consumer, "EnqueuePendingFetch", CreateFetch(s_partition0, baseOffset: 10));
+
+        int revocations = 0;
+        listener.OnRevoked = _ => revocations++;
+        await InvokeSteadyHeartbeatAsync(GetCoordinator(consumer));
+        await Assert.That(revocations).IsEqualTo(0);
+
+        await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
+        await Assert.That(revocations).IsEqualTo(1);
+        await Assert.That(consumer.Assignment).DoesNotContain(s_partition1);
+
+        ConsumeResult<string, string>? next = await consumer.ConsumeOneAsync(TimeSpan.Zero);
+        await Assert.That(next!.Value.Offset).IsEqualTo(10);
+        await Assert.That(revocations).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task HeartbeatRevocation_WhileApplicationIsBetweenReads_RunsOnlyInTheNextRead()
     {
         var listener = new CallbackListener();

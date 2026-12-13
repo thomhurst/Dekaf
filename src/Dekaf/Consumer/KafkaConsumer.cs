@@ -9090,6 +9090,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (IsNonBlockingConsumeOneTimeout(timeout))
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (_coordinator is { HasCallbacksForPoll: true, IsInsideRebalanceCallback: false } coordinator
+                && IsSubscribed())
+            {
+                return DeliverZeroTimeoutCallbacksAsync(coordinator, cancellationToken);
+            }
+
             return new ValueTask<ConsumeResult<TKey, TValue>?>((ConsumeResult<TKey, TValue>?)null);
         }
 
@@ -9099,6 +9106,23 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             pollRecorded,
             default,
             cancellationToken);
+    }
+
+    // A zero-timeout poll can be the only read the application makes after joining.
+    // Deliver a queued loss without rejoining, and synchronize a live assignment so
+    // subsequent polls can drain retained records. Never wait for new records here.
+    private async ValueTask<ConsumeResult<TKey, TValue>?> DeliverZeroTimeoutCallbacksAsync(
+        ConsumerCoordinator coordinator,
+        CancellationToken cancellationToken)
+    {
+        await coordinator.InvokePendingRebalanceCallbacksAsync(cancellationToken).ConfigureAwait(false);
+        if (coordinator.State == CoordinatorState.Stable && IsSubscribed())
+        {
+            await EnsureAssignmentForPollAsync(cancellationToken).ConfigureAwait(false);
+            PrepareConsumeOneDelivery();
+        }
+
+        return null;
     }
 
 #if NET

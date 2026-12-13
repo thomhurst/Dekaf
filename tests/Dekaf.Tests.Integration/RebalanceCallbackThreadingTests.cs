@@ -11,8 +11,11 @@ namespace Dekaf.Tests.Integration;
 public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     [Timeout(120_000)]
     public async Task Revocation_WhileTheLoopProcessesARecord_RunsOnlyInsideTheNextRead(
+        bool zeroTimeout,
         CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
@@ -45,7 +48,11 @@ public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : 
             while (listener.Revocations.IsEmpty)
             {
                 deadline.Token.ThrowIfCancellationRequested();
-                await listener.ReadOneAsync(first, TimeSpan.FromMilliseconds(200), cancellationToken);
+                await listener.ReadOneAsync(first, zeroTimeout ? TimeSpan.Zero : TimeSpan.FromMilliseconds(200), deadline.Token);
+                if (zeroTimeout && listener.Revocations.IsEmpty)
+                {
+                    await Task.Delay(10, deadline.Token);
+                }
             }
 
             await Assert.That(listener.Revocations.All(static insideRead => insideRead)).IsTrue();
