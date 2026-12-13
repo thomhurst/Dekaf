@@ -364,7 +364,7 @@ public class ShareConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest
             .IsEqualTo(new TopicPartition(topic, message.Partition));
         long[] acknowledgedOffsets = new long[outcomes[0].Offsets.Length];
         outcomes[0].Offsets.CopyTo(acknowledgedOffsets);
-        await Assert.That(acknowledgedOffsets).IsEquivalentTo([message.Offset]);
+        await Assert.That(acknowledgedOffsets).IsEquivalentTo([message.Offset], EqualityComparer<long>.Default);
         await Assert.That(outcomes[0].Succeeded).IsTrue();
     }
 

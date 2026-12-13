@@ -105,7 +105,7 @@ public sealed class ContainerStartupRetryTests
         await Assert.That(delays).IsEquivalentTo([
             TimeSpan.FromSeconds(5),
             TimeSpan.FromSeconds(15)
-        ]);
+        ], EqualityComparer<TimeSpan>.Default);
     }
 
     [Test]
@@ -206,7 +206,7 @@ public sealed class ContainerStartupRetryTests
             .Compose(["while [ ! -f /testcontainers.sh ]; do sleep 0.1; done; /testcontainers.sh"])
             .ToArray();
 
-        await Assert.That(effectiveCommand).IsEquivalentTo([KafkaTestContainer.StartupCommand]);
+        await Assert.That(effectiveCommand).IsEquivalentTo([KafkaTestContainer.StartupCommand], StringComparer.Ordinal);
         await Assert.That(KafkaTestContainer.StartupCommand).Contains("wc -c");
         await Assert.That(KafkaTestContainer.StartupCommand).Contains("exec /bin/sh /testcontainers.sh");
     }

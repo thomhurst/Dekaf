@@ -30,7 +30,7 @@ public sealed class ConsumerOffsetRetentionIntegrationTests(OffsetRetentionKafka
 
         List<ConsumeResult<string, string>> records = await ConsumeCountAsync(consumer, count: 7, cancellationToken).ConfigureAwait(false);
 
-        await Assert.That(records.Select(static record => record.Offset)).IsEquivalentTo([0L, 1L, 2L, 3L, 4L, 5L, 6L]);
+        await Assert.That(records.Select(static record => record.Offset)).IsEquivalentTo([0L, 1L, 2L, 3L, 4L, 5L, 6L], EqualityComparer<long>.Default);
     }
 
     [Test]

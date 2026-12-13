@@ -56,7 +56,7 @@ public class Socks5ProxyTests(Socks5ProxyKafkaContainer kafka)
 
         await Assert.That(first.Offset).IsEqualTo(0);
         await Assert.That(second.Offset).IsEqualTo(1);
-        await Assert.That(values).IsEquivalentTo(["value-0", "value-1"]);
+        await Assert.That(values).IsEquivalentTo(["value-0", "value-1"], StringComparer.Ordinal);
     }
 
     [Test]

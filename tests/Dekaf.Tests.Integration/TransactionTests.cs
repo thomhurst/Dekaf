@@ -142,7 +142,7 @@ public class TransactionTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             values.Add(record.Value.Value);
         }
 
-        await Assert.That(values).IsEquivalentTo(["first", "second"]);
+        await Assert.That(values).IsEquivalentTo(["first", "second"], StringComparer.Ordinal);
         WatermarkOffsets watermarks = await consumer.QueryWatermarkOffsetsAsync(new TopicPartition(topic, 0), cts.Token);
         // Two records and two commit markers: nothing else was written.
         await Assert.That(watermarks.High).IsEqualTo(4);
@@ -311,7 +311,7 @@ public class TransactionTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         }
 
         string[] expected = Enumerable.Range(0, CommittedCount).Select(i => $"committed-{i}").ToArray();
-        await Assert.That(values).IsEquivalentTo(expected);
+        await Assert.That(values).IsEquivalentTo(expected, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -402,7 +402,7 @@ public class TransactionTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         string[] expected = Enumerable.Range(0, RecordCount)
             .Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture))
             .ToArray();
-        await Assert.That(keys).IsEquivalentTo(expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(keys).IsEquivalentTo(expected, StringComparer.Ordinal, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]

@@ -151,7 +151,7 @@ public sealed class ConsumerRecordFilterIntegrationTests(KafkaTestContainer kafk
             await Assert.That(timeout.IsCancellationRequested).IsTrue();
         }
 
-        await Assert.That(deliveredOffsets.ToArray()).IsEquivalentTo([1L]);
+        await Assert.That(deliveredOffsets.ToArray()).IsEquivalentTo([1L], EqualityComparer<long>.Default);
         await Assert.That(filter.CallCount).IsEqualTo(2);
     }
 

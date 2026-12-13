@@ -583,7 +583,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         for (int partition = 0; partition < PartitionCount; partition++)
         {
             await Assert.That(oracle.GetSeenOffsets(partition))
-                .IsEquivalentTo(Enumerable.Range(0, MessagesPerPartition).Select(static value => (long)value));
+                .IsEquivalentTo(Enumerable.Range(0, MessagesPerPartition).Select(static value => (long)value), EqualityComparer<long>.Default);
         }
 
         await AssertCommittedOffsetsAsync(groupId, oracle, cancellationToken);
@@ -767,7 +767,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         for (int partition = 0; partition < PartitionCount; partition++)
         {
             await Assert.That(oracle.GetSeenOffsets(partition))
-                .IsEquivalentTo(Enumerable.Range(0, MessagesPerPartition).Select(static value => (long)value));
+                .IsEquivalentTo(Enumerable.Range(0, MessagesPerPartition).Select(static value => (long)value), EqualityComparer<long>.Default);
         }
 
         await CaptureAndAssertCommittedOffsetsAsync(

@@ -29,11 +29,11 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(encrypted.AsSpan(1, 4))).IsEqualTo(2);
         await Assert.That(endpoint.RegistrationAttempts).IsEqualTo(0);
         await Assert.That(endpoint.Requests).Contains($"{DekRegistryEndpoint.DekPath}/versions/-1?algorithm={endpoint.AlgorithmName}");
-        await Assert.That(reader.TransformDeserializedPayload(encrypted, rotatingContext).ToArray()).IsEquivalentTo(payload);
-        await Assert.That(reader.TransformDeserializedPayload(historical, unversionedContext).ToArray()).IsEquivalentTo(payload);
+        await Assert.That(reader.TransformDeserializedPayload(encrypted, rotatingContext).ToArray()).IsEquivalentTo(payload, EqualityComparer<byte>.Default);
+        await Assert.That(reader.TransformDeserializedPayload(historical, unversionedContext).ToArray()).IsEquivalentTo(payload, EqualityComparer<byte>.Default);
         // New nonrotating writers must also keep using v1 after rotation has created v2.
         byte[] unversioned = CreateHandler(client).TransformSerializedPayload(payload, unversionedContext).ToArray();
-        await Assert.That(CreateHandler(client).TransformDeserializedPayload(unversioned, unversionedContext).ToArray()).IsEquivalentTo(payload);
+        await Assert.That(CreateHandler(client).TransformDeserializedPayload(unversioned, unversionedContext).ToArray()).IsEquivalentTo(payload, EqualityComparer<byte>.Default);
         // Both writers use v1 without deleted keys; both unversioned reads include deleted keys.
         await Assert.That(endpoint.Requests.Count(path => path == $"{DekRegistryEndpoint.DekPath}?algorithm={endpoint.AlgorithmName}")).IsEqualTo(2);
         await Assert.That(endpoint.Requests.Count(path => path == $"{DekRegistryEndpoint.DekPath}?algorithm={endpoint.AlgorithmName}&deleted=true")).IsEqualTo(2);
@@ -65,11 +65,11 @@ public sealed class SchemaRegistryCsfleRotationIntegrationTests
         byte[] versionThree = writer.TransformSerializedPayload(payload, context).ToArray();
 
         await Assert.That(BinaryPrimitives.ReadInt32BigEndian(versionThree.AsSpan(1, 4))).IsEqualTo(3);
-        await Assert.That(endpoint.RegisteredVersions).IsEquivalentTo([2, 3]);
+        await Assert.That(endpoint.RegisteredVersions).IsEquivalentTo([2, 3], EqualityComparer<int>.Default);
         await Assert.That(endpoint.Requests.Count(path => path == $"{DekRegistryEndpoint.DekPath}/versions/-1?algorithm={endpoint.AlgorithmName}")).IsEqualTo(2);
         SchemaRegistryCsfleRuleHandler reader = CreateHandler(client);
-        await Assert.That(reader.TransformDeserializedPayload(versionThree, context).ToArray()).IsEquivalentTo(payload);
-        await Assert.That(reader.TransformDeserializedPayload(versionTwo, context).ToArray()).IsEquivalentTo(payload);
+        await Assert.That(reader.TransformDeserializedPayload(versionThree, context).ToArray()).IsEquivalentTo(payload, EqualityComparer<byte>.Default);
+        await Assert.That(reader.TransformDeserializedPayload(versionTwo, context).ToArray()).IsEquivalentTo(payload, EqualityComparer<byte>.Default);
     }
 
     private static SchemaRegistryClient CreateClient(HttpMessageHandler endpoint)

@@ -39,7 +39,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             .WithLoggerFactory(loggerFactory)
             .BuildAsync(cancellationToken);
 
-        await Assert.That(refreshedTopicCounts.ToArray()).IsEquivalentTo([0]);
+        await Assert.That(refreshedTopicCounts.ToArray()).IsEquivalentTo([0], EqualityComparer<int>.Default);
 
         RecordMetadata delivered = await producer.ProduceAsync(topic, "key", "value", cancellationToken);
 
@@ -199,7 +199,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
             .ToArray();
         RecordMetadata[] deliveries = await Task.WhenAll(sends);
         await Assert.That(deliveries.Select(static delivery => delivery.Offset)).IsEquivalentTo(
-            Enumerable.Range(1, sends.Length).Select(static i => (long)i));
+            Enumerable.Range(1, sends.Length).Select(static i => (long)i), EqualityComparer<long>.Default);
     }
 
     [Test]
@@ -347,7 +347,7 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         await Assert.That(partitions.Count).IsEqualTo(3);
         await Assert.That(partitions.Select(static partition => partition.TopicPartition.Partition))
-            .IsEquivalentTo([0, 1, 2]);
+            .IsEquivalentTo([0, 1, 2], EqualityComparer<int>.Default);
         await Assert.That(partitions.All(partition => partition.TopicPartition.Topic == topic)).IsTrue();
         await Assert.That(partitions.All(static partition => partition.LeaderId >= 0)).IsTrue();
         await Assert.That(partitions.All(static partition => partition.ReplicaIds.Count > 0)).IsTrue();
@@ -1743,6 +1743,6 @@ public class ProducerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
 
         await Assert.That(delivered.Count).IsEqualTo(7);
         await Assert.That(delivered.Select(metadata => metadata.Offset).Order().ToArray())
-            .IsEquivalentTo(Enumerable.Range(0, 7).Select(offset => (long)offset).ToArray());
+            .IsEquivalentTo(Enumerable.Range(0, 7).Select(offset => (long)offset).ToArray(), EqualityComparer<long>.Default);
     }
 }

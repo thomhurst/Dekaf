@@ -204,7 +204,7 @@ public sealed class QuotaAndRateLimitingTests(KafkaTestContainer kafka) : KafkaI
             List<ConsumeResult<string, string>> consumed = await ConsumeMessagesAsync(consumer, expectedKeys.Count);
 
             await Assert.That(consumed.Select(result => result.Key!).ToArray())
-                .IsEquivalentTo(expectedKeys);
+                .IsEquivalentTo(expectedKeys, StringComparer.Ordinal);
             await Assert.That(consumed.Select(result => result.Offset).Distinct().Count())
                 .IsEqualTo(expectedKeys.Count);
 

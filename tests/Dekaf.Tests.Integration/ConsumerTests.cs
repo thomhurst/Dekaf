@@ -469,7 +469,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
                 }
             }
 
-            await Assert.That(consumed).IsEquivalentTo(expected);
+            await Assert.That(consumed).IsEquivalentTo(expected, EqualityComparer<TopicPartitionOffset>.Default);
         }
     }
 
@@ -2195,7 +2195,7 @@ public class ConsumerTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafk
         consumer.Positions.Seek(new TopicPartitionOffset(topic, 0, 10));
         errors = await ConsumeUntilAsync(static (r, _) => r[0] == 10);
         await Assert.That(errors).IsEmpty();
-        await Assert.That(records).IsEquivalentTo([10, 25]);
+        await Assert.That(records).IsEquivalentTo([10, 25], EqualityComparer<int>.Default);
 
         async Task ProduceAsync(TopicPartition partition, int count)
         {

@@ -205,7 +205,7 @@ public sealed class TransactionIsolationLevelTests(KafkaTestContainer kafka) : K
 
         var keys = messages.Select(m => m.Key!).OrderBy(k => k).ToList();
         string[] expectedKeys = ["committed-key-0", "committed-key-1", "committed-key-2"];
-        await Assert.That(keys).IsEquivalentTo(expectedKeys);
+        await Assert.That(keys).IsEquivalentTo(expectedKeys, StringComparer.Ordinal);
     }
 
     [Test]

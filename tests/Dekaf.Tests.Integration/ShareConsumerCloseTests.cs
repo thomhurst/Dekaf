@@ -62,7 +62,7 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         string?[] expected = ["value-0", "value-1"];
-        await Assert.That(values).IsEquivalentTo(expected);
+        await Assert.That(values).IsEquivalentTo(expected, StringComparer.Ordinal);
         await second.CommitAsync(timeout.Token);
     }
 
@@ -163,7 +163,7 @@ public class ShareConsumerCloseTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         string?[] producedValues = ["value-0", "value-1", "value-2"];
         IEnumerable<string?> expected = explicitAccept ? producedValues.Where(value => value != firstValue) : producedValues;
-        await Assert.That(values).IsEquivalentTo(expected);
+        await Assert.That(values).IsEquivalentTo(expected, StringComparer.Ordinal);
         await second.CommitAsync(timeout.Token);
     }
 

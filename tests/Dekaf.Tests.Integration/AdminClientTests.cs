@@ -156,7 +156,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
             result => result[replica].CurrentReplicaLogDir is not null,
             maxRetries: 8).ConfigureAwait(false);
 
-        await Assert.That(results.Keys).IsEquivalentTo([replica]);
+        await Assert.That(results.Keys).IsEquivalentTo([replica], EqualityComparer<TopicPartitionReplica>.Default);
         await Assert.That(results[replica].ErrorCode).IsEqualTo(ErrorCode.None);
         await Assert.That(results[replica].CurrentReplicaLogDir).IsNotNull();
         await Assert.That(results[replica].CurrentReplicaOffsetLag).IsGreaterThanOrEqualTo(0);
@@ -721,7 +721,7 @@ public class AdminClientTests(KafkaTestContainer kafka) : KafkaIntegrationTest(k
         await Assert.That(admin.Metadata.GetTopics()).IsEmpty();
 
         await Task.WhenAll(CheckOffsetAsync(first), CheckOffsetAsync(second));
-        await Assert.That(admin.Metadata.GetTopics().Select(topic => topic.Name)).IsEquivalentTo([first, second]);
+        await Assert.That(admin.Metadata.GetTopics().Select(topic => topic.Name)).IsEquivalentTo([first, second], StringComparer.Ordinal);
 
         async Task CheckOffsetAsync(string name)
         {

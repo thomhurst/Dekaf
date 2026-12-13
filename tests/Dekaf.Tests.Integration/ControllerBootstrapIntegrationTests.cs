@@ -28,11 +28,11 @@ public sealed class ControllerBootstrapIntegrationTests(ControllerOnlyKafkaConta
         FeatureMetadata features = await admin.DescribeFeaturesAsync(timeout.Token).ConfigureAwait(false);
         FeatureMetadata selectedFeatures = await admin.DescribeFeaturesAsync(
             new DescribeFeaturesOptions { NodeId = cluster.ControllerId }, timeout.Token);
-        await Assert.That(selectedFeatures.SupportedFeatures).IsEquivalentTo(features.SupportedFeatures);
+        await Assert.That(selectedFeatures.SupportedFeatures).IsEquivalentTo(features.SupportedFeatures, EqualityComparer<KeyValuePair<string, FeatureVersionRange>>.Default);
         await Assert.That(selectedFeatures.FinalizedFeaturesEpoch).IsGreaterThanOrEqualTo(0);
 
         await Assert.That(cluster.ControllerId).IsEqualTo(1);
-        await Assert.That(cluster.Nodes.Select(static node => node.NodeId)).IsEquivalentTo([1]);
+        await Assert.That(cluster.Nodes.Select(static node => node.NodeId)).IsEquivalentTo([1], EqualityComparer<int>.Default);
         await Assert.That(quorum.LeaderId).IsEqualTo(1);
         await Assert.That(features.SupportedFeatures).ContainsKey("metadata.version");
     }

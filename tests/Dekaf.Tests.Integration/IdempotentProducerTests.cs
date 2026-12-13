@@ -260,7 +260,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
         string[] expectedKeys = Enumerable.Range(0, MessagesBeforeExhaustion + MessagesAfterExhaustion)
             .Select(i => $"key-{i}")
             .ToArray();
-        await Assert.That(consumed.Select(message => message.Key ?? "").ToArray()).IsEquivalentTo(expectedKeys);
+        await Assert.That(consumed.Select(message => message.Key ?? "").ToArray()).IsEquivalentTo(expectedKeys, StringComparer.Ordinal);
     }
 
     [Test]
@@ -332,7 +332,7 @@ public sealed class IdempotentProducerTests(KafkaTestContainer kafka) : KafkaInt
             string[] expectedKeys = Enumerable.Range(0, MessagesPerPartition)
                 .Select(i => $"p{partition}-{i}")
                 .ToArray();
-            await Assert.That(keys).IsEquivalentTo(expectedKeys);
+            await Assert.That(keys).IsEquivalentTo(expectedKeys, StringComparer.Ordinal);
         }
     }
 

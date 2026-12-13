@@ -93,7 +93,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
 
         await Assert.That(() => processed.TryGetValue(handedOffPartition, out ConcurrentQueue<long>? offsets) ? offsets.Count : 0)
             .Eventually(count => count.IsEqualTo(RecordCount), TimeSpan.FromSeconds(30));
-        await Assert.That(processed[handedOffPartition].ToArray()).IsEquivalentTo([0L, 1L, 2L, 3L, 4L]);
+        await Assert.That(processed[handedOffPartition].ToArray()).IsEquivalentTo([0L, 1L, 2L, 3L, 4L], EqualityComparer<long>.Default);
 
         await cts.CancelAsync();
         try
@@ -201,7 +201,7 @@ public sealed class PartitionedRebalanceHandoffIntegrationTests(KafkaTestContain
         // records the runtime member already processed.
         await Assert.That(() => joinerRecords.Count)
             .Eventually(count => count.IsGreaterThanOrEqualTo(1), TimeSpan.FromSeconds(30));
-        await Assert.That(joinerRecords.ToArray()).IsEquivalentTo(new[] { (handedOffPartition, (long)RecordsPerPartition) });
+        await Assert.That(joinerRecords.ToArray()).IsEquivalentTo(new[] { (handedOffPartition, (long)RecordsPerPartition) }, EqualityComparer<(int, long)>.Default);
 
         await joiningCancellation.CancelAsync();
         await joiningLoop;

@@ -119,7 +119,7 @@ public sealed class ProducerPurgeIntegrationTests(ProducerHealthKafkaContainer k
         await Assert.That(values.Count(value => value == "after")).IsEqualTo(1);
         if (options == PurgeOptions.Queue)
         {
-            await Assert.That(values).IsEquivalentTo(["warmup", "after"]);
+            await Assert.That(values).IsEquivalentTo(["warmup", "after"], StringComparer.Ordinal);
         }
     }
 

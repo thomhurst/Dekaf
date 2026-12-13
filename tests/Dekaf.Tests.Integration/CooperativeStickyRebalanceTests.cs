@@ -112,7 +112,7 @@ public sealed class CooperativeStickyRebalanceTests(KafkaTestContainer kafka) : 
             }
         }
 
-        await Assert.That(delivered).IsEquivalentTo([0L, 0L, 1L], CollectionOrdering.Matching);
+        await Assert.That(delivered).IsEquivalentTo([0L, 0L, 1L], EqualityComparer<long>.Default, CollectionOrdering.Matching);
     }
 
     [Test]

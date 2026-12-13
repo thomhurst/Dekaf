@@ -83,7 +83,7 @@ public sealed class ConsumerGroupLagAdminTests(KafkaTestContainer kafka) : Kafka
         await Assert.That(nonexistent.Lag).IsNull();
 
         ConsumerGroupLagResult second = await admin.ListConsumerGroupLagAsync(adminGroup, cancellationToken: cancellationToken);
-        await Assert.That(second.Partitions.Keys).IsEquivalentTo([p1]);
+        await Assert.That(second.Partitions.Keys).IsEquivalentTo([p1], EqualityComparer<TopicPartition>.Default);
         await Assert.That(second.Partitions[p1].Lag).IsEqualTo(2);
         await Assert.That(results[adminGroup].Partitions[p1].Lag).IsEqualTo(2);
     }

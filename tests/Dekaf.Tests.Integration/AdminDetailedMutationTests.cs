@@ -34,7 +34,7 @@ public class AdminDetailedMutationTests(KafkaTestContainer kafka) : KafkaIntegra
                 topic => topic.Partitions.Count == 2, description: "manually assigned topic metadata");
             foreach (Metadata.PartitionInfo partition in description.Partitions)
             {
-                await Assert.That(partition.ReplicaNodes).IsEquivalentTo([brokerId]);
+                await Assert.That(partition.ReplicaNodes).IsEquivalentTo([brokerId], EqualityComparer<int>.Default);
             }
         }
         finally

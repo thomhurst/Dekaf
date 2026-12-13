@@ -89,7 +89,7 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
             replayed.Add((record.Partition, record.Offset));
         }
 
-        await Assert.That(replayed).IsEquivalentTo(failed);
+        await Assert.That(replayed).IsEquivalentTo(failed, EqualityComparer<(int Partition, long Offset)>.Default);
     }
 
     [Test]
@@ -129,7 +129,7 @@ public sealed class BufferedBatchDeliveryTests(KafkaTestContainer kafka) : Kafka
                     returned.AddRange(batch.Select(record => record.Offset));
                 }
             }).Throws<OperationCanceledException>();
-            await Assert.That(returned).IsEquivalentTo([0L, 1L, 2L, 3L]);
+            await Assert.That(returned).IsEquivalentTo([0L, 1L, 2L, 3L], EqualityComparer<long>.Default);
 
             await consumer.CommitAsync(cancellationToken);
             await Assert.That(await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), cancellationToken))

@@ -56,7 +56,7 @@ public sealed class BrokerScaleOutIntegrationTests(BrokerScaleOutKafkaContainer 
 
         ClusterDescription initialCluster = await admin.DescribeClusterAsync(cancellationToken).ConfigureAwait(false);
         await Assert.That(initialCluster.Nodes.Select(static node => node.NodeId))
-            .IsEquivalentTo(s_initialReplicas);
+            .IsEquivalentTo(s_initialReplicas, EqualityComparer<int>.Default);
 
         await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
             .WithBootstrapServers(kafka.BootstrapServers)

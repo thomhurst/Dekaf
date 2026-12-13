@@ -33,11 +33,11 @@ public sealed class KafkaClientIntegrationTests(KafkaTestContainer kafka) : Kafk
             await producer.ProduceAsync(kept, "key", "second", cancellationToken);
             await Assert.That((await admin.ListTopicsAsync(cancellationToken: cancellationToken)).Any(t => t.Name == unrelated)).IsTrue();
             await manager.RefreshMetadataAsync(cancellationToken);
-            await Assert.That(manager.Metadata.GetTopics().Select(t => t.Name)).IsEquivalentTo([kept, assigned, released]);
+            await Assert.That(manager.Metadata.GetTopics().Select(t => t.Name)).IsEquivalentTo([kept, assigned, released], StringComparer.Ordinal);
         }
 
         await manager.RefreshMetadataAsync(cancellationToken);
-        await Assert.That(manager.Metadata.GetTopics().Select(t => t.Name)).IsEquivalentTo([kept, assigned]);
+        await Assert.That(manager.Metadata.GetTopics().Select(t => t.Name)).IsEquivalentTo([kept, assigned], StringComparer.Ordinal);
         var adminPartition = new TopicPartition(unrelated, 0);
         IReadOnlyDictionary<TopicPartition, ListOffsetsResultInfo> offsets = await admin.ListOffsetsAsync(
             [new TopicPartitionOffsetSpec { TopicPartition = adminPartition, Spec = OffsetSpec.Latest }],
@@ -46,10 +46,10 @@ public sealed class KafkaClientIntegrationTests(KafkaTestContainer kafka) : Kafk
 
         consumer.Assign(new TopicPartition(kept, 0));
         await manager.RefreshMetadataAsync(cancellationToken);
-        await Assert.That(manager.Metadata.GetTopics().Select(t => t.Name)).IsEquivalentTo([kept]);
+        await Assert.That(manager.Metadata.GetTopics().Select(t => t.Name)).IsEquivalentTo([kept], StringComparer.Ordinal);
         await producer.ProduceAsync(kept, "key", "third", cancellationToken);
         List<ConsumeResult<string, string>> records = await ConsumeMessagesAsync(consumer, 3);
-        await Assert.That(records.Select(record => record.Value)).IsEquivalentTo(["first", "second", "third"], CollectionOrdering.Matching);
+        await Assert.That(records.Select(record => record.Value)).IsEquivalentTo(["first", "second", "third"], StringComparer.Ordinal, CollectionOrdering.Matching);
     }
 
     [Test]

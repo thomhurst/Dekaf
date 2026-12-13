@@ -648,8 +648,8 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         }
 
         // Assert - each partition's EOF came after all of its records, at its end
-        await Assert.That(eofOffsets).IsEquivalentTo([RecordsPerPartition, RecordsPerPartition, RecordsPerPartition]);
-        await Assert.That(deliveredAtEof).IsEquivalentTo([RecordsPerPartition, RecordsPerPartition, RecordsPerPartition]);
+        await Assert.That(eofOffsets).IsEquivalentTo([RecordsPerPartition, RecordsPerPartition, RecordsPerPartition], EqualityComparer<long>.Default);
+        await Assert.That(deliveredAtEof).IsEquivalentTo([RecordsPerPartition, RecordsPerPartition, RecordsPerPartition], EqualityComparer<long>.Default);
 
         void RecordEof(int partition, long offset)
         {
@@ -755,7 +755,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
             }
 
             // Assert - every committed record, then EOF at the LSO while the transaction is open
-            await Assert.That(messages).IsEquivalentTo(["value-0", "value-1", "value-2"]);
+            await Assert.That(messages).IsEquivalentTo(["value-0", "value-1", "value-2"], StringComparer.Ordinal);
             await Assert.That(eofEvent).IsNotNull();
             await Assert.That(eofEvent!.Value.Offset).IsEqualTo(3);
         }
@@ -849,7 +849,7 @@ public class PartitionEofTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         }
 
         // Assert - every record, then the EOF past the commit marker, not a hang
-        await Assert.That(offsets).IsEquivalentTo([0L, 1L, 2L]);
+        await Assert.That(offsets).IsEquivalentTo([0L, 1L, 2L], EqualityComparer<long>.Default);
         await Assert.That(eofOffset).IsEqualTo(RecordCount + 1L);
     }
 }

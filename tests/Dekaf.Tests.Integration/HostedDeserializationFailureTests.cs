@@ -72,7 +72,7 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
             options.RetryTopics.GetRetryTopic(topic, TimeSpan.FromHours(1)), partitions: 1);
         await RunServiceAsync(topic, groupId, processed, options, policy: null, strictManualCommit,
             _ => processed.Contains(3), cancellationToken);
-        await Assert.That(processed.ToArray()).IsEquivalentTo([1, 3]);
+        await Assert.That(processed.ToArray()).IsEquivalentTo([1, 3], EqualityComparer<int>.Default);
 
         await using (Admin.IAdminClient admin = KafkaContainer.CreateAdminClient())
         {
@@ -85,7 +85,7 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
         await producer.ProduceAsync(topic, ValidKey, """{"id":4}""", cancellationToken);
         await RunServiceAsync(topic, groupId, processed, options, policy: null, strictManualCommit,
             _ => processed.Contains(4), cancellationToken);
-        await Assert.That(processed.ToArray()).IsEquivalentTo([1, 3, 4]);
+        await Assert.That(processed.ToArray()).IsEquivalentTo([1, 3, 4], EqualityComparer<int>.Default);
 
         List<ConsumeResult<string, string>> deadLetters = await ReadAllAsync(deadLetterTopic, 2, cancellationToken);
         await Assert.That(deadLetters.Count).IsEqualTo(2);
@@ -148,7 +148,7 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
             policy, strictManualCommit: false, _ => processed.Contains(2), cancellationToken);
 
         await Assert.That(policy.Calls).IsEqualTo(2);
-        await Assert.That(processed.ToArray()).IsEquivalentTo([2]);
+        await Assert.That(processed.ToArray()).IsEquivalentTo([2], EqualityComparer<int>.Default);
         List<ConsumeResult<string, string>> deadLetters = await ReadAllAsync(deadLetterTopic, 1, cancellationToken);
         await Assert.That(deadLetters.Count).IsEqualTo(1);
         await Assert.That(deadLetters[0].Value).IsEqualTo(Malformed);
@@ -173,7 +173,7 @@ public sealed class HostedDeserializationFailureTests(KafkaTestContainer kafka) 
             .Throws<RecordDeserializationException>();
 
         await Assert.That(exception!.Offset).IsEqualTo(1L);
-        await Assert.That(processed.ToArray()).IsEquivalentTo([1]);
+        await Assert.That(processed.ToArray()).IsEquivalentTo([1], EqualityComparer<int>.Default);
         await service.StopAsync(cancellationToken);
     }
 

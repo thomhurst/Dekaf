@@ -68,12 +68,12 @@ public sealed class MissingPartitionConsumerTests(KafkaTestContainer kafka) : Ka
         KafkaException? missingTopic = await Assert.That(async () => await consumer.CommitAsync(
             [new(topic, 0, 1), new(NewMissingTopic(), 0, 1)], cancellationToken)).ThrowsExactly<KafkaException>();
         await Assert.That(missingTopic!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicId);
-        await Assert.That(await GetOffsetsAsync(admin, group, topic, cancellationToken)).IsEquivalentTo(new long?[] { null, null });
+        await Assert.That(await GetOffsetsAsync(admin, group, topic, cancellationToken)).IsEquivalentTo(new long?[] { null, null }, EqualityComparer<long?>.Default);
 
         GroupException? missingPartition = await Assert.That(async () => await consumer.CommitAsync(
             [new(topic, 0, 1), new(topic, MissingPartition, 1)], cancellationToken)).Throws<GroupException>();
         await Assert.That(missingPartition!.ErrorCode).IsEqualTo(ErrorCode.UnknownTopicOrPartition);
-        await Assert.That(await GetOffsetsAsync(admin, group, topic, cancellationToken)).IsEquivalentTo(new long?[] { 1, null });
+        await Assert.That(await GetOffsetsAsync(admin, group, topic, cancellationToken)).IsEquivalentTo(new long?[] { 1, null }, EqualityComparer<long?>.Default);
     }
 
     [Test]
@@ -124,7 +124,7 @@ public sealed class MissingPartitionConsumerTests(KafkaTestContainer kafka) : Ka
         await transaction.CommitAsync(cancellationToken);
 
         await Assert.That(error!.TimeoutKind).IsEqualTo(TimeoutKind.Transaction);
-        await Assert.That(await GetOffsetsAsync(admin, group, topic, cancellationToken)).IsEquivalentTo(new long?[] { 2, null });
+        await Assert.That(await GetOffsetsAsync(admin, group, topic, cancellationToken)).IsEquivalentTo(new long?[] { 2, null }, EqualityComparer<long?>.Default);
     }
 
     // The coordinator can apply a transaction after CommitAsync returns, so wait for stable offsets.

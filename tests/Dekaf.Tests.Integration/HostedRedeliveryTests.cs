@@ -40,7 +40,7 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
         {
             await service.Completed.Task.WaitAsync(cancellationToken);
             await Assert.That(service.ExecuteTask!.IsCompleted).IsFalse();
-            await Assert.That(service.Successes).IsEquivalentTo(["value-0", "value-1", "value-2"]);
+            await Assert.That(service.Successes).IsEquivalentTo(["value-0", "value-1", "value-2"], StringComparer.Ordinal);
             await Assert.That(service.Attempts["value-1"]).IsEqualTo(3);
         }
         finally
@@ -87,7 +87,7 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
         try
         {
             await service.Completed.Task.WaitAsync(cancellationToken);
-            await Assert.That(service.Successes).IsEquivalentTo(["value-0", "value-1", "value-2"]);
+            await Assert.That(service.Successes).IsEquivalentTo(["value-0", "value-1", "value-2"], StringComparer.Ordinal);
             await Assert.That(service.Attempts["value-1"]).IsEqualTo(3);
         }
         finally
@@ -133,7 +133,7 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
             await service.DisposeAsync();
         }
 
-        await Assert.That(service.Successes).IsEquivalentTo(["value-0"]);
+        await Assert.That(service.Successes).IsEquivalentTo(["value-0"], StringComparer.Ordinal);
         await using IKafkaConsumer<string, string> offsetProbe = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(group)
@@ -311,7 +311,7 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
             }
 
             await newOwner.CommitAsync(cancellationToken);
-            await Assert.That(newOwnerValues).IsEquivalentTo(["value-0", "value-1", "value-2"]);
+            await Assert.That(newOwnerValues).IsEquivalentTo(["value-0", "value-1", "value-2"], StringComparer.Ordinal);
             // The member gave the partition up when its poll interval expired; its own assignment
             // follows in its next read.
             await WaitUntilAsync(() => Task.FromResult(!ConsumerInternals.CoordinatorAssignment(stalledConsumer).Contains(partition)), cancellationToken);
@@ -394,7 +394,7 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
         {
             // The third attempt is still the first delivery: the record was not released in between.
             await Assert.That(await service.SucceededAttempt.Task.WaitAsync(cancellationToken)).IsEqualTo(3);
-            await Assert.That(service.DeliveryCounts).IsEquivalentTo([1, 1, 1]);
+            await Assert.That(service.DeliveryCounts).IsEquivalentTo([1, 1, 1], EqualityComparer<int>.Default);
         }
         finally
         {
@@ -434,7 +434,7 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
         {
             await service.Completed.Task.WaitAsync(cancellationToken);
             await Assert.That(service.ExecuteTask!.IsCompleted).IsFalse();
-            await Assert.That(service.Successes.Keys).IsEquivalentTo(["value-0", "value-1", "value-2"]);
+            await Assert.That(service.Successes.Keys).IsEquivalentTo(["value-0", "value-1", "value-2"], StringComparer.Ordinal);
             // The released record came back as a new delivery of the same acquisition.
             await Assert.That(service.Successes["value-1"]).IsGreaterThanOrEqualTo(2);
         }

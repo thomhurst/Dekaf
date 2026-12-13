@@ -265,7 +265,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         string?[] expected = ["value-0", "value-1", "value-2"];
-        await Assert.That(values).IsEquivalentTo(expected);
+        await Assert.That(values).IsEquivalentTo(expected, StringComparer.Ordinal);
         await second.CommitAsync(releaseTimeout.Token);
     }
 
@@ -340,7 +340,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
         // One partition redelivers in offset order, so a released first record would come first.
         string?[] produced = ["value-0", "value-1", "value-2"];
-        await Assert.That(values).IsEquivalentTo(produced.Where(value => value != acknowledgedValue));
+        await Assert.That(values).IsEquivalentTo(produced.Where(value => value != acknowledgedValue), StringComparer.Ordinal);
         await second.CommitAsync(releaseTimeout.Token);
     }
 
@@ -556,7 +556,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         string?[] producedValues = ["value-0", "value-1", "value-2"];
         IEnumerable<string?> expected = terminal ? producedValues.Where(value => value != firstValue) : producedValues;
-        await Assert.That(values).IsEquivalentTo(expected);
+        await Assert.That(values).IsEquivalentTo(expected, StringComparer.Ordinal);
         await second.CommitAsync(timeout.Token);
     }
 
@@ -619,7 +619,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         // A delivery count of 1 shows that no record waited for its acquisition lock to expire.
-        await Assert.That(received).IsEquivalentTo([(1, 1), (3, 1), (4, 1)]);
+        await Assert.That(received).IsEquivalentTo([(1, 1), (3, 1), (4, 1)], EqualityComparer<(int, int)>.Default);
         await Assert.That(failures.Count).IsEqualTo(1);
         await Assert.That(failures[0].TopicPartition).IsEqualTo(new TopicPartition(topic, 0));
         await Assert.That(failures[0].Offset).IsEqualTo(1L);
@@ -683,7 +683,7 @@ public class ShareConsumerBatchTests(KafkaTestContainer kafka) : KafkaIntegratio
         }
 
         // A delivery count of 1 shows that no record waited for its acquisition lock to expire.
-        await Assert.That(received).IsEquivalentTo([("0", 1), ("1", 1), ("2", 1)]);
+        await Assert.That(received).IsEquivalentTo([("0", 1), ("1", 1), ("2", 1)], EqualityComparer<(string, int)>.Default);
     }
 
     private sealed class NumberTextDeserializer : IDeserializer<int>

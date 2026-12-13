@@ -99,8 +99,8 @@ public class ShareGroupOffsetQueryTests(KafkaTestContainer kafka) : KafkaIntegra
                 new Dictionary<string, ListShareGroupOffsetsSpec> { [groupId] = new() { TopicPartitions = partitions } },
                 cancellationToken: cancellationToken);
 
-            await Assert.That(described.Select(static offset => offset.TopicPartition)).IsEquivalentTo(partitions);
-            await Assert.That(listed[groupId].Offsets.Keys).IsEquivalentTo(partitions);
+            await Assert.That(described.Select(static offset => offset.TopicPartition)).IsEquivalentTo(partitions, EqualityComparer<TopicPartition>.Default);
+            await Assert.That(listed[groupId].Offsets.Keys).IsEquivalentTo(partitions, EqualityComparer<TopicPartition>.Default);
             foreach (ShareGroupOffsetDescription offset in described.Concat(listed[groupId].Offsets.Values))
             {
                 await Assert.That((offset.StartOffset, offset.LeaderEpoch, offset.Lag, offset.ErrorCode))

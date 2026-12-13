@@ -54,7 +54,7 @@ public sealed class StreamsGroupMemberIntegrationTests(KafkaTestContainer kafka)
         Admin.StreamsGroupMemberDescription brokerMember = described[groupId].Members.Single();
         await Assert.That(brokerMember.MemberId).IsEqualTo(member.Snapshot.MemberId);
         await Assert.That(brokerMember.Assignment.ActiveTasks
-            .SelectMany(static taskSet => taskSet.Partitions)).IsEquivalentTo([0, 1, 2]);
+            .SelectMany(static taskSet => taskSet.Partitions)).IsEquivalentTo([0, 1, 2], EqualityComparer<int>.Default);
         // Older coordinators negotiate StreamsGroupDescribe v0, which carries no assignor name.
         await Assert.That(described[groupId].AssignorName)
             .IsEqualTo(KafkaContainer.Version >= AssignorNameSupport ? "sticky" : null);
@@ -664,14 +664,14 @@ public sealed class StreamsGroupMemberIntegrationTests(KafkaTestContainer kafka)
             expected.SetEquals,
             description: $"Streams target assignment for member {memberId}",
             formatObserved: static partitions => $"[{string.Join(", ", partitions)}]");
-        await Assert.That(targeted).IsEquivalentTo(expectedPartitions);
+        await Assert.That(targeted).IsEquivalentTo(expectedPartitions, EqualityComparer<int>.Default);
 
         StreamsGroupHeartbeatResult heartbeat = await member.UpdateAsync(new StreamsGroupMemberUpdate());
         IReadOnlyList<StreamsGroupTaskSet> activeTasks = heartbeat.ActiveTasks ?? member.Snapshot.Assignment.ActiveTasks;
         int[] assigned = activeTasks
             .SelectMany(static taskSet => taskSet.Partitions)
             .ToArray();
-        await Assert.That(assigned).IsEquivalentTo(expectedPartitions);
+        await Assert.That(assigned).IsEquivalentTo(expectedPartitions, EqualityComparer<int>.Default);
     }
 
     private async Task RemoveRejoinAndFenceRawMemberAsync(

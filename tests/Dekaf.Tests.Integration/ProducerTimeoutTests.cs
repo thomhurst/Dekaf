@@ -149,7 +149,7 @@ public sealed class ProducerTimeoutTests(KafkaTestContainer kafka) : KafkaIntegr
         // The injected resolver avoids depending on the host DNS timeout.
         await Assert.That(exception!.Timeout).IsEqualTo(TimeSpan.FromSeconds(2));
         await Assert.That(exception.UnresolvedBootstrapServers)
-            .IsEquivalentTo(["invalid-host-that-does-not-exist:9092"]);
+            .IsEquivalentTo(["invalid-host-that-does-not-exist:9092"], StringComparer.Ordinal);
         await Assert.That(exception.InnerException).IsNotNull();
         await Assert.That(sw.Elapsed.TotalSeconds).IsGreaterThanOrEqualTo(2);
         await Assert.That(sw.Elapsed.TotalSeconds).IsLessThan(30);

@@ -72,7 +72,7 @@ public sealed class TlsCertificateRotationTests(TlsCertificateRotationKafkaConta
             "after-same-ca-rotation",
             "before-ca-rotation",
             "after-trust-refresh"
-        ]);
+        ], StringComparer.Ordinal);
         await Assert.That(values).Count().IsEqualTo(values.Distinct().Count());
     }
 

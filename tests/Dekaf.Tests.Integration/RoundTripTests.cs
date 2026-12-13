@@ -713,7 +713,7 @@ public class RoundTripTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kaf
         // Assert
         await Assert.That(consumed).IsNotNull();
         ConsumeResult<byte[], byte[]> c = consumed!.Value;
-        await Assert.That(c.Key).IsEquivalentTo(keyBytes);
-        await Assert.That(c.Value).IsEquivalentTo(valueBytes);
+        await Assert.That(c.Key).IsEquivalentTo(keyBytes, EqualityComparer<byte>.Default);
+        await Assert.That(c.Value).IsEquivalentTo(valueBytes, EqualityComparer<byte>.Default);
     }
 }

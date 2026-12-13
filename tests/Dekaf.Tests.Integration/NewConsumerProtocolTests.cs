@@ -100,7 +100,7 @@ public class NewConsumerProtocolTests(KafkaTestContainer kafka) : KafkaIntegrati
         await Assert.That(messages).Count().IsEqualTo(3);
         var partitions = messages.Select(m => m.Partition).Distinct().OrderBy(p => p).ToList();
         int[] expectedPartitions = [0, 1, 2];
-        await Assert.That(partitions).IsEquivalentTo(expectedPartitions);
+        await Assert.That(partitions).IsEquivalentTo(expectedPartitions, EqualityComparer<int>.Default);
     }
 
     [Test]

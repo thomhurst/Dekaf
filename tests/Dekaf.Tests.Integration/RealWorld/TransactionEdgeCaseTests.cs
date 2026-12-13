@@ -71,7 +71,7 @@ public sealed class TransactionEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
 
         var partitions = messages.Select(m => m.Partition).Distinct().OrderBy(p => p).ToList();
         int[] expectedPartitions = [0, 1, 2];
-        await Assert.That(partitions).IsEquivalentTo(expectedPartitions);
+        await Assert.That(partitions).IsEquivalentTo(expectedPartitions, EqualityComparer<int>.Default);
     }
 
     [Test]
@@ -549,6 +549,6 @@ public sealed class TransactionEdgeCaseTests(KafkaTestContainer kafka) : KafkaIn
 
         var keys = messages.Select(m => m.Key!).OrderBy(k => k).ToList();
         string[] expectedKeys = ["key-0", "key-2", "key-4"];
-        await Assert.That(keys).IsEquivalentTo(expectedKeys);
+        await Assert.That(keys).IsEquivalentTo(expectedKeys, StringComparer.Ordinal);
     }
 }

@@ -191,6 +191,7 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
             await using var json = new JsonSchemaRegistrySerializer<AssociatedJsonRecord>(
                 client,
                 JsonRecordSchema,
+                JsonSchemaRegistryIntegrationJsonContext.Default.AssociatedJsonRecord,
                 subjectNameStrategy: SubjectNameStrategy.AssociatedName,
                 autoRegisterSchemas: false);
             await using var protobuf = new ProtobufSchemaRegistrySerializer<TestPerson>(
@@ -286,14 +287,6 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
         }
     }
 
-    private sealed class AssociatedJsonRecord
-    {
-        public int Id
-        {
-            get; init;
-        }
-    }
-
     private sealed class CapturingRuleExecutor : ISchemaRegistryRuleExecutor
     {
         internal string? Subject
@@ -315,5 +308,13 @@ public sealed class SchemaRegistryAssociationIntegrationTests(KafkaWithAssociati
             Subject = context.Subject;
             return payload;
         }
+    }
+}
+
+internal sealed class AssociatedJsonRecord
+{
+    public int Id
+    {
+        get; init;
     }
 }

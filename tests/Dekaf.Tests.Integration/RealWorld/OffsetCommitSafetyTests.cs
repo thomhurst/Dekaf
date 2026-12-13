@@ -166,7 +166,7 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
         // Exactly the records from the committed offset onwards, in order — no
         // re-delivery of committed records, no skipped records.
         await Assert.That(offsets).IsEquivalentTo(
-            Enumerable.Range((int)CommittedOffset, (int)(MessageCount - CommittedOffset)).Select(i => (long)i).ToArray());
+            Enumerable.Range((int)CommittedOffset, (int)(MessageCount - CommittedOffset)).Select(i => (long)i).ToArray(), EqualityComparer<long>.Default);
     }
 
     [Test]
@@ -222,7 +222,7 @@ public sealed class OffsetCommitSafetyTests(KafkaTestContainer kafka) : KafkaInt
 
             // The deserializer failure must surface, not be swallowed with the record skipped.
             await Assert.That(surfaced).IsNotNull();
-            await Assert.That(receivedOffsets).IsEquivalentTo([0L, 1L]);
+            await Assert.That(receivedOffsets).IsEquivalentTo([0L, 1L], EqualityComparer<long>.Default);
 
             // Let the auto-commit timer fire repeatedly: it may commit the records
             // delivered before the poison one, but never the poison record itself.

@@ -146,7 +146,7 @@ public sealed class SerializerVarietyTests(KafkaTestContainer kafka) : KafkaInte
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("binary-event");
-        await Assert.That(result.Value.Value).IsEquivalentTo(payload);
+        await Assert.That(result.Value.Value).IsEquivalentTo(payload, EqualityComparer<byte>.Default);
     }
 
     [Test]
@@ -181,8 +181,8 @@ public sealed class SerializerVarietyTests(KafkaTestContainer kafka) : KafkaInte
         ConsumeResult<byte[], byte[]>? result = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
 
         await Assert.That(result).IsNotNull();
-        await Assert.That(result!.Value.Key).IsEquivalentTo(key);
-        await Assert.That(result.Value.Value).IsEquivalentTo(value);
+        await Assert.That(result!.Value.Key).IsEquivalentTo(key, EqualityComparer<byte>.Default);
+        await Assert.That(result.Value.Value).IsEquivalentTo(value, EqualityComparer<byte>.Default);
     }
 
     [Test]
@@ -275,7 +275,7 @@ public sealed class SerializerVarietyTests(KafkaTestContainer kafka) : KafkaInte
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Key).IsEqualTo("raw-bytes");
-        await Assert.That(result.Value.Value.ToArray()).IsEquivalentTo(payload);
+        await Assert.That(result.Value.Value.ToArray()).IsEquivalentTo(payload, EqualityComparer<byte>.Default);
     }
 
     [Test]
@@ -365,6 +365,6 @@ public sealed class SerializerVarietyTests(KafkaTestContainer kafka) : KafkaInte
 
         ConsumeResult<string, byte[]>? bytesResult = await bytesConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cts.Token);
         await Assert.That(bytesResult).IsNotNull();
-        await Assert.That(bytesResult!.Value.Value).IsEquivalentTo(new byte[] { 0xAB, 0xCD });
+        await Assert.That(bytesResult!.Value.Value).IsEquivalentTo(new byte[] { 0xAB, 0xCD }, EqualityComparer<byte>.Default);
     }
 }

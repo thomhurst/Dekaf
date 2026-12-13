@@ -55,7 +55,7 @@ public sealed class UncommittedGroupOffsetTests(KafkaTestContainer kafka) : Kafk
 
         await admin.AlterConsumerGroupOffsetsAsync(group, [new TopicPartitionOffset(topic, 1, 5)], cancellationToken);
         ConsumerGroupOffsetsResult other = await QueryStableAsync(admin, group, null, 30_000, cancellationToken);
-        await Assert.That(other.Offsets.Keys).IsEquivalentTo([new TopicPartition(topic, 1)]);
+        await Assert.That(other.Offsets.Keys).IsEquivalentTo([new TopicPartition(topic, 1)], EqualityComparer<TopicPartition>.Default);
 
         await transaction.SendOffsetsToTransactionAsync([new TopicPartitionOffset(topic, 1, 6)], group, cancellationToken);
         await Assert.That(async () => await QueryStableAsync(admin, group, null, 1_000, cancellationToken))
