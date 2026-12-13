@@ -46,7 +46,7 @@ internal static class DekafMetrics
     /// <c>ReadyBatch.CompleteSend</c> — the single once-guarded choke point both the acked
     /// and fire-and-forget send paths funnel through — so fire-and-forget traffic is counted
     /// and awaited traffic (which emits only its operation duration) is never double-counted.
-    /// Per-batch, not per-message; the fixed-arity tag overloads avoid heap allocations.
+    /// Per-batch, not per-message; tag storage stays on the stack.
     /// </summary>
     /// <remarks>
     /// The emission itself lives in a separate method. Counters and histograms run listener
@@ -66,21 +66,40 @@ internal static class DekafMetrics
             return;
         }
 
-        EmitBatchDelivered(topic, recordCount, encodedBytes, owner?.ClientId);
+        EmitBatchDelivered(topic, recordCount, encodedBytes, owner);
     }
 
-    private static void EmitBatchDelivered(string topic, int recordCount, long encodedBytes, string? clientId)
+    private static void EmitBatchDelivered(string topic, int recordCount, long encodedBytes, RecordAccumulator? owner)
     {
         try
         {
-            // The three-tag overloads keep the tags in an inline struct instead of copying a TagList.
             KeyValuePair<string, object?> topicTag = DekafDiagnostics.DestinationTag(topic);
+#if NET
+            // Both pairs share the destination. Build the counter tags once and fill the
+            // final slot only when a histogram listener needs the client ID.
+            Span<KeyValuePair<string, object?>> tags =
+                [DekafDiagnostics.MessagingSystemTag, DekafDiagnostics.SendOperationTag, topicTag, default];
+            MessagesSent.Add(recordCount, tags[..3]);
+            BytesSent.Add(encodedBytes, tags[..3]);
+#else
+            // netstandard2.0 lacks stack-backed inline arrays for managed tags.
             MessagesSent.Add(recordCount, DekafDiagnostics.MessagingSystemTag, DekafDiagnostics.SendOperationTag, topicTag);
             BytesSent.Add(encodedBytes, DekafDiagnostics.MessagingSystemTag, DekafDiagnostics.SendOperationTag, topicTag);
+#endif
+            if (!BatchSize.Enabled && !BatchRecords.Enabled)
+            {
+                return;
+            }
 
-            KeyValuePair<string, object?> clientTag = new(DekafDiagnostics.MessagingClientId, clientId ?? ProducerOptions.DefaultClientId);
-            BatchSize.Record(encodedBytes, clientTag, topicTag);
-            BatchRecords.Record(recordCount, clientTag, topicTag);
+            KeyValuePair<string, object?> clientTag = new(DekafDiagnostics.MessagingClientId, owner?.ClientId ?? ProducerOptions.DefaultClientId);
+#if NET
+            tags[3] = clientTag;
+            BatchSize.Record(encodedBytes, tags[2..]);
+            BatchRecords.Record(recordCount, tags[2..]);
+#else
+            BatchSize.Record(encodedBytes, topicTag, clientTag);
+            BatchRecords.Record(recordCount, topicTag, clientTag);
+#endif
         }
         catch
         {

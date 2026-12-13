@@ -19,14 +19,29 @@ public sealed class ReadyBatchDeliveryMetricsTests
 
     [Test]
     [NotInParallel] // Other listeners can allocate inline on the recording thread.
-    public async Task RecordBatchDelivered_WithHistogramsEnabled_DoesNotAllocate()
+    public async Task RecordBatchDelivered_WithCountersAndHistograms_UsesSeparateTagsWithoutAllocating()
     {
         int samples = 0;
         using MeterListener listener = AccumulatorTestHelpers.StartMeterListener(
-            ["dekaf.producer.batch.size", "dekaf.producer.batch.records"],
-            onLong: (_, _, _, _) => samples++);
+            [.. s_sentInstrumentNames, "dekaf.producer.batch.size", "dekaf.producer.batch.records"],
+            onLong: (instrument, _, tags, _) =>
+            {
+                if (AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingDestinationName) != "allocation-test")
+                {
+                    return;
+                }
 
-        DekafMetrics.RecordBatchDelivered("warmup", 3, 4096);
+                bool valid = instrument is Histogram<long>
+                    ? tags.Length == 2 && AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingClientId) == ProducerOptions.DefaultClientId
+                    : tags.Length == 3 && AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingSystem) == "kafka"
+                        && AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingOperationName) == "send";
+                if (valid)
+                {
+                    samples++;
+                }
+            });
+
+        DekafMetrics.RecordBatchDelivered("allocation-test", 3, 4096);
         samples = 0;
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 1000; i++)
@@ -35,7 +50,7 @@ public sealed class ReadyBatchDeliveryMetricsTests
         }
 
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        await Assert.That(samples).IsEqualTo(2000);
+        await Assert.That(samples).IsEqualTo(4000);
         await Assert.That(allocated).IsEqualTo(0);
     }
 
