@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -12,6 +13,36 @@ namespace Dekaf.Tests.Unit.Consumer;
 /// </summary>
 public sealed partial class ConsumerAssignmentFastPathTests
 {
+    [Test]
+    public async Task ZeroTimeoutPoll_ProtectsMembershipOnlyDuringCallbackDelivery()
+    {
+        var listener = new CallbackListener();
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
+            listener,
+            AssignedResponse(1, 0, 1),
+            AssignedResponse(2, 0));
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        MarkInitialized(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+
+        bool protectedDuringCallback = false;
+        listener.OnRevoked = _ => protectedDuringCallback = CanPollAfterDeadline();
+        await InvokeSteadyHeartbeatAsync(coordinator);
+
+        await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
+        await Assert.That(protectedDuringCallback).IsTrue();
+        await Assert.That(CanPollAfterDeadline()).IsFalse();
+
+        bool CanPollAfterDeadline()
+        {
+            // Simulate crossing the max-poll deadline without waiting for a heartbeat.
+            s_lastPollTimestampField.SetValue(
+                coordinator,
+                Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
+            return coordinator.TryRecordPollFast();
+        }
+    }
+
     [Test]
     public async Task ZeroTimeoutPoll_DeliversQueuedRevocationAndResumesBufferedReads()
     {

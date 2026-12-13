@@ -9115,7 +9115,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ConsumerCoordinator coordinator,
         CancellationToken cancellationToken)
     {
-        await coordinator.InvokePendingRebalanceCallbacksAsync(cancellationToken).ConfigureAwait(false);
+        coordinator.BeginForegroundPollActivity();
+        try
+        {
+            await coordinator.InvokePendingRebalanceCallbacksAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            coordinator.EndForegroundPollActivity();
+        }
+
         if (coordinator.State == CoordinatorState.Stable && IsSubscribed())
         {
             await EnsureAssignmentForPollAsync(cancellationToken).ConfigureAwait(false);
