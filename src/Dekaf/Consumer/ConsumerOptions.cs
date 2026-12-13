@@ -361,6 +361,12 @@ public sealed class ConsumerOptions
         get; init;
     } = 30000;
 
+    // Allows offset lookup tests to expire either deadline while a rejoin is in flight.
+    internal Action<CancellationTokenSource, int>? ScheduleOffsetTimeoutForTest
+    {
+        get; init;
+    }
+
     /// <summary>
     /// Aggregate timeout in milliseconds for finite consumer API operations.
     /// Equivalent to Kafka's <c>default.api.timeout.ms</c>. Default is 60 seconds.

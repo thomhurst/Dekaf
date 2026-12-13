@@ -2095,7 +2095,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         private readonly long _startedAt;
         private readonly int _timeoutMs;
 
-        public ApiTimeoutScope(int timeoutMs, CancellationToken callerToken)
+        public ApiTimeoutScope(
+            int timeoutMs,
+            CancellationToken callerToken,
+            Action<CancellationTokenSource, int>? scheduleTimeout = null)
         {
             _timeoutMs = timeoutMs;
             _callerToken = callerToken;
@@ -2103,7 +2106,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _timeoutSource = callerToken.CanBeCanceled
                 ? CancellationTokenSource.CreateLinkedTokenSource(callerToken)
                 : new CancellationTokenSource();
-            _timeoutSource.CancelAfter(timeoutMs);
+            if (scheduleTimeout is null)
+            {
+                _timeoutSource.CancelAfter(timeoutMs);
+            }
+            else
+            {
+                scheduleTimeout(_timeoutSource, timeoutMs);
+            }
         }
 
         public CancellationToken Token => _timeoutSource.Token;
@@ -11954,7 +11964,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return null;
         }
 
-        using var apiTimeout = new ApiTimeoutScope(_options.DefaultApiTimeoutMs, cancellationToken);
+        using var apiTimeout = new ApiTimeoutScope(
+            _options.DefaultApiTimeoutMs, cancellationToken, _options.ScheduleOffsetTimeoutForTest);
         try
         {
             IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = await _coordinator.FetchOffsetsAsync([partition], apiTimeout.Token).ConfigureAwait(false);

@@ -1754,31 +1754,27 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Test]
     public async Task GetCommittedOffsetAsync_StaleMemberEpoch_UsesAggregateRequestTimeout()
     {
-        IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
-        IKafkaConnection connection = Substitute.For<IKafkaConnection>();
-        SetupConnectionPool(connectionPool, connection);
+        KafkaTimeoutException exception = await TimeoutDuringOffsetRejoinAsync(
+            requestTimeoutMs: 100,
+            defaultApiTimeoutMs: 5000);
 
-        await using MetadataManager metadataManager = CreateMetadataManager(connectionPool);
-        SetupFindCoordinator(connection);
-        TaskCompletionSource rejoinStarted = SetupBlockingRejoinConsumerGroupHeartbeat(connection, CreateAssignment(0));
-        SetupOffsetFetchStaleAfterInitialSuccess(connection, new ConcurrentQueue<int>());
-
-        await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
-            connectionPool,
-            metadataManager,
-            requestTimeoutMs: 100);
-        consumer.Subscribe("test-topic");
-        await consumer.EnsureAssignmentAsync(CancellationToken.None);
-
-        _ = await Assert.That(async () => await consumer.GetCommittedOffsetAsync(
-                new TopicPartition("test-topic", 1),
-                CancellationToken.None))
-            .Throws<KafkaTimeoutException>();
-        await Assert.That(rejoinStarted.Task.IsCompleted).IsTrue();
+        await Assert.That(exception.Message).Contains("request timeout (100ms)");
     }
 
     [Test]
     public async Task GetCommittedOffsetAsync_StaleMemberEpoch_UsesDefaultApiTimeout()
+    {
+        KafkaTimeoutException exception = await TimeoutDuringOffsetRejoinAsync(
+            requestTimeoutMs: 5000,
+            defaultApiTimeoutMs: 100);
+
+        await Assert.That(exception.TimeoutKind).IsEqualTo(TimeoutKind.Api);
+        await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(100));
+    }
+
+    private static async Task<KafkaTimeoutException> TimeoutDuringOffsetRejoinAsync(
+        int requestTimeoutMs,
+        int defaultApiTimeoutMs)
     {
         IConnectionPool connectionPool = Substitute.For<IConnectionPool>();
         IKafkaConnection connection = Substitute.For<IKafkaConnection>();
@@ -1789,22 +1785,29 @@ public sealed partial class ConsumerAssignmentFastPathTests
         TaskCompletionSource rejoinStarted = SetupBlockingRejoinConsumerGroupHeartbeat(connection, CreateAssignment(0));
         SetupOffsetFetchStaleAfterInitialSuccess(connection, new ConcurrentQueue<int>());
 
+        var deadlines = new Dictionary<int, CancellationTokenSource>();
         await using KafkaConsumer<string, string> consumer = CreateGroupConsumer(
             connectionPool,
             metadataManager,
-            requestTimeoutMs: 5000,
-            defaultApiTimeoutMs: 100);
+            requestTimeoutMs: requestTimeoutMs,
+            defaultApiTimeoutMs: defaultApiTimeoutMs,
+            scheduleOffsetTimeout: (source, delayMs) => deadlines.Add(delayMs, source));
         consumer.Subscribe("test-topic");
-        await consumer.EnsureAssignmentAsync(CancellationToken.None);
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await consumer.EnsureAssignmentAsync(guard.Token);
+        deadlines.Clear();
 
-        KafkaTimeoutException? exception = await Assert.That(async () => await consumer.GetCommittedOffsetAsync(
-                new TopicPartition("test-topic", 1),
-                CancellationToken.None))
+        // Both deadlines are armed before the lookup. Fire the shorter one only
+        // once the stale epoch has forced a rejoin and its heartbeat is blocked.
+        Task<long?> committed = consumer.GetCommittedOffsetAsync(
+            new TopicPartition("test-topic", 1),
+            guard.Token).AsTask();
+        await rejoinStarted.Task.WaitAsync(guard.Token);
+        deadlines[100].Cancel();
+
+        KafkaTimeoutException? exception = await Assert.That(async () => await committed.WaitAsync(guard.Token))
             .Throws<KafkaTimeoutException>();
-
-        await Assert.That(exception!.TimeoutKind).IsEqualTo(TimeoutKind.Api);
-        await Assert.That(exception.Configured).IsEqualTo(TimeSpan.FromMilliseconds(100));
-        await Assert.That(rejoinStarted.Task.IsCompleted).IsTrue();
+        return exception!;
     }
 
     [Test]
@@ -3656,7 +3659,8 @@ public sealed partial class ConsumerAssignmentFastPathTests
         IConsumerAwareRebalanceListener? consumerAwareRebalanceListener = null,
         IRebalanceListener[]? additionalRebalanceListeners = null,
         bool enableAutoOffsetStore = true,
-        Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null)
+        Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null,
+        Action<CancellationTokenSource, int>? scheduleOffsetTimeout = null)
     {
         return new KafkaConsumer<string, string>(
             new ConsumerOptions
@@ -3669,6 +3673,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
                 MaxPollIntervalMs = maxPollIntervalMs,
                 RequestTimeoutMs = requestTimeoutMs,
                 DefaultApiTimeoutMs = defaultApiTimeoutMs,
+                ScheduleOffsetTimeoutForTest = scheduleOffsetTimeout,
                 RetryBackoffMs = retryBackoffMs,
                 RetryBackoffMaxMs = retryBackoffMaxMs,
                 AutoOffsetResetNewPartitions = autoOffsetResetNewPartitions,

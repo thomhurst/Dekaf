@@ -2604,9 +2604,16 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             return new Dictionary<TopicPartition, TopicPartitionOffset>();
         }
 
-        var configuredTimeout = TimeSpan.FromMilliseconds(_options.RequestTimeoutMs);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(configuredTimeout);
+        if (_options.ScheduleOffsetTimeoutForTest is { } scheduleTimeout)
+        {
+            scheduleTimeout(timeout, _options.RequestTimeoutMs);
+        }
+        else
+        {
+            timeout.CancelAfter(_options.RequestTimeoutMs);
+        }
+
         CancellationToken operationToken = timeout.Token;
         // The deadline can fire inside a later request pass rather than the unstable-offset wait,
         // so the timeout falls back to the unstable error the fetch was still waiting out.
