@@ -172,6 +172,10 @@ public sealed partial class ConsumerAssignmentFastPathTests
         await InvokeSteadyHeartbeatAsync(GetCoordinator(consumer));
         await Assert.That(revocations).IsEqualTo(0);
 
+        await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero, new CancellationToken(canceled: true)))
+            .Throws<OperationCanceledException>();
+        await Assert.That(revocations).IsEqualTo(0);
+
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero)).IsNull();
         await Assert.That(revocations).IsEqualTo(1);
         await Assert.That(consumer.Assignment).DoesNotContain(s_partition1);

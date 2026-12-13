@@ -1392,7 +1392,6 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
                         ConsumeResult<string, string>? result = null;
                         while (result is null)
                         {
-                            // A cancelled read can return no record rather than throw.
                             StoppingToken.ThrowIfCancellationRequested();
                             result = await _consumer.ConsumeOneAsync(s_readInterval, StoppingToken);
                         }

@@ -281,7 +281,6 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
     {
         try
         {
-            // A cancelled read can return no record rather than throw.
             while (!cancellationToken.IsCancellationRequested)
             {
                 if (await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(100), cancellationToken) is { } record)
