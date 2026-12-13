@@ -1500,10 +1500,19 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         caller.Cancel();
         await Assert.That(async () => await join).Throws<OperationCanceledException>();
 
-        // Before any poll, a steady heartbeat grows the assignment to [p0, p1]. The queued
-        // callback is delivered while [p0] is still the published assignment.
+        // The rejoin restarted the heartbeat loop. Draining the interrupted callback wakes it,
+        // so stop it before driving the two heartbeats ourselves.
+        await coordinator.StopHeartbeatAsync();
+
+        // The heartbeat defers [p0, p1] until the next read delivers the callback for [p0].
         script.Respond = (_, _) => Joined("member-1", memberEpoch: 7, CreateAssignment(s_testTopicId, 0, 1));
-        await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
+        await InvokeSteadyConsumerGroupHeartbeatOnlyAsync(coordinator);
+        await Assert.That(coordinator.HasDeferredHeartbeatAssignment).IsTrue();
+        await Assert.That(calls).IsEmpty();
+
+        await coordinator.DeliverQueuedCallbacksForTestAsync();
+        await Assert.That(string.Join(" | ", calls)).IsEqualTo("assigned:test-topic-0 owned:test-topic-0");
+
         // Publication resumes on the next heartbeat after the queued callback completes.
         await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
 
