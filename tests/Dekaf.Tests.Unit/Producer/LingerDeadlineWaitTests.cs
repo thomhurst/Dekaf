@@ -60,6 +60,42 @@ public class LingerDeadlineWaitTests
     }
 
     [Test]
+    [Arguments(6, true, true)]
+    [Arguments(8, true, true)]
+    [Arguments(9, true, false)]
+    [Arguments(6, false, false)]
+    public async Task TransactionalLinger_CoalescesSenderWakeOnlyForSmallSweeps(
+        int partitions, bool transactional, bool coalesce)
+    {
+        await using var accumulator = new RecordAccumulator(CreateOptions(lingerMs: 60_000)) { IsTransactional = transactional };
+        for (int partition = 0; partition < partitions; partition++)
+        {
+            await AppendAsync(accumulator, partition: partition);
+            ExpireCurrentBatch(accumulator, partition);
+        }
+
+        int published = 0;
+        bool earlyWake = false;
+        accumulator.BeforeCompletedBatchPublishForTest = () =>
+        {
+            if (++published == 2)
+            {
+                earlyWake = accumulator.WaitForWakeupAsync(0).GetAwaiter().GetResult();
+            }
+        };
+
+        await accumulator.ExpireLingerAsync(CancellationToken.None);
+        await Assert.That(published).IsEqualTo(partitions);
+        await Assert.That(earlyWake).IsEqualTo(!coalesce);
+        await Assert.That(await accumulator.WaitForWakeupAsync(0)).IsTrue();
+        for (int partition = 0; partition < partitions; partition++)
+        {
+            await Assert.That(accumulator.TryDrainPublishedBatch(out ReadyBatch? batch)).IsTrue();
+            LeakGateHarness.RetireBatch(accumulator, batch!, offset: 0);
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task ReactivatedDeferredBatch_WithYoungerBatch_SealsOnNextSweep(bool unmute)
