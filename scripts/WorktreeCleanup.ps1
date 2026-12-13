@@ -56,6 +56,7 @@ $script:DisposableWorktreeScopedDirectories = @(
     'docs/.cache',
     'docs/.docusaurus',
     'docs/build',
+    'tools/Dekaf.Benchmarks/.bdn',
     # Mutato run folders and reports; .mutato/config.json beside them is source.
     '.mutato/reports',
     '.mutato/runs',

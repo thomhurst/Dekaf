@@ -159,6 +159,14 @@ exit 0
         git -C $repo check-ignore --quiet -- $outputPath
         Assert-True ($LASTEXITCODE -eq 0) "Disposable workflow output is missing from .gitignore: $outputPath"
     }
+    $remainingWork = @(Get-WorktreeUncommittedWork -Status @(
+        '!! tools/Dekaf.Benchmarks/.bdn/',
+        '!! tools/Dekaf.Benchmarks/.bdn/run/report.csv',
+        '!! tools/OtherProject/.bdn/'
+    ))
+    Assert-True ($remainingWork.Count -eq 1 -and $remainingWork[0] -ceq '!! tools/OtherProject/.bdn/') `
+        'Only the benchmark project .bdn output should be disposable.'
+
     foreach ($generatedPath in @(
         'BenchmarkDotNet.Artifacts/results/report.csv',
         'docs/build/index.html',
