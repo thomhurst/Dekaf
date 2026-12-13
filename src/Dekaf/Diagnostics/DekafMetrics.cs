@@ -41,6 +41,26 @@ internal static class DekafMetrics
             HistogramBucketBoundaries = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192]
         });
 
+#if NET
+    // Copy the producer's invariant tags to the stack before filling the shared topic slot.
+    // Each call owns its copy, including concurrent and reentrant listener callbacks.
+    [InlineArray(4)]
+    internal struct DeliveryTags
+    {
+        private KeyValuePair<string, object?> _element0;
+
+        internal DeliveryTags(string? clientId)
+        {
+            this = default;
+            this[0] = DekafDiagnostics.MessagingSystemTag;
+            this[1] = DekafDiagnostics.SendOperationTag;
+            this[3] = new(DekafDiagnostics.MessagingClientId, clientId ?? ProducerOptions.DefaultClientId);
+        }
+    }
+
+    private static readonly DeliveryTags s_defaultDeliveryTags = new(ProducerOptions.DefaultClientId);
+#endif
+
     /// <summary>
     /// Records a delivered batch's sent counters and histograms. Called once per batch from
     /// <c>ReadyBatch.CompleteSend</c> — the single once-guarded choke point both the acked
@@ -75,10 +95,8 @@ internal static class DekafMetrics
         {
             KeyValuePair<string, object?> topicTag = DekafDiagnostics.DestinationTag(topic);
 #if NET
-            // Both pairs share the destination. Build the counter tags once and fill the
-            // final slot only when a histogram listener needs the client ID.
-            Span<KeyValuePair<string, object?>> tags =
-                [DekafDiagnostics.MessagingSystemTag, DekafDiagnostics.SendOperationTag, topicTag, default];
+            DeliveryTags tags = owner is null ? s_defaultDeliveryTags : owner.BatchDeliveryTags;
+            tags[2] = topicTag;
             MessagesSent.Add(recordCount, tags[..3]);
             BytesSent.Add(encodedBytes, tags[..3]);
 #else
@@ -91,12 +109,11 @@ internal static class DekafMetrics
                 return;
             }
 
-            KeyValuePair<string, object?> clientTag = new(DekafDiagnostics.MessagingClientId, owner?.ClientId ?? ProducerOptions.DefaultClientId);
 #if NET
-            tags[3] = clientTag;
             BatchSize.Record(encodedBytes, tags[2..]);
             BatchRecords.Record(recordCount, tags[2..]);
 #else
+            KeyValuePair<string, object?> clientTag = new(DekafDiagnostics.MessagingClientId, owner?.ClientId ?? ProducerOptions.DefaultClientId);
             BatchSize.Record(encodedBytes, topicTag, clientTag);
             BatchRecords.Record(recordCount, topicTag, clientTag);
 #endif

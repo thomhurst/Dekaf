@@ -13,8 +13,9 @@ namespace Dekaf.Benchmarks.Benchmarks.Unit;
 /// <summary>
 /// Steady-state cost of client telemetry while a metrics listener is subscribed: awaiting one
 /// produce completion with and without a sampled send span, the producer's per-batch delivered
-/// counters with and without batch histograms, and the consumer's per-fetch received counters and fetch duration. The completion
-/// is signalled after the await suspends, so the async state machine is exercised as in a real send.
+/// counters with and without batch histograms, and the consumer's per-fetch received counters and fetch
+/// duration. The completion is signalled after the await suspends, so the async state machine
+/// is exercised as in a real send.
 /// </summary>
 [MemoryDiagnoser]
 public class ClientTelemetryMetricsBenchmarks

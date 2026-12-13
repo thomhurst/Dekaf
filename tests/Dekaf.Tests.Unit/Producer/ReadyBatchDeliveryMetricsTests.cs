@@ -18,9 +18,16 @@ public sealed class ReadyBatchDeliveryMetricsTests
         ["messaging.client.sent.messages", "dekaf.producer.sent.bytes"];
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     [NotInParallel] // Other listeners can allocate inline on the recording thread.
-    public async Task RecordBatchDelivered_WithCountersAndHistograms_UsesSeparateTagsWithoutAllocating()
+    public async Task RecordBatchDelivered_WithCountersAndHistograms_UsesSeparateTagsWithoutAllocating(bool hasOwner)
     {
+        const string ClientId = "allocation-client";
+        await using RecordAccumulator? owner = hasOwner
+            ? new RecordAccumulator(new ProducerOptions { BootstrapServers = ["localhost:9092"], ClientId = ClientId })
+            : null;
+        string expectedClientId = hasOwner ? ClientId : ProducerOptions.DefaultClientId;
         int samples = 0;
         using MeterListener listener = AccumulatorTestHelpers.StartMeterListener(
             [.. s_sentInstrumentNames, "dekaf.producer.batch.size", "dekaf.producer.batch.records"],
@@ -32,7 +39,7 @@ public sealed class ReadyBatchDeliveryMetricsTests
                 }
 
                 bool valid = instrument is Histogram<long>
-                    ? tags.Length == 2 && AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingClientId) == ProducerOptions.DefaultClientId
+                    ? tags.Length == 2 && AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingClientId) == expectedClientId
                     : tags.Length == 3 && AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingSystem) == "kafka"
                         && AccumulatorTestHelpers.GetTag(tags, DekafDiagnostics.MessagingOperationName) == "send";
                 if (valid)
@@ -41,12 +48,12 @@ public sealed class ReadyBatchDeliveryMetricsTests
                 }
             });
 
-        DekafMetrics.RecordBatchDelivered("allocation-test", 3, 4096);
+        DekafMetrics.RecordBatchDelivered("allocation-test", 3, 4096, owner);
         samples = 0;
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 1000; i++)
         {
-            DekafMetrics.RecordBatchDelivered("allocation-test", 3, 4096);
+            DekafMetrics.RecordBatchDelivered("allocation-test", 3, 4096, owner);
         }
 
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
