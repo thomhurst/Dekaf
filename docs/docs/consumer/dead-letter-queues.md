@@ -61,11 +61,11 @@ Without DI, construct `DeadLetterOptions` directly — the same properties the b
 | `MaxFailures` | `WithMaxFailures` | `1` | Processing failures required before dead-lettering. |
 | `IncludeExceptionInHeaders` | `ExcludeExceptionFromHeaders` | `true` | Include exception message and type in DLQ headers. |
 | `AwaitDelivery` | `AwaitDelivery` / `FireAndForget` | `true` | Await broker acknowledgment of the DLQ write before continuing. |
-| `BootstrapServers` | `WithBootstrapServers` | consumer's servers | Cluster for the DLQ producer. |
+| `BootstrapServers` | `WithBootstrapServers` | consumer's servers | Cluster where the shared producer writes both DLQ and retry records. Retry subscriptions stay on the consumer’s cluster. |
 | `ConfigureProducer` | `WithProducerConfig` | — | Customize the internal `byte[]` DLQ producer (acks, compression, TLS, ...). |
 | `RetryTopics` | `WithRetryTopics` | disabled | Tiered retry topics tried before the DLQ (below). |
 
-An empty `TopicSuffix` gives the DLQ topic the same name as the source topic. To use one, call `WithBootstrapServers` on the `dlq` builder with the servers of a **different cluster**. On the same cluster, each failed record is written back to the topic it came from and consumed again, in an endless loop. Dekaf does not check that the servers belong to another cluster.
+An empty `TopicSuffix` gives the DLQ topic the same name as the source topic. To use one, call `WithBootstrapServers` on the `dlq` builder with the servers of a **different cluster**. On the same cluster, each failed record is written back to the topic it came from and consumed again, in an endless loop. Dekaf does not check that the servers belong to another cluster. Using a separate cluster prevents this loop but does not enable automatic cross-cluster retries.
 
 Without that `WithBootstrapServers` call, an empty or whitespace suffix throws `InvalidOperationException` when the consumer is registered or resolved. Servers set through `WithProducerConfig` do not count. A null suffix always throws `ArgumentNullException`. `DeadLetterOptions` that you construct directly are not checked.
 
@@ -147,7 +147,9 @@ public sealed class OrderProcessorService : KafkaConsumerService<string, Order>
 
 ## Tiered Retry Topics
 
-For transient failures (a dependency briefly down), immediate in-place retries are often wasted. Retry topics give failed records escalating delays without ever blocking the main topic's partition:
+For transient failures (a dependency briefly down), immediate in-place retries are often wasted. Retry topics give failed records escalating delays without ever blocking the main topic's partition.
+
+To keep automatic retries on the source cluster, set `WithBootstrapServers` only on the consumer. The `dlq` builder inherits those servers and uses the nonempty default suffix `.DLQ` in this example.
 
 ```csharp
 builder.Services.AddDekaf(dekaf =>
@@ -165,10 +167,12 @@ builder.Services.AddDekaf(dekaf =>
 With this configuration a record that keeps failing flows `orders` → `orders-retry-5s` → `orders-retry-30s` → `orders-retry-5m` → `orders.DLQ`. How it works:
 
 - Topic names come from `TopicSuffixFormat` (default `-retry-{0}`), where `{0}` is a compact delay label (`5s`, `30s`, `5m`, `1h`, `2d`). Override with `WithRetryTopicSuffixFormat`.
-- The service **automatically subscribes to the retry topics** for each of its `Topics` — no extra configuration or second service.
+- The service **automatically subscribes to the retry topics** for each of its `Topics` on the source cluster.
 - Each retry copy carries `retry.*` headers: original topic/partition/offset, cumulative failure count, tier delay, and a due timestamp.
 - When a retry-topic record arrives before its due time, the service pauses that partition, waits out the remaining delay, then resumes and reprocesses. The main topic's partitions are never paused by this.
 - When all tiers are exhausted, the record goes to the DLQ regardless of `MaxFailures`.
+
+The same producer writes retry records and dead letters. If you point `dlq.WithBootstrapServers` at a second cluster, a write to `orders-retry-5s` there can succeed even though the service only reads `orders-retry-5s` on the source cluster. Creating the topic on both clusters is insufficient. The service can retry that record only if you replicate it back to the source cluster.
 
 Retry-topic and DLQ writes use the same `AwaitDelivery` setting, and retry-topic produce failures invoke `OnRetryTopicRoutingFailedAsync`. If neither a retry-topic write nor a later DLQ write succeeds, terminal disposition defaults to `Redeliver`: the source record stays uncommitted and is redelivered with backoff while the service keeps running.
 
