@@ -54,6 +54,14 @@ internal sealed class ProducerStressTest : IStressTestScenario
             latency,
             cancellationToken);
 
+        ProducerBudgetSampler? budgets = null;
+        if (options.BrokerCount == 3 && !options.EnableProducerDeliveryDiagnostics
+            && producer is KafkaProducer<string, string> kafkaProducer)
+        {
+            budgets = new ProducerBudgetSampler(kafkaProducer.RecordAccumulator, options.DurationMinutes);
+            throughput.IntervalObserver = budgets.Capture;
+        }
+
         // Warmup cycles own their error counters. Observe measurement through disposal.
         using var deliveryErrorListener = new DekafDeliveryErrorListener(throughput, options.Topic);
         ProducerWorkloadResult workload = await ProducerWorkload.RunAsync(
@@ -64,6 +72,11 @@ internal sealed class ProducerStressTest : IStressTestScenario
         Console.WriteLine($"  Completed: {throughput.MessageCount:N0} messages, {throughput.GetAverageMessagesPerSecond():N0} msg/sec");
         StressTestHelpers.LogResourceUsage("Final");
         ProducerDeliveryDiagnosticsSnapshot? producerDiagnostics = StressTestHelpers.CaptureProducerDeliveryDiagnostics(producer, options);
+
+        if (producerDiagnostics is not null)
+        {
+            budgets?.CopyTo(producerDiagnostics);
+        }
 
         Console.WriteLine($"  Disposing producer...");
         await StressTestHelpers.DisposeWithTimeoutAsync(producer, throughput);
