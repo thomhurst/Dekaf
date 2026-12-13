@@ -10,14 +10,24 @@ namespace Dekaf.Tests.Integration;
 [Category("ConsumerGroup")]
 public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
+    public enum ReadMode
+    {
+        Timed,
+        ZeroTimeout,
+        Stream,
+        Batch,
+        RawBatch
+    }
+
     [Test]
-    [Arguments(false, false)]
-    [Arguments(true, false)]
-    [Arguments(false, true)]
+    [Arguments(ReadMode.Timed)]
+    [Arguments(ReadMode.ZeroTimeout)]
+    [Arguments(ReadMode.Stream)]
+    [Arguments(ReadMode.Batch)]
+    [Arguments(ReadMode.RawBatch)]
     [Timeout(120_000)]
     public async Task Revocation_WhileTheLoopProcessesARecord_RunsOnlyInsideTheNextRead(
-        bool zeroTimeout,
-        bool stream,
+        ReadMode mode,
         CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
@@ -32,9 +42,15 @@ public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : 
             await listener.ReadOneAsync(first, TimeSpan.FromMilliseconds(200), cancellationToken);
         }
 
-        await using IAsyncEnumerator<ConsumeResult<string, string>>? records = stream
-            ? first.ConsumeAsync(cancellationToken).GetAsyncEnumerator(cancellationToken)
-            : null;
+        bool zeroTimeout = mode == ReadMode.ZeroTimeout;
+        IAsyncEnumerable<long>? offsets = mode switch
+        {
+            ReadMode.Stream => first.ConsumeAsync(cancellationToken).Select(static record => record.Offset),
+            ReadMode.Batch => first.ConsumeBatchAsync(cancellationToken).Select(static batch => batch.Single().Offset),
+            ReadMode.RawBatch => first.ConsumeRawBatchAsync(cancellationToken).Select(static batch => batch.Single().Offset),
+            _ => null
+        };
+        await using IAsyncEnumerator<long>? records = offsets?.GetAsyncEnumerator(cancellationToken);
         if (records is not null)
         {
             await listener.AdvanceAsync(records);
@@ -159,6 +175,7 @@ public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : 
         ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers)
             .WithGroupId(groupId)
+            .WithMaxPollRecords(1)
             .WithAutoOffsetReset(AutoOffsetReset.Earliest)
             .WithOffsetCommitMode(OffsetCommitMode.Manual);
         if (listener is not null)
@@ -182,7 +199,7 @@ public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : 
 
         public int CallbacksOutsideRead => Volatile.Read(ref _callbacksOutsideRead);
 
-        public async Task AdvanceAsync(IAsyncEnumerator<ConsumeResult<string, string>> records)
+        public async Task AdvanceAsync(IAsyncEnumerator<long> records)
         {
             Volatile.Write(ref _insideRead, 1);
             try

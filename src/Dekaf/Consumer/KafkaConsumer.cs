@@ -5286,8 +5286,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         // Leave the fetch queued and unwind its retention lease before callbacks
                         // can seek or change the assignment. The outer poll revalidates the queue
                         // and resumes retained partitions at their next unread record.
-                        if (_coordinator is { HasCallbacksForPoll: true, IsInsideRebalanceCallback: false }
-                            && IsSubscribed())
+                        if (ShouldPollForCallbacks())
                         {
                             goto Poll;
                         }
@@ -5378,6 +5377,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     eofEvent.Partition.Partition,
                     eofEvent.Offset);
                 await RecordPollAsync(cancellationToken).ConfigureAwait(false);
+                if (ShouldPollForCallbacks())
+                {
+                    break;
+                }
             }
         }
     }
@@ -5878,6 +5881,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             StartPrefetch();
         }
 
+    Poll:
         while (!cancellationToken.IsCancellationRequested)
         {
             await RecordPollAsync(cancellationToken).ConfigureAwait(false);
@@ -6027,6 +6031,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             yieldedBatchProcessed: resumedAfterYield);
                     }
 
+                    // Finish checkpointing and restore skipped fetches before a callback can
+                    // seek or change the assignment, even when this fetch has more batches.
+                    if (ShouldPollForCallbacks())
+                    {
+                        goto Poll;
+                    }
+
                     // A skipped batch that could not be released returns to the outer loop, so
                     // pause parking, revocation handling or the held-fetch wait run before any
                     // further delivery instead of spinning on the same queued fetch.
@@ -6054,6 +6065,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     _keyDeserializer,
                     _valueDeserializer);
                 await RecordPollAsync(cancellationToken).ConfigureAwait(false);
+                if (ShouldPollForCallbacks())
+                {
+                    break;
+                }
             }
         }
     }
@@ -6086,6 +6101,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             StartPrefetch();
         }
 
+    Poll:
         while (!cancellationToken.IsCancellationRequested)
         {
             await RecordPollAsync(cancellationToken).ConfigureAwait(false);
@@ -6223,6 +6239,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             yieldedBatchProcessed: resumedAfterYield);
                     }
 
+                    // Finish checkpointing and restore skipped fetches before a callback can
+                    // seek or change the assignment, even when this fetch has more batches.
+                    if (ShouldPollForCallbacks())
+                    {
+                        goto Poll;
+                    }
+
                     // A skipped batch that could not be released returns to the outer loop, so
                     // pause parking, revocation handling or the held-fetch wait run before any
                     // further delivery instead of spinning on the same queued fetch.
@@ -6247,6 +6270,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     eofEvent.Offset);
                 yield return new ConsumeRawBatch(eofPending);
                 await RecordPollAsync(cancellationToken).ConfigureAwait(false);
+                if (ShouldPollForCallbacks())
+                {
+                    break;
+                }
             }
         }
     }
@@ -6748,6 +6775,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             _prefetchCts = new CancellationTokenSource();
             _prefetchTask = PrefetchLoopAsync(_prefetchCts.Token);
         }
+    }
+
+    private bool ShouldPollForCallbacks()
+    {
+        return _coordinator is { HasCallbacksForPoll: true, IsInsideRebalanceCallback: false }
+            && IsSubscribed();
     }
 
     /// <summary>True while the consumer has a topic subscription (group-managed assignment).</summary>

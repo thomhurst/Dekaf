@@ -14,6 +14,47 @@ namespace Dekaf.Tests.Unit.Consumer;
 public sealed partial class ConsumerAssignmentFastPathTests
 {
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(10_000)]
+    public async Task BufferedBatch_DeliversRevocationBeforeNextRetainedBatch(bool raw, CancellationToken cancellationToken)
+    {
+        var listener = new CallbackListener();
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
+            listener,
+            AssignedResponse(1, 0, 1),
+            AssignedResponse(2, 0));
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        MarkInitialized(consumer);
+        InvokePrivate(consumer, "EnqueuePendingFetch", CreateFetch(s_partition0, baseOffset: 10));
+
+        if (raw)
+        {
+            await VerifyAsync(consumer.ConsumeRawBatchAsync(cancellationToken), static batch => batch.First().Offset);
+        }
+        else
+        {
+            await VerifyAsync(consumer.ConsumeBatchAsync(cancellationToken), static batch => batch.First().Offset);
+        }
+
+        async Task VerifyAsync<TBatch>(IAsyncEnumerable<TBatch> stream, Func<TBatch, long> readFirstOffset)
+        {
+            await using IAsyncEnumerator<TBatch> batches = stream.GetAsyncEnumerator(cancellationToken);
+            await Assert.That(await batches.MoveNextAsync()).IsTrue();
+            await Assert.That(readFirstOffset(batches.Current)).IsEqualTo(10);
+            int revocations = 0;
+            listener.OnRevoked = _ => revocations++;
+            await InvokeSteadyHeartbeatAsync(GetCoordinator(consumer));
+            await Assert.That(revocations).IsEqualTo(0);
+
+            await Assert.That(await batches.MoveNextAsync()).IsTrue();
+            await Assert.That(revocations).IsEqualTo(1);
+            await Assert.That(consumer.Assignment).DoesNotContain(s_partition1);
+            await Assert.That(readFirstOffset(batches.Current)).IsEqualTo(11);
+        }
+    }
+
+    [Test]
     [Timeout(10_000)]
     public async Task BufferedStream_DeliversRevocationBeforeNextRetainedRecord(CancellationToken cancellationToken)
     {
