@@ -1,6 +1,7 @@
+using System.Globalization;
 using Dekaf.Consumer;
 using Dekaf.Producer;
-using CK = Confluent.Kafka;
+using DotNet.Testcontainers.Containers;
 
 namespace Dekaf.Tests.Integration;
 
@@ -39,7 +40,7 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
 
         for (int i = 0; i < messageCount; i++)
         {
-            await producer.FireAsync(topic, i.ToString(System.Globalization.CultureInfo.InvariantCulture), padding);
+            await producer.FireAsync(topic, i.ToString(CultureInfo.InvariantCulture), padding);
         }
 
         await producer.FlushWithTimeoutAsync(timeoutSeconds: 120);
@@ -86,11 +87,11 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
 
         await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cts.Token))
         {
-            int key = int.Parse(record.Key!, System.Globalization.CultureInfo.InvariantCulture);
+            int key = int.Parse(record.Key!, CultureInfo.InvariantCulture);
             if (lastKeyByPartition.TryGetValue(record.Partition, out (long Offset, int Key) last) && key <= last.Key && violation is null)
             {
                 violation = $"Partition {record.Partition}, Dekaf offset/key {last.Offset}/{last.Key} then {record.Offset}/{key}. "
-                    + ReadStoredPair(topic, record.Partition, last.Offset, record.Offset);
+                    + await ReadStoredPairAsync(topic, record.Partition, last.Offset, record.Offset);
             }
 
             lastKeyByPartition[record.Partition] = (record.Offset, key);
@@ -107,27 +108,35 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
             .Because("idempotent production keeps per-partition order and writes no duplicates");
     }
 
-    private string ReadStoredPair(string topic, int partition, long previous, long current)
+    private async Task<string> ReadStoredPairAsync(string topic, int partition, long previous, long current)
     {
+        // Confluent.Kafka binds librdkafka through reflection, which fails under NativeAOT.
+        // Use the broker image's Java client on the internal Testcontainers listener.
         try
         {
-            using CK.IConsumer<string, CK.Ignore> reader = new CK.ConsumerBuilder<string, CK.Ignore>(new CK.ConsumerConfig
-            {
-                BootstrapServers = KafkaContainer.BootstrapServers,
-                GroupId = $"verify-order-{Guid.NewGuid():N}",
-                EnableAutoCommit = false,
-                AutoOffsetReset = CK.AutoOffsetReset.Error
-            }).Build();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            reader.Assign(new CK.TopicPartitionOffset(topic, new CK.Partition(partition), new CK.Offset(Math.Min(previous, current))));
-            CK.ConsumeResult<string, CK.Ignore> first = reader.Consume(timeout.Token);
-            CK.ConsumeResult<string, CK.Ignore> last = first;
-            while (last.Offset.Value < Math.Max(previous, current))
-            {
-                last = reader.Consume(timeout.Token);
-            }
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            long count = Math.Abs(current - previous) + 1;
+            ExecResult result = await KafkaContainer.ContainerInstance!.ExecAsync(
+                [
+                    "/opt/kafka/bin/kafka-console-consumer.sh",
+                    "--bootstrap-server", "localhost:9093",
+                    "--topic", topic,
+                    "--partition", partition.ToString(CultureInfo.InvariantCulture),
+                    "--offset", Math.Min(previous, current).ToString(CultureInfo.InvariantCulture),
+                    "--max-messages", count.ToString(CultureInfo.InvariantCulture),
+                    "--timeout-ms", "10000",
+                    "--property", "print.offset=true",
+                    "--property", "print.key=true",
+                    "--property", "print.value=false"
+                ], timeout.Token);
 
-            return $"Confluent in log order (offset/key) {first.Offset.Value}/{first.Message.Key} then {last.Offset.Value}/{last.Message.Key}.";
+            // Kafka 4.0 requires --property. Newer versions print a warning on stdout.
+            string[] rows = result.Stdout.Split('\n')
+                .Where(line => line.StartsWith("Offset:", StringComparison.Ordinal))
+                .ToArray();
+            return result.ExitCode == 0 && rows.Length == count
+                ? $"Kafka console consumer in log order (offset/key) {rows[0]} then {rows[^1]}."
+                : $"Independent read returned {rows.Length} records with exit code {result.ExitCode}. {result.Stderr}";
         }
         catch (Exception ex)
         {

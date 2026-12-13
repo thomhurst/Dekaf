@@ -34,7 +34,7 @@ public abstract class KafkaTestContainer : IAsyncInitializer, IAsyncDisposable
         new OverwriteEnumerable<string>([StartupCommand]);
 
     private KafkaContainer? _container;
-    protected KafkaContainer? ContainerInstance => _container;
+    protected internal KafkaContainer? ContainerInstance => _container;
 
     private KafkaContainer CreateContainer()
     {
