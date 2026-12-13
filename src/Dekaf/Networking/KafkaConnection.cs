@@ -7982,7 +7982,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
         // Bounds check: ensure we have at least the correlation ID
         if (offset > bufferLength)
         {
-            throw new InvalidOperationException(
+            throw new MalformedProtocolDataException(
                 $"Response buffer too small for correlation ID: buffer length {bufferLength}, required offset {offset}");
         }
 
@@ -7991,7 +7991,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
             // Skip tagged fields - read varint count and skip
             if (offset >= bufferLength)
             {
-                throw new InvalidOperationException(
+                throw new MalformedProtocolDataException(
                     $"Response buffer truncated before tagged field count: offset {offset}, buffer length {bufferLength}");
             }
 
@@ -8005,7 +8005,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
             (int tagCount, int bytesRead, bool tagCountSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
             if (!tagCountSuccess)
             {
-                throw new InvalidOperationException(
+                throw new MalformedProtocolDataException(
                     $"Incomplete or malformed VarInt for tagged field count at offset {offset} (buffer length: {bufferLength})");
             }
 
@@ -8014,7 +8014,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
             // Sanity check: tag count should be reasonable
             if (tagCount > MaxReasonableTagCount)
             {
-                throw new InvalidOperationException(
+                throw new MalformedProtocolDataException(
                     $"Unreasonable tagged field count {tagCount} at offset {offset - bytesRead} (buffer length: {bufferLength}). Possible data corruption.");
             }
 
@@ -8022,7 +8022,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
             {
                 if (offset >= bufferLength)
                 {
-                    throw new InvalidOperationException(
+                    throw new MalformedProtocolDataException(
                         $"Response buffer truncated while reading tag key at offset {offset} (buffer length: {bufferLength}, tag index: {i}/{tagCount})");
                 }
 
@@ -8030,7 +8030,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
                 (_, int tagBytesRead, bool tagKeySuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
                 if (!tagKeySuccess)
                 {
-                    throw new InvalidOperationException(
+                    throw new MalformedProtocolDataException(
                         $"Incomplete or malformed VarInt for tag key at offset {offset} (buffer length: {bufferLength}, tag index: {i}/{tagCount})");
                 }
 
@@ -8038,7 +8038,7 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
 
                 if (offset >= bufferLength)
                 {
-                    throw new InvalidOperationException(
+                    throw new MalformedProtocolDataException(
                         $"Response buffer truncated while reading tag size at offset {offset} (buffer length: {bufferLength}, tag index: {i}/{tagCount})");
                 }
 
@@ -8046,25 +8046,19 @@ internal sealed class PooledPendingRequest : IValueTaskSource<PooledResponseBuff
                 (int size, int sizeBytesRead, bool tagSizeSuccess) = ConnectionHelper.ReadUnsignedVarInt(span);
                 if (!tagSizeSuccess)
                 {
-                    throw new InvalidOperationException(
+                    throw new MalformedProtocolDataException(
                         $"Incomplete or malformed VarInt for tag size at offset {offset} (buffer length: {bufferLength}, tag index: {i}/{tagCount})");
                 }
 
-                offset += sizeBytesRead + size;
-
-                if (offset > bufferLength)
+                offset += sizeBytesRead;
+                if (size > bufferLength - offset)
                 {
-                    throw new InvalidOperationException(
-                        $"Tag data extends beyond buffer: offset {offset} after reading tag size {size} (buffer length: {bufferLength}, tag index: {i}/{tagCount})");
+                    throw new MalformedProtocolDataException(
+                        $"Tag data extends beyond buffer: size {size} at offset {offset} (buffer length: {bufferLength}, tag index: {i}/{tagCount})");
                 }
-            }
-        }
 
-        // Final bounds check
-        if (offset > bufferLength)
-        {
-            throw new InvalidOperationException(
-                $"Response header parsing exceeded buffer: final offset {offset}, buffer length {bufferLength}");
+                offset += size;
+            }
         }
 
         return pooledBuffer.Slice(offset);

@@ -280,6 +280,43 @@ public sealed partial class KafkaConnectionTests
     }
 
     [Test]
+    [Arguments(false, 1)]
+    [Arguments(true, 1)]
+    [Arguments(false, int.MaxValue)]
+    [Arguments(true, int.MaxValue)]
+    [Timeout(30_000)]
+    public async Task BrokerMetrics_MalformedResponseHeader_CountsOneProtocolFailure(
+        bool pipelined,
+        int tagSize,
+        CancellationToken cancellationToken)
+    {
+        using var metrics = new BrokerMetricsCapture();
+        using TcpListener listener = StartListener(out int port);
+        Task<TcpClient> accept = AcceptAndCompleteHandshakeAsync(listener, cancellationToken);
+        await using KafkaConnection connection = CreateMetricsConnection(port, metrics.ClientId);
+        await connection.ConnectAsync(cancellationToken);
+        using TcpClient client = await accept;
+
+        var request = new MetadataRequest();
+        Task<MetadataResponse> send = pipelined
+            ? connection.SendPipelinedAsync<MetadataRequest, MetadataResponse>(request, 9, cancellationToken)
+            : connection.SendAsync<MetadataRequest, MetadataResponse>(request, 9, cancellationToken).AsTask();
+        byte[] frame = await ReadRequestFrameAsync(client.GetStream(), cancellationToken);
+
+        // Declare one header tag but omit its payload. A maximal size also tests offset overflow.
+        var response = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(response);
+        writer.WriteInt32(BinaryPrimitives.ReadInt32BigEndian(frame.AsSpan(4)));
+        writer.WriteUnsignedVarInt(1);
+        writer.WriteUnsignedVarInt(0);
+        writer.WriteUnsignedVarInt(tagSize);
+        await client.GetStream().WriteAsync(PrefixLength(response.WrittenSpan), cancellationToken);
+
+        await Assert.That(async () => await send).Throws<MalformedProtocolDataException>();
+        await Assert.That(metrics.Describe(RequestFailures)).IsEquivalentTo(["5 protocol"]);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     [Timeout(30_000)]
