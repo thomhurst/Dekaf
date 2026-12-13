@@ -42,6 +42,19 @@ public abstract class KafkaIntegrationTest(KafkaTestContainer kafkaTestContainer
         return messages;
     }
 
+    /// <summary>Synchronizes the assignment, as a read does, until <paramref name="wait"/> completes.</summary>
+    protected static async Task SyncUntilAsync(KafkaConsumer<string, string> consumer, Task wait, CancellationToken cancellationToken)
+    {
+        while (!wait.IsCompleted)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await consumer.EnsureAssignmentAsync(cancellationToken);
+            await Task.WhenAny(wait, Task.Delay(50, cancellationToken));
+        }
+
+        await wait;
+    }
+
     /// <summary>
     /// Reads from <paramref name="consumer"/> until <paramref name="wait"/> completes, then returns
     /// its result. Rebalance callbacks run only inside a read, so a test that waits for one on a

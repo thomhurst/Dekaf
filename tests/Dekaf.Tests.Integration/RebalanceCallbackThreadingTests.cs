@@ -117,12 +117,13 @@ public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : 
             await listener.ReadOneAsync(first, TimeSpan.FromMilliseconds(200), cancellationToken);
         }
 
-        // A read waits for records (the topic is empty) while a second member joins.
-        Task<ConsumeResult<string, string>?> pending =
-            listener.ReadOneAsync(first, TimeSpan.FromSeconds(60), cancellationToken);
         await using IKafkaConsumer<string, string> second = await CreateConsumerAsync(groupId, listener: null);
         second.Subscribe(topic);
         using var secondReads = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // A read waits for records (the topic is empty) while a second member joins.
+        using var pendingReads = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task<ConsumeResult<string, string>?> pending =
+            listener.ReadOneAsync(first, TimeSpan.FromSeconds(60), pendingReads.Token);
         Task secondReader = ReadUntilCancelledAsync(second, secondReads.Token);
         try
         {
@@ -135,8 +136,16 @@ public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : 
         }
         finally
         {
+            await pendingReads.CancelAsync();
             await secondReads.CancelAsync();
             await secondReader.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            try
+            {
+                await pending;
+            }
+            catch (OperationCanceledException) when (pendingReads.IsCancellationRequested)
+            {
+            }
         }
     }
 

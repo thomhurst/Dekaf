@@ -4903,6 +4903,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             StartPrefetch();
         }
 
+        // Release the buffered fetch lease before callbacks can change the assignment.
     Poll:
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -5881,6 +5882,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             StartPrefetch();
         }
 
+        // Resume polling after checkpointing the batch and restoring skipped fetches.
     Poll:
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -6101,6 +6103,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             StartPrefetch();
         }
 
+        // Resume polling after checkpointing the batch and restoring skipped fetches.
     Poll:
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -9134,10 +9137,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (_coordinator is { HasCallbacksForPoll: true, IsInsideRebalanceCallback: false } coordinator
-                && IsSubscribed())
+            if (ShouldPollForCallbacks())
             {
-                return DeliverZeroTimeoutCallbacksAsync(coordinator, cancellationToken);
+                return DeliverZeroTimeoutCallbacksAsync(_coordinator!, cancellationToken);
             }
 
             return new ValueTask<ConsumeResult<TKey, TValue>?>((ConsumeResult<TKey, TValue>?)null);
@@ -9158,6 +9160,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         ConsumerCoordinator coordinator,
         CancellationToken cancellationToken)
     {
+        // Check the previous deadline before foreground activity refreshes it.
+        await coordinator.RecordPollAsync(cancellationToken).ConfigureAwait(false);
         coordinator.BeginForegroundPollActivity();
         try
         {
@@ -9171,6 +9175,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (coordinator.State == CoordinatorState.Stable && IsSubscribed())
         {
             await EnsureAssignmentForPollAsync(cancellationToken).ConfigureAwait(false);
+            PrepareConsumeOneDelivery();
+        }
+        else if (coordinator.IsMembershipLost && IsSubscribed())
+        {
+            // Apply the empty assignment and discard lost fetches without rejoining.
+            await EnsureAssignmentAsync(deliverRebalanceCallbacks: false, cancellationToken).ConfigureAwait(false);
             PrepareConsumeOneDelivery();
         }
 

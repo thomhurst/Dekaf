@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Reflection;
 using Dekaf.Consumer;
 using Dekaf.Producer;
 using Dekaf.Protocol.Messages;
@@ -8,7 +10,7 @@ namespace Dekaf.Tests.Integration.RealWorld;
 /// A partition moves to another consumer while the first one processes its records. Covers the
 /// ownership rule of the exactly-once examples in docs/docs/producer/transactions.md. A revocation
 /// waits for the consumer's next read, so a partition moves during processing only when the
-/// consumer loses it; these tests lose it by letting processing outlast the max poll interval.
+/// consumer loses it; these tests simulate a missed poll at the selected processing step.
 /// </summary>
 [Category("Transaction")]
 [SupportsKafka(400)]
@@ -17,9 +19,6 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
     private const int MessageCount = 3;
 
     private static readonly string[] s_expectedOutput = ["V0", "V1", "V2"];
-
-    // Long enough for the first read and its processing, short enough to expire while a test waits.
-    private static readonly TimeSpan s_shortMaxPollInterval = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// Why the guide needs the rule, and why it rules out a batch that spans reads: the broker checks
@@ -70,7 +69,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task GuideLoop_PartitionLostDuringProcessing_DoesNotCommit()
     {
-        await using Scenario scenario = await StartScenarioAsync(s_shortMaxPollInterval);
+        await using Scenario scenario = await StartScenarioAsync();
 
         await foreach (ConsumeBatch<string, string> batch in scenario.Consumer.ConsumeBatchAsync(scenario.Token))
         {
@@ -98,7 +97,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task GuideLoop_PartitionLostWhileProcessingKeepsFailing_StopsRetrying()
     {
-        await using Scenario scenario = await StartScenarioAsync(s_shortMaxPollInterval);
+        await using Scenario scenario = await StartScenarioAsync();
 
         await foreach (ConsumeBatch<string, string> batch in scenario.Consumer.ConsumeBatchAsync(scenario.Token))
         {
@@ -137,7 +136,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
     [Test]
     public async Task GuideLoop_PartitionLostAfterOwnershipCheck_BrokerRejectsOffsets()
     {
-        await using Scenario scenario = await StartScenarioAsync(s_shortMaxPollInterval);
+        await using Scenario scenario = await StartScenarioAsync();
 
         await foreach (ConsumeBatch<string, string> batch in scenario.Consumer.ConsumeBatchAsync(scenario.Token))
         {
@@ -158,13 +157,13 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
         await Assert.That(output).IsEquivalentTo(s_expectedOutput);
     }
 
-    private async Task<Scenario> StartScenarioAsync(TimeSpan? maxPollInterval = null)
+    private async Task<Scenario> StartScenarioAsync()
     {
         string inputTopic = await KafkaContainer.CreateTestTopicAsync();
         string fillerTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         string outputTopic = await KafkaContainer.CreateTestTopicAsync();
 
-        var scenario = new Scenario(KafkaContainer.BootstrapServers, inputTopic, outputTopic, maxPollInterval);
+        var scenario = new Scenario(KafkaContainer.BootstrapServers, inputTopic, outputTopic);
         try
         {
             await scenario.StartAsync(fillerTopic);
@@ -185,8 +184,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
     private sealed class Scenario(
         string bootstrapServers,
         string inputTopic,
-        string outputTopic,
-        TimeSpan? maxPollInterval) : IAsyncDisposable
+        string outputTopic) : IAsyncDisposable
     {
         private readonly CancellationTokenSource _cts = new(TimeSpan.FromSeconds(90));
         private readonly string _groupId = $"eo-rebalance-{Guid.NewGuid():N}";
@@ -222,7 +220,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
             }
 
             Producer = await CreateTransactionalProducerAsync();
-            Consumer = await CreateConsumerAsync(_groupId, maxPollInterval);
+            Consumer = await CreateConsumerAsync(_groupId);
             Consumer.Subscribe(inputTopic, fillerTopic);
             _fillerTopic = fillerTopic;
         }
@@ -240,11 +238,16 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
         }
 
         /// <summary>
-        /// Waits until the first consumer, which is not reading, exceeds its max poll interval and gives
+        /// Makes the first consumer overdue for a poll and waits until its heartbeat gives
         /// the input partition up, then lets a second consumer process and commit every record.
         /// </summary>
         public async Task LosePartitionAsync()
         {
+            // Keep the normal deadline through earlier transaction attempts. Only the clock
+            // reading is simulated. The heartbeat still leaves the real broker group.
+            typeof(ConsumerCoordinator).GetField("_lastPollTimestamp", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(ConsumerInternals.Coordinator(Consumer), Stopwatch.GetTimestamp() - (600L * Stopwatch.Frequency));
+
             var input = new TopicPartition(inputTopic, 0);
             while (ConsumerInternals.CoordinatorAssignment(Consumer).Contains(input))
             {
@@ -266,7 +269,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
         private async Task ProcessWithSecondConsumerAsync()
         {
             IKafkaProducer<string, string> producer = await CreateTransactionalProducerAsync();
-            IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(_groupId, maxPollInterval: null);
+            IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(_groupId);
             consumer.Subscribe(inputTopic);
 
             int processed = 0;
@@ -293,7 +296,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
                 await transaction.CommitAsync(Token);
             }
 
-            IKafkaConsumer<string, string> consumer = await CreateConsumerAsync($"{_groupId}-verify", maxPollInterval: null);
+            IKafkaConsumer<string, string> consumer = await CreateConsumerAsync($"{_groupId}-verify");
             consumer.Subscribe(outputTopic);
 
             var output = new List<string>();
@@ -341,7 +344,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
             return producer;
         }
 
-        private async Task<IKafkaConsumer<string, string>> CreateConsumerAsync(string groupId, TimeSpan? maxPollInterval)
+        private async Task<IKafkaConsumer<string, string>> CreateConsumerAsync(string groupId)
         {
             ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(bootstrapServers)
@@ -351,10 +354,6 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
                 .WithOffsetCommitMode(OffsetCommitMode.Manual)
                 .WithIsolationLevel(IsolationLevel.ReadCommitted)
                 .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory());
-            if (maxPollInterval is { } interval)
-            {
-                builder = builder.WithMaxPollInterval(interval);
-            }
 
             IKafkaConsumer<string, string> consumer = await builder.BuildAsync();
             _clients.Add(consumer);

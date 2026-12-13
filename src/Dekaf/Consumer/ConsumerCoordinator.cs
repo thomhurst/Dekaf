@@ -768,11 +768,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             if (_state == CoordinatorState.Stable)
             {
                 Volatile.Write(ref _membershipFenced, 0);
-            }
 
-            if (Volatile.Read(ref _maxPollExpiredAtPollVersion) != Volatile.Read(ref _pollVersion))
-            {
-                Volatile.Write(ref _maxPollExpiredAtPollVersion, -1);
+                if (Volatile.Read(ref _maxPollExpiredAtPollVersion) != Volatile.Read(ref _pollVersion))
+                {
+                    Volatile.Write(ref _maxPollExpiredAtPollVersion, -1);
+                }
             }
 
             return true;
@@ -4885,28 +4885,17 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 // this heartbeat applies what it resolved (#4791). While one waits for a foreground
                 // listener drain, the drain's release wakes it (#4846). While a reconciliation
                 // waits for the owner's read to deliver its callbacks, that delivery wakes it, so
-                // the new ownership is acknowledged at once. A wake that arrived after the previous
-                // heartbeat was built is already completed. A few field reads otherwise.
+                // the new ownership is acknowledged at once. Always race the captured wake: the read
+                // clears the reconciliation before signalling, so checking that field can miss it.
                 Task wakeTask = Volatile.Read(ref _pendingAssignmentWake).Task;
-                Task? assignmentRefreshed = wakeTask.IsCompleted ||
-                                            _unresolvedAssignment is not null ||
-                                            Volatile.Read(ref _deferredHeartbeatAssignment) is not null ||
-                                            Volatile.Read(ref _heartbeatReconciliation) is { DeliveredByRead: true }
-                    ? wakeTask
-                    : null;
-                if (assignmentRefreshed is null)
-                {
-                    await Task.Delay(GetConsumerProtocolHeartbeatDelay(transientFailureCount), cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                else if (!assignmentRefreshed.IsCompleted)
+                if (!wakeTask.IsCompleted)
                 {
                     using var delayCancellation = new CancellationTokenSource();
                     try
                     {
                         var delay = Task.Delay(GetConsumerProtocolHeartbeatDelay(transientFailureCount),
                             delayCancellation.Token);
-                        await Task.WhenAny(delay, assignmentRefreshed).WaitAsync(cancellationToken).ConfigureAwait(false);
+                        await Task.WhenAny(delay, wakeTask).WaitAsync(cancellationToken).ConfigureAwait(false);
                     }
                     finally
                     {
@@ -4916,7 +4905,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
                 // Replaced before the heartbeat is sent: a refresh that ends from here on wakes the
                 // next wait, and one that ended before is seen by this heartbeat's response.
-                if (assignmentRefreshed is { IsCompleted: true })
+                if (wakeTask.IsCompleted)
                 {
                     Volatile.Write(ref _pendingAssignmentWake,
                         new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));

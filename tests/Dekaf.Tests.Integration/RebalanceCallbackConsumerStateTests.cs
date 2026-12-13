@@ -295,18 +295,6 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         }
     }
 
-    /// <summary>Synchronizes the assignment, as a read does, until <paramref name="wait"/> completes.</summary>
-    private static async Task SyncUntilAsync(KafkaConsumer<string, string> consumer, Task wait, CancellationToken cancellationToken)
-    {
-        while (!wait.IsCompleted)
-        {
-            await consumer.EnsureAssignmentAsync(cancellationToken);
-            await Task.WhenAny(wait, Task.Delay(50, cancellationToken));
-        }
-
-        await wait;
-    }
-
     private static SemaphoreSlim GetAssignmentLock(KafkaConsumer<string, string> consumer)
     {
         return (SemaphoreSlim)(typeof(KafkaConsumer<string, string>).GetField(

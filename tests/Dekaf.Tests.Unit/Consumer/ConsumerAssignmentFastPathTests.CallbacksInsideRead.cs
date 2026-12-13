@@ -17,6 +17,47 @@ public sealed partial class ConsumerAssignmentFastPathTests
     [Arguments(false)]
     [Arguments(true)]
     [Timeout(10_000)]
+    public async Task ZeroTimeoutPoll_AfterFenceOrOverdueRevocation_ClearsLostAssignmentWithoutRejoining(
+        bool overdue, CancellationToken cancellationToken)
+    {
+        var listener = new CallbackListener();
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
+            listener,
+            AssignedResponse(1, 0, 1),
+            overdue ? AssignedResponse(2, 0) : FencedResponse());
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        MarkInitialized(consumer);
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        InvokePrivate(consumer, "EnqueuePendingFetch", CreateFetch(s_partition0, baseOffset: 10));
+        int losses = 0;
+        listener.OnLost = _ => losses++;
+        if (overdue)
+        {
+            await InvokeSteadyHeartbeatAsync(coordinator);
+            s_lastPollTimestampField.SetValue(coordinator, Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
+        }
+        else
+        {
+            // The heartbeat loop converts the broker's fence into a queued loss.
+            const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            typeof(ConsumerCoordinator).GetField("_heartbeatIntervalMs", Flags)!.SetValue(coordinator, 1);
+            await (Task)typeof(ConsumerCoordinator).GetMethod("ConsumerProtocolHeartbeatLoopAsync", Flags)!
+                .Invoke(coordinator, [cancellationToken])!;
+        }
+
+        await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero, cancellationToken)).IsNull();
+        await Assert.That(losses).IsEqualTo(1);
+        await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
+        await Assert.That(coordinator.IsMembershipLost).IsTrue();
+        await Assert.That(consumer.Assignment).IsEmpty();
+        await Assert.That(GetPendingFetches(consumer)).IsEmpty();
+        await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.Zero, cancellationToken)).IsNull();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [Timeout(10_000)]
     public async Task BufferedBatch_DeliversRevocationBeforeNextRetainedBatch(bool raw, CancellationToken cancellationToken)
     {
         var listener = new CallbackListener();
