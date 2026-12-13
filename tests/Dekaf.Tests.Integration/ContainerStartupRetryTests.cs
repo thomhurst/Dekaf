@@ -40,6 +40,26 @@ public sealed class ContainerStartupRetryTests
     }
 
     [Test]
+    public async Task RunAsync_CleanupFails_StopsBeforeReplacingRejectedContainer()
+    {
+        int attempts = 0;
+        var timeout = new TimeoutException();
+
+        Func<Task> action = () => ContainerStartupRetry.RunAsync(
+            () =>
+            {
+                attempts++;
+                return Task.FromException(timeout);
+            },
+            () => ValueTask.FromException(new InvalidOperationException("Cleanup failed")),
+            DynamoDbLocalContainer.IsTransientStartFailure,
+            NoDelayAsync);
+
+        await Assert.That(action).Throws<TimeoutException>();
+        await Assert.That(attempts).IsEqualTo(1);
+    }
+
+    [Test]
     [Arguments("Bind for 0.0.0.0:32769 failed: port is already allocated")]
     [Arguments("failed to bind host port 0.0.0.0:58162/tcp: address already in use")]
     [Arguments("ports are not available: listen tcp 0.0.0.0:51600: bind: Only one usage of each socket address is normally permitted")]
