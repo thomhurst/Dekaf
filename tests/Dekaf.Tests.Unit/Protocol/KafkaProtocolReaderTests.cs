@@ -69,6 +69,54 @@ public class KafkaProtocolReaderTests
         await Assert.That(slice.Span[2]).IsEqualTo((byte)4);
     }
 
+    public enum ReaderInput
+    {
+        Memory,
+        Span,
+        SingleSegment,
+        MultiSegment
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public async Task GetRemainingSequence_RepeatedCallsPreserveCursorAndStorage(
+        [Matrix(ReaderInput.Memory, ReaderInput.Span, ReaderInput.SingleSegment, ReaderInput.MultiSegment)] ReaderInput input,
+        [Matrix(0, 1, 2, 3, 4)] int consumed)
+    {
+        byte[] data = [99, 1, 2, 3, 4, 98];
+        ReadOnlyMemory<byte> frame = data.AsMemory(1, 4);
+        KafkaProtocolReader reader = input switch
+        {
+            ReaderInput.Memory => new KafkaProtocolReader(frame),
+            ReaderInput.Span => new KafkaProtocolReader(frame.Span),
+            ReaderInput.SingleSegment => new KafkaProtocolReader(new ReadOnlySequence<byte>(frame)),
+            ReaderInput.MultiSegment => new KafkaProtocolReader(
+                SequenceTestHelpers.CreateMultiSegmentSequence(data, splitAt: 3).Slice(1, 4)),
+            _ => throw new ArgumentOutOfRangeException(nameof(input))
+        };
+        reader.Skip(consumed);
+
+        ReadOnlySequence<byte> first = reader.GetRemainingSequence();
+        (long Consumed, long Remaining, bool End) afterFirst = (reader.Consumed, reader.Remaining, reader.End);
+        ReadOnlySequence<byte> second = reader.GetRemainingSequence();
+        (long Consumed, long Remaining, bool End) afterSecond = (reader.Consumed, reader.Remaining, reader.End);
+        sbyte? next = consumed < frame.Length ? reader.ReadInt8() : null;
+
+        (long Consumed, long Remaining, bool End) expectedCursor = (consumed, frame.Length - consumed, consumed == frame.Length);
+        await Assert.That(afterFirst).IsEqualTo(expectedCursor);
+        await Assert.That(afterSecond).IsEqualTo(expectedCursor);
+        await Assert.That(next).IsEqualTo(consumed < frame.Length ? (sbyte?)(consumed + 1) : null);
+
+        byte[] unread = frame[consumed..].ToArray();
+        await Assert.That(first.ToArray().SequenceEqual(unread)).IsTrue();
+        await Assert.That(second.ToArray().SequenceEqual(unread)).IsTrue();
+
+        data.AsSpan(1, frame.Length).Fill(42);
+        byte[] expected = input == ReaderInput.Span ? unread : frame[consumed..].ToArray();
+        await Assert.That(first.ToArray().SequenceEqual(expected)).IsTrue();
+        await Assert.That(second.ToArray().SequenceEqual(expected)).IsTrue();
+    }
+
     [Test]
     public async Task ReadInt16_ReadsBigEndian()
     {

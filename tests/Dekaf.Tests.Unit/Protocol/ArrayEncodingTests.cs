@@ -8,7 +8,7 @@ namespace Dekaf.Tests.Unit.Protocol;
 /// Reference: https://kafka.apache.org/protocol#protocol_types
 ///
 /// ARRAY: INT32 length prefix + elements
-/// NULLABLE_ARRAY: -1 length = null/empty
+/// NULLABLE_ARRAY: -1 length = null, 0 = empty
 /// COMPACT_ARRAY: UNSIGNED_VARINT (length + 1) prefix + elements
 /// COMPACT_NULLABLE_ARRAY: 0 = null, otherwise length + 1
 /// </summary>
@@ -287,6 +287,78 @@ public class ArrayEncodingTests
                 maxCount: 10);
 
         await Assert.That(result).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false, true, -1)]
+    [Arguments(false, false, 0)]
+    [Arguments(true, true, 0)]
+    [Arguments(true, false, 1)]
+    public async Task WriteNullableArray_WithState_NullOrEmptySkipsCallback(bool compact, bool isNull, int expectedPrefix)
+    {
+        static void UnexpectedItem(ref KafkaProtocolWriter writer, int item, int state)
+        {
+            throw new InvalidOperationException("Null and empty arrays have no items to write.");
+        }
+
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        int[]? items = isNull ? null : [];
+        if (compact)
+        {
+            writer.WriteCompactNullableArray(items, UnexpectedItem, 7);
+        }
+        else
+        {
+            writer.WriteNullableArray(items, UnexpectedItem, 7);
+        }
+
+        writer.WriteInt8(42);
+        var reader = new KafkaProtocolReader(buffer.WrittenMemory);
+        int prefix = compact ? reader.ReadUnsignedVarInt() : reader.ReadInt32();
+        sbyte marker = reader.ReadInt8();
+        bool end = reader.End;
+
+        await Assert.That(prefix).IsEqualTo(expectedPrefix);
+        await Assert.That(marker).IsEqualTo((sbyte)42);
+        await Assert.That(end).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false, 2)]
+    [Arguments(true, 3)]
+    public async Task WriteNullableArray_WithState_WritesTransformedItemsInOrder(bool compact, int expectedPrefix)
+    {
+        static void WriteItem(ref KafkaProtocolWriter writer, int item, int offset)
+        {
+            writer.WriteInt32(item + offset);
+        }
+
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        int[] items = [11, 3];
+        if (compact)
+        {
+            writer.WriteCompactNullableArray(items, WriteItem, 7);
+        }
+        else
+        {
+            writer.WriteNullableArray(items, WriteItem, 7);
+        }
+
+        writer.WriteInt8(42);
+        var reader = new KafkaProtocolReader(buffer.WrittenMemory);
+        int prefix = compact ? reader.ReadUnsignedVarInt() : reader.ReadInt32();
+        int first = reader.ReadInt32();
+        int second = reader.ReadInt32();
+        sbyte marker = reader.ReadInt8();
+        bool end = reader.End;
+
+        await Assert.That(prefix).IsEqualTo(expectedPrefix);
+        await Assert.That(first).IsEqualTo(18);
+        await Assert.That(second).IsEqualTo(10);
+        await Assert.That(marker).IsEqualTo((sbyte)42);
+        await Assert.That(end).IsTrue();
     }
 
     [Test]
