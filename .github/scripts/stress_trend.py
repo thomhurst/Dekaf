@@ -671,7 +671,7 @@ def _reconstructed_ordered_control_value(run, lane, metric):
 
 
 def _limit_observations_per_identity(runs):
-    """Keep recent observations and clean metric baselines per configuration."""
+    """Keep recent observations and clean metric baselines per configuration and host class."""
     seen_counts = {}
     retained_baseline_counts = {}
     retained_runs = []
@@ -679,7 +679,9 @@ def _limit_observations_per_identity(runs):
     for run in reversed(runs):
         retained_results = []
         for observation in reversed(run.get("results", [])):
-            key = _identity(observation)
+            # Keep each class's last warnings as well as its clean baseline.
+            # Run order still gives intra-run checks the latest result across classes.
+            key = (_identity(observation), observation.get("hostCpu"))
             seen_count = seen_counts.get(key, 0)
             seen_counts[key] = seen_count + 1
 
@@ -852,7 +854,7 @@ def evaluate_and_update(history, current_results, run_started_at):
         # its own peak, not an absolute level, so a repeated breach counts
         # across host classes.
         prior_any_host = (
-            prior if host_runs is baseline_runs
+            prior if host_cpu is None
             else _matching_observations(baseline_runs, result)
         )
         observation = _identity_record(result)
@@ -1098,8 +1100,9 @@ def format_markdown(evaluations):
         "",
         (
             f"Current metrics and paired Dekaf/Confluent ratios are compared with up to "
-            f"{HISTORY_LIMIT} matching runs on the same host CPU class (model and L3 size; "
-            "intra-run slope and steady-state streaks span classes). "
+            f"{HISTORY_LIMIT} matching runs. Results with a recorded host use only "
+            "the same host CPU class (model and L3 size). Results without a recorded "
+            "host use unfiltered history. Intra-run slope and steady-state streaks span classes. "
             f"The noise band is trailing median ± max({MAD_MULTIPLIER:g}×MAD, "
             f"{RELATIVE_NOISE_FLOOR:.0%} of median); "
             "a second consecutive adverse excursion becomes a failure candidate."

@@ -1042,6 +1042,31 @@ class StressTrendTests(unittest.TestCase):
         self.assertEqual("insufficient-history", ratio["status"])
         self.assertEqual(0, ratio["baselineCount"])
 
+    def test_returning_host_keeps_clean_baselines_and_previous_regression(self):
+        history = {"version": 1, "runs": []}
+
+        def record(host, throughput, day):
+            return evaluate_and_update(
+                history,
+                [result(throughput, hostCpuModel=host),
+                 result(500.0, client="Confluent", hostCpuModel=host)],
+                f"2026-07-{day:02d}T02:00:00Z",
+            )
+
+        for day in range(1, 4):
+            _, history, _ = record("A", 1000.0, day)
+        _, history, _ = record("A", 800.0, 4)
+        for day in range(5, 5 + HISTORY_LIMIT):
+            _, history, _ = record("B", 1300.0, day)
+
+        evaluations, _, failed = record("A", 800.0, 5 + HISTORY_LIMIT)
+
+        for metric in ("messagesPerSecond", "messagesPerSecondControlRatio"):
+            evaluation = client_metric(evaluations, metric, "Dekaf")
+            self.assertEqual(3, evaluation["baselineCount"])
+            self.assertEqual("regression", evaluation["status"])
+        self.assertTrue(failed)
+
     def test_same_host_cpu_class_history_still_gates(self):
         host = {"hostCpuModel": "AMD Ryzen 9 7950X3D 16-Core Processor", "hostL3CacheSize": "32768K"}
         label = "AMD Ryzen 9 7950X3D 16-Core Processor (L3 32768K)"
