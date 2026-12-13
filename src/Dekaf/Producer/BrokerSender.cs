@@ -3309,6 +3309,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 fromCarryOver,
                 out int normalBatchRequestBodySize))
         {
+            // A smaller batch could still fit the remaining bytes. Reserve this partition
+            // for the rest of the pass so it cannot overtake the head before sequencing.
+            if (coalescedCount < coalescedBatches.Length)
+            {
+                coalescedPartitions.Add(batch.TopicPartition);
+            }
+
             return;
         }
 

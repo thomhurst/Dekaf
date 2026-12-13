@@ -1398,6 +1398,43 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CoalesceBatch_OverBudgetHead_BlocksOnlyItsPartition(bool fromCarryOver)
+    {
+        const string Topic = "test-topic";
+        int small = ProduceRequestSizeCalculator.GetConservativeSingleBatchRequestBodySize(null, Topic, 100);
+        ProducerOptions options = CreateOptions(maxRequestSize: 2 * small, connectionsPerBroker: 3);
+        await using var accumulator = new RecordAccumulator(options);
+        await using BrokerSender sender = CreateSender(Substitute.For<IConnectionPool>(), options, accumulator, static (_, _, _, _, _) =>
+        {
+        });
+        var batches = new ReadyBatch[4];
+        int[] generations = new int[4];
+        int count = 0;
+        var partitions = new HashSet<TopicPartition>();
+        var carry = new BrokerSender.PartitionCarryOver();
+        ReadyBatch first = CreateMinimalBatch(Topic, 0);
+        ReadyBatch head = CreateMinimalBatch(Topic, 1);
+        head.SetEncodedSize(150);
+        ReadyBatch tail = CreateMinimalBatch(Topic, 1);
+        ReadyBatch sibling = CreateMinimalBatch(Topic, 2);
+
+        // The remaining space fits the tail or the sibling. The head fits only a fresh request.
+        InvokeCoalesceBatch(sender, first, batches, generations, ref count, partitions, carry);
+        InvokeCoalesceBatch(sender, head, batches, generations, ref count, partitions, carry, fromCarryOver: fromCarryOver);
+        InvokeCoalesceBatch(sender, tail, batches, generations, ref count, partitions, carry);
+        InvokeCoalesceBatch(sender, sibling, batches, generations, ref count, partitions, carry);
+
+        await Assert.That(count).IsEqualTo(2);
+        await Assert.That(batches[1]).IsSameReferenceAs(sibling);
+        await Assert.That(carry.Count).IsEqualTo(2);
+        List<BrokerSender.BatchReference> queued = carry.Partitions[head.TopicPartition];
+        await Assert.That(queued[0].Batch).IsSameReferenceAs(head);
+        await Assert.That(queued[1].Batch).IsSameReferenceAs(tail);
+    }
+
+    [Test]
     public async Task CoalesceBatch_SeparateDrainPasses_RespectsMaxRequestSizeBudget()
     {
         const string Topic = "test-topic";
@@ -1448,7 +1485,7 @@ public sealed class BrokerSenderMuteOrderingTests : ScriptedProduceResponseFixtu
             await Assert.That(coalescedCount).IsEqualTo(1);
             await Assert.That(coalescedBatches[0]).IsSameReferenceAs(firstBatch);
             await Assert.That(GetCarryOverCount(carryOver)).IsEqualTo(1);
-            await Assert.That(coalescedPartitions.Contains(secondBatch.TopicPartition)).IsFalse();
+            await Assert.That(coalescedPartitions.Contains(secondBatch.TopicPartition)).IsTrue();
         }
         finally
         {

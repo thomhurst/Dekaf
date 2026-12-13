@@ -1,5 +1,6 @@
 using Dekaf.Consumer;
 using Dekaf.Producer;
+using CK = Confluent.Kafka;
 
 namespace Dekaf.Tests.Integration;
 
@@ -77,21 +78,22 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
         await Assert.That(storedRecords).IsEqualTo((long)messageCount)
             .Because("idempotent production writes each record exactly once");
 
-        var lastKeyByPartition = new Dictionary<int, int>();
+        var lastKeyByPartition = new Dictionary<int, (long Offset, int Key)>();
         var seen = new HashSet<int>();
         long consumed = 0;
-        int outOfOrder = 0;
+        string? violation = null;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cts.Token))
         {
             int key = int.Parse(record.Key!, System.Globalization.CultureInfo.InvariantCulture);
-            if (lastKeyByPartition.TryGetValue(record.Partition, out int last) && key <= last)
+            if (lastKeyByPartition.TryGetValue(record.Partition, out (long Offset, int Key) last) && key <= last.Key && violation is null)
             {
-                outOfOrder++;
+                violation = $"Partition {record.Partition}, Dekaf offset/key {last.Offset}/{last.Key} then {record.Offset}/{key}. "
+                    + ReadStoredPair(topic, record.Partition, last.Offset, record.Offset);
             }
 
-            lastKeyByPartition[record.Partition] = key;
+            lastKeyByPartition[record.Partition] = (record.Offset, key);
             seen.Add(key);
             if (++consumed >= storedRecords)
             {
@@ -101,7 +103,35 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
 
         await Assert.That(consumed).IsEqualTo(storedRecords);
         await Assert.That(seen.Count).IsEqualTo(messageCount);
-        await Assert.That(outOfOrder).IsEqualTo(0)
+        await Assert.That(violation).IsNull()
             .Because("idempotent production keeps per-partition order and writes no duplicates");
+    }
+
+    private string ReadStoredPair(string topic, int partition, long previous, long current)
+    {
+        try
+        {
+            using CK.IConsumer<string, CK.Ignore> reader = new CK.ConsumerBuilder<string, CK.Ignore>(new CK.ConsumerConfig
+            {
+                BootstrapServers = KafkaContainer.BootstrapServers,
+                GroupId = $"verify-order-{Guid.NewGuid():N}",
+                EnableAutoCommit = false,
+                AutoOffsetReset = CK.AutoOffsetReset.Error
+            }).Build();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            reader.Assign(new CK.TopicPartitionOffset(topic, new CK.Partition(partition), new CK.Offset(Math.Min(previous, current))));
+            CK.ConsumeResult<string, CK.Ignore> first = reader.Consume(timeout.Token);
+            CK.ConsumeResult<string, CK.Ignore> last = first;
+            while (last.Offset.Value < Math.Max(previous, current))
+            {
+                last = reader.Consume(timeout.Token);
+            }
+
+            return $"Confluent in log order (offset/key) {first.Offset.Value}/{first.Message.Key} then {last.Offset.Value}/{last.Message.Key}.";
+        }
+        catch (Exception ex)
+        {
+            return $"Independent read failed with {ex.Message}";
+        }
     }
 }
