@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Dekaf.Consumer;
 using Dekaf.Protocol;
 using Dekaf.Protocol.Messages;
@@ -12,152 +13,149 @@ public sealed partial class ConsumerCoordinatorKip848Tests
 {
     [Test]
     [Timeout(10_000)]
-    public async Task ConsumerProtocol_HeartbeatCallbackFailure_RequestsRejoin(CancellationToken cancellationToken)
+    public async Task ConsumerProtocol_HeartbeatRevocation_IsDeliveredByTheNextReadOnly(
+        CancellationToken cancellationToken)
     {
         var script = new HeartbeatScript(this);
-        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
-        int failNextRevocation = 1;
-        listener.OnPartitionsRevokedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Interlocked.Exchange(ref failNextRevocation, 0) == 1
-                // Ordinary listener exceptions are logged and suppressed. Unexpected cancellation
-                // escapes the listener wrapper and must reach the heartbeat's recovery path.
-                ? ValueTask.FromException(new OperationCanceledException("callback failed"))
-                : ValueTask.CompletedTask);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
         await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
+        calls.Clear();
+        int queued = 0;
+        SetQueuedNotification(coordinator, () => Interlocked.Increment(ref queued));
+
+        // The heartbeat revokes p1 and asks the owner to wake its read; it runs no callback.
         script.Respond = (_, _) => Joined("member-1", 6, CreateAssignment(s_testTopicId, 0));
+        await InvokeSteadyConsumerGroupHeartbeatOnlyAsync(coordinator);
+        await Assert.That(calls).IsEmpty();
+        await Assert.That(Volatile.Read(ref queued)).IsEqualTo(1);
 
-        await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
-        await Assert.That(GetPrivateField<object?>(coordinator, "_heartbeatCallbackFailure")).IsNotNull();
-        SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
-        await InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, cancellationToken).WaitAsync(cancellationToken);
+        // Further heartbeats keep reporting the previous ownership until a read delivers it.
+        await InvokeSteadyConsumerGroupHeartbeatOnlyAsync(coordinator);
+        await Assert.That(calls).IsEmpty();
+        ConsumerGroupHeartbeatRequest beforeRead;
+        lock (script.Requests)
+        {
+            beforeRead = script.Requests[^1];
+        }
 
-        await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
-        await Assert.That(GetPrivateField<int>(coordinator, "_coordinatorId")).IsEqualTo(-1);
-        await Assert.That(GetPrivateField<string?>(coordinator, "_lastHeartbeatFailure")).IsEqualTo("callback failed");
-        await Assert.That(GetPrivateField<object?>(coordinator, "_heartbeatCallbackFailure")).IsNull();
+        if (beforeRead.TopicPartitions is { } owned)
+        {
+            await Assert.That(owned.Single().Partitions).IsEquivalentTo([0, 1]);
+        }
 
-        script.Respond = (_, _) => Joined("member-2", 1, CreateAssignment(s_testTopicId, 1));
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
-        await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
-        await Assert.That(coordinator.MemberId).IsEqualTo("member-2");
-        await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("test-topic", 1)]);
+        await Assert.That(string.Join(" | ", calls)).IsEqualTo("revoked:test-topic-1");
+
+        await InvokeSteadyConsumerGroupHeartbeatOnlyAsync(coordinator);
+        ConsumerGroupHeartbeatRequest afterRead;
+        lock (script.Requests)
+        {
+            afterRead = script.Requests[^1];
+        }
+
+        await Assert.That(afterRead.TopicPartitions!.Single().Partitions).IsEquivalentTo([0]);
     }
 
     [Test]
     [Timeout(10_000)]
-    public async Task ConsumerProtocol_HeartbeatCallbackFailure_FromOldMembership_IsIgnored(
+    public async Task ConsumerProtocol_ListenerCancellationInRead_SurfacesAndIsRetriedByTheNextRead(
         CancellationToken cancellationToken)
     {
         var script = new HeartbeatScript(this);
         IRebalanceListener listener = Substitute.For<IRebalanceListener>();
         int failNextRevocation = 1;
+        int revocations = 0;
         listener.OnPartitionsRevokedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
-            .Returns(_ => Interlocked.Exchange(ref failNextRevocation, 0) == 1
-                ? ValueTask.FromException(new OperationCanceledException("old callback failed"))
-                : ValueTask.CompletedTask);
+            .Returns(_ =>
+            {
+                Interlocked.Increment(ref revocations);
+                // Ordinary listener exceptions are logged and suppressed. Unexpected cancellation
+                // escapes the listener wrapper and reaches the read that delivers the callback.
+                return Interlocked.Exchange(ref failNextRevocation, 0) == 1
+                    ? ValueTask.FromException(new OperationCanceledException("callback failed"))
+                    : ValueTask.CompletedTask;
+            });
         await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
         script.Respond = (_, _) => Joined("member-1", 6, CreateAssignment(s_testTopicId, 0));
-        await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator);
-        await Assert.That(GetPrivateField<object?>(coordinator, "_heartbeatCallbackFailure")).IsNotNull();
+        await InvokeSteadyConsumerGroupHeartbeatOnlyAsync(coordinator);
 
-        // A foreground fence replaces the membership before the heartbeat observes its failure.
-        await InvokePartitionsLostAsync(coordinator, coordinator.Assignment.ToArray());
-        await Assert.That(GetPrivateField<object?>(coordinator, "_heartbeatCallbackFailure")).IsNotNull();
-        script.Respond = (_, _) => Joined("member-2", 1, CreateAssignment(s_testTopicId, 1));
+        await Assert.That(async () => await coordinator.EnsureActiveGroupAsync(
+                new HashSet<string> { "test-topic" }, cancellationToken))
+            .Throws<OperationCanceledException>();
+        await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
+
         await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
-        await coordinator.StopHeartbeatAsync();
+        await Assert.That(Volatile.Read(ref revocations)).IsEqualTo(2);
+        await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
+        await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("test-topic", 0)]);
+    }
 
-        // A successful heartbeat proves the stale failure did not terminate the replacement loop.
-        var heartbeatSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        script.Respond = (_, _) =>
+    [Test]
+    [Timeout(10_000)]
+    public async Task ConsumerProtocol_ReadCompletingAReconciliation_WakesTheHeartbeatToAcknowledgeIt(
+        CancellationToken cancellationToken)
+    {
+        var script = new HeartbeatScript(this);
+        (IRebalanceListener listener, List<string> calls) = CreateRecordingListener();
+        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
+        calls.Clear();
+        var acknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int stage = 0;
+        script.Respond = (_, request) =>
         {
-            heartbeatSent.TrySetResult();
-            return Joined("member-2", 1, CreateAssignment(s_testTopicId, 1));
+            if (Volatile.Read(ref stage) == 1 &&
+                request.TopicPartitions is [{ Partitions: [0] }])
+            {
+                acknowledged.TrySetResult();
+            }
+
+            // The first heartbeat revokes p1; the broker sends the assignment only once.
+            ConsumerGroupHeartbeatAssignment? assignment =
+                Interlocked.CompareExchange(ref stage, 1, 0) == 0 ? CreateAssignment(s_testTopicId, 0) : null;
+            return ValueTask.FromResult(new ConsumerGroupHeartbeatResponse
+            {
+                ErrorCode = ErrorCode.None,
+                MemberId = "member-1",
+                MemberEpoch = 6,
+                // Far longer than the test: only the read's wake can bring the next heartbeat.
+                HeartbeatIntervalMs = 60_000,
+                Assignment = assignment
+            });
         };
         using var loopStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
         Task loop = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, loopStop.Token);
         try
         {
-            await Task.WhenAny(heartbeatSent.Task, loop).WaitAsync(cancellationToken);
-            await Assert.That(heartbeatSent.Task.IsCompleted).IsTrue();
-            await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Stable);
-            await Assert.That(coordinator.MemberId).IsEqualTo("member-2");
-            await Assert.That(GetPrivateField<string?>(coordinator, "_lastHeartbeatFailure")).IsNull();
-            await Assert.That(GetPrivateField<object?>(coordinator, "_heartbeatCallbackFailure")).IsNull();
+            while (!HasQueuedCallbacks(coordinator))
+            {
+                await Task.Delay(1, cancellationToken);
+            }
+
+            await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
+            await acknowledged.Task.WaitAsync(cancellationToken);
+            await Assert.That(string.Join(" | ", calls)).IsEqualTo("revoked:test-topic-1");
         }
         finally
         {
             await loopStop.CancelAsync();
-            await loop.WaitAsync(cancellationToken);
+            await loop.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None)
+                .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
-    [Test]
-    [Timeout(15_000)]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task ConsumerProtocol_StopHeartbeat_BoundsUncooperativeCallbackDrain(
-        bool cancelStop, CancellationToken cancellationToken)
+    private static bool HasQueuedCallbacks(ConsumerCoordinator coordinator)
     {
-        var script = new HeartbeatScript(this);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        IRebalanceListener listener = Substitute.For<IRebalanceListener>();
-        listener.OnPartitionsRevokedAsync(Arg.Any<IEnumerable<TopicPartition>>(), Arg.Any<CancellationToken>())
-            .Returns(call => new ValueTask(BlockAsync(call.Arg<CancellationToken>())));
-        await using ConsumerCoordinator coordinator = await JoinAsync(script, listener);
-        script.Respond = (_, _) => Joined("member-1", 6, CreateAssignment(s_testTopicId, 0));
-        SetPrivateField(coordinator, "_heartbeatIntervalMs", 1);
-        await (ValueTask)typeof(ConsumerCoordinator).GetMethod(
-            "StartConsumerProtocolHeartbeatAsync",
-            BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(coordinator, null)!;
-        try
-        {
-            await entered.Task.WaitAsync(cancellationToken);
-            Task heartbeat = GetPrivateField<Task>(coordinator, "_heartbeatTask");
-            using var stopCancellation = new CancellationTokenSource();
-            Task stop = coordinator.StopHeartbeatAsyncCore(stopCancellation.Token).AsTask();
-            await cancelled.Task.WaitAsync(cancellationToken);
-            await Assert.That(stop.IsCompleted).IsFalse();
-            if (cancelStop)
-            {
-                await stopCancellation.CancelAsync();
-            }
+        return (bool)typeof(ConsumerCoordinator)
+            .GetMethod("HasQueuedRebalanceCallbacks", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(coordinator, null)!;
+    }
 
-            await stop.WaitAsync(cancellationToken);
-            await heartbeat.WaitAsync(cancellationToken);
-
-            Task callbacks = GetPrivateField<Task>(coordinator, "_heartbeatRebalanceCallbacks");
-            await Assert.That(callbacks.IsCompleted).IsFalse();
-            SemaphoreSlim listenerLock = GetPrivateField<SemaphoreSlim>(coordinator, "_rebalanceListenerLock");
-            await Assert.That(listenerLock.CurrentCount).IsEqualTo(0);
-
-            release.TrySetResult();
-            await callbacks.WaitAsync(cancellationToken);
-            await Assert.That(listenerLock.CurrentCount).IsEqualTo(1);
-
-            // The interrupted drain resumes and another reconciliation can acquire the lock.
-            await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
-            script.Respond = (_, _) => Joined("member-1", 7, CreateAssignment(s_testTopicId, 1));
-            await InvokeSteadyConsumerGroupHeartbeatAsync(coordinator).AsTask().WaitAsync(cancellationToken);
-            await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("test-topic", 1)]);
-            await Assert.That(GetPrivateField<object?>(coordinator, "_heartbeatCallbackFailure")).IsNull();
-        }
-        finally
-        {
-            release.TrySetResult();
-            await coordinator.StopHeartbeatAsync();
-            await GetPrivateField<Task>(coordinator, "_heartbeatRebalanceCallbacks").WaitAsync(cancellationToken);
-        }
-
-        async Task BlockAsync(CancellationToken token)
-        {
-            using CancellationTokenRegistration registration = token.Register(() => cancelled.TrySetResult());
-            entered.TrySetResult();
-            await release.Task;
-        }
+    private static void SetQueuedNotification(ConsumerCoordinator coordinator, Action notification)
+    {
+        typeof(ConsumerCoordinator)
+            .GetField("<RebalanceCallbacksQueued>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(coordinator, notification);
     }
 
     [Test]
@@ -257,9 +255,14 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             TelemetryMetricCollector = telemetry
         };
+        var stopReading = new StrongBox<bool>();
+        Task reader = Task.CompletedTask;
         try
         {
             await coordinator.EnsureActiveGroupAsync(new HashSet<string> { "test-topic" }, cancellationToken);
+            // The application's consume loop: its reads deliver what the heartbeat queues, and a
+            // blocked callback blocks only the read, never the heartbeat.
+            reader = Task.Run(() => ReadUntilStoppedAsync(coordinator, stopReading, cancellationToken), cancellationToken);
             await revoked.Task.WaitAsync(cancellationToken);
             await duringCallback.Task.WaitAsync(cancellationToken);
             foreach (ConsumerGroupHeartbeatRequest request in duringRevocation.ToArray())
@@ -277,8 +280,9 @@ public sealed partial class ConsumerCoordinatorKip848Tests
             await acknowledged.Task.WaitAsync(cancellationToken);
             await Assert.That(coordinator.Assignment).IsEquivalentTo([new TopicPartition("test-topic", newerTarget ? 1 : 0)]);
             // A heartbeat reports the new ownership as soon as the reconciliation completes, before
-            // the callback worker records the rebalance metric, so drain the worker first.
-            await GetPrivateField<Task>(coordinator, "_heartbeatRebalanceCallbacks").WaitAsync(cancellationToken);
+            // the read records the rebalance metric, so let the read finish first.
+            stopReading.Value = true;
+            await reader.WaitAsync(cancellationToken);
             IReadOnlyList<ClientTelemetryMetric> metrics = telemetry.Collect(new ClientTelemetrySubscription(
                 Guid.NewGuid(), 1, 0, 1000, 10000, false, [rebalancePrefix])).Metrics;
             double average = metrics.Single(metric => metric.Name == rebalancePrefix + "avg").Value;
@@ -293,6 +297,22 @@ public sealed partial class ConsumerCoordinatorKip848Tests
         {
             release.TrySetResult();
             synchronousRelease.Set();
+            stopReading.Value = true;
+            await reader.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    /// <summary>Reads (delivers queued callbacks) the way a consume loop does, until stopped.</summary>
+    private static async Task ReadUntilStoppedAsync(
+        ConsumerCoordinator coordinator,
+        StrongBox<bool> stop,
+        CancellationToken cancellationToken)
+    {
+        var topics = new HashSet<string> { "test-topic" };
+        while (!Volatile.Read(ref stop.Value))
+        {
+            await coordinator.EnsureActiveGroupAsync(topics, cancellationToken);
+            await Task.Delay(1, cancellationToken);
         }
     }
 

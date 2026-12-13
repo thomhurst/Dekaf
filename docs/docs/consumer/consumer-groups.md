@@ -152,7 +152,7 @@ Callback semantics:
 | --- | --- | --- |
 | `OnPartitionsAssignedAsync` | After the group assigns partitions to this consumer. | Initialize partition-scoped state before records are processed. |
 | `OnPartitionsRevokedAsync` | During cooperative rebalance before ownership is transferred. | Commit only offsets for records that have completed processing, then dispose partition-scoped state. |
-| `OnPartitionsLostAsync` | After ownership was lost involuntarily: the max poll interval expired, or the coordinator fenced the member (fenced member epoch or unknown member, for example after its session expired during a coordinator outage). Fires before the partitions of the next assignment are reported as assigned. | Do not commit offsets for lost partitions unless your application has a separate ownership guarantee. Until the consumer rejoins the group or switches to manual assignment, `CommitAsync(offsets)` throws `GroupException` with `FencedMemberEpoch`, and `CommitAsync()` returns without an error and commits nothing, because the stored offsets were discarded. The consumer rejoins when it reads again. See [Handle rebalances](offset-management.md#best-practices). |
+| `OnPartitionsLostAsync` | After ownership was lost involuntarily: the max poll interval expired, or the coordinator fenced the member (fenced member epoch or unknown member, for example after its session expired during a coordinator outage). Fires in the next read, before the partitions of the next assignment are reported as assigned. | Do not commit offsets for lost partitions unless your application has a separate ownership guarantee. Until the consumer rejoins the group or switches to manual assignment, `CommitAsync(offsets)` throws `GroupException` with `FencedMemberEpoch`, and `CommitAsync()` returns without an error and commits nothing, because the stored offsets were discarded. The consumer rejoins when it reads again. See [Handle rebalances](offset-management.md#best-practices). |
 | `OnPartitionsStoppedAsync` | During graceful `CloseAsync` or `DisposeAsync`, after heartbeat, leader-refresh, auto-commit, and prefetch tasks stop and before final auto-commit, `LeaveGroup`, assignment cleanup, and resource disposal. | Drain local work if needed, commit completed offsets, then release resources. |
 
 Non-cancellation callback exceptions are logged and suppressed. While the consumer
@@ -227,10 +227,40 @@ ownership's pause and position are cleared, the callback's are kept. Until the
 consumer initializes the partition, `GetPosition` in that callback returns the seek it
 made, or `null`.
 
-#### Calls from a callback during a read
+#### When callbacks run
 
-A callback can run on a background task while your application reads or processes a record.
-Every `IRebalanceConsumer` call is safe then:
+Rebalance callbacks run inside a read (`ConsumeAsync`, `ConsumeOneAsync` and the other consume
+methods), on the task that calls it. Confluent.Kafka runs its handlers inside `Consume()` and the
+Java client runs its listener inside `poll()`, so the threading is the same. A callback becomes due
+when the group changes the assignment or the consumer loses its partitions. The read that is
+waiting for records at that moment delivers it, or else the next read your application starts. A
+callback never runs while your code is between two reads, so a loop that keeps per-partition state
+needs no lock against its callbacks.
+
+- With `await foreach` over `ConsumeAsync`, "between reads" is your loop body. The read delivers
+  callbacks before it fetches its next batch of records, never while your code handles a record.
+  Records that a batch still holds for a revoked partition are dropped, not returned.
+- A read that starts after `OnPartitionsRevokedAsync` returns never returns a record of a revoked
+  partition.
+- Slow processing delays the rebalance, as it does with the other clients: a revocation completes
+  only when your application reads again. The consumer keeps heartbeating in the meantime and
+  keeps reporting the partitions it still owns. `RebalanceTimeoutMs` limits how long the group waits
+  for the revocation, and `MaxPollIntervalMs` limits the time between reads. Keep the work per
+  record short, or hand it to workers ([`RunPartitionedAsync`](./partitioned-processing-api.md)
+  does this), so revocations complete promptly.
+- A callback cannot interrupt your loop. To stop work that is in progress for a partition when it
+  is revoked, check for the revocation in the loop itself.
+
+A few calls deliver callbacks outside a read. `Unsubscribe`, and `Assign` or `IncrementalAssign`
+when they end group membership, run `OnPartitionsRevokedAsync` in the background, as their
+documentation describes. `CloseAsync` and `DisposeAsync` deliver pending callbacks and
+`OnPartitionsStoppedAsync` while they run. `GetCommittedOffsetsAsync` delivers the callbacks of a
+rejoin it has to make inside its own call.
+
+#### Calls from a callback
+
+A callback runs inside a read, or in the background after `Unsubscribe`. Every
+`IRebalanceConsumer` call is safe in either case:
 
 - `CommitAsync()` commits the offsets that are already stored. It does not include a record that
   your application is still processing, or the records of a fetch that it has only partly read. It

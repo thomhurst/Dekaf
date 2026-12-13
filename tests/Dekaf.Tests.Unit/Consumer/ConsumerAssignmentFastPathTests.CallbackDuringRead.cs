@@ -7,8 +7,8 @@ using Dekaf.Protocol.Records;
 namespace Dekaf.Tests.Unit.Consumer;
 
 /// <summary>
-/// A rebalance callback can run on a background task while the application reads or processes a
-/// record. Its calls must leave the queues of fetched records, which the read owns, untouched.
+/// A rebalance callback runs inside a read, or in the background after Unsubscribe. Its calls must
+/// leave the queues of fetched records, which the read owns, untouched.
 /// </summary>
 public sealed partial class ConsumerAssignmentFastPathTests
 {

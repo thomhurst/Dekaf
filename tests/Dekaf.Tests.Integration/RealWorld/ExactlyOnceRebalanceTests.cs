@@ -6,7 +6,9 @@ namespace Dekaf.Tests.Integration.RealWorld;
 
 /// <summary>
 /// A partition moves to another consumer while the first one processes its records. Covers the
-/// ownership rule of the exactly-once examples in docs/docs/producer/transactions.md.
+/// ownership rule of the exactly-once examples in docs/docs/producer/transactions.md. A revocation
+/// waits for the consumer's next read, so a partition moves during processing only when the
+/// consumer loses it; these tests lose it by letting processing outlast the max poll interval.
 /// </summary>
 [Category("Transaction")]
 [SupportsKafka(400)]
@@ -16,25 +18,42 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
 
     private static readonly string[] s_expectedOutput = ["V0", "V1", "V2"];
 
+    // Long enough for the first read and its processing, short enough to expire while a test waits.
+    private static readonly TimeSpan s_shortMaxPollInterval = TimeSpan.FromSeconds(3);
+
     /// <summary>
-    /// Why the guide needs the rule: the broker checks the member and its epoch, not which partitions
-    /// the member owns, so metadata read after the rebalance commits the revoked partition's records.
+    /// Why the guide needs the rule, and why it rules out a batch that spans reads: the broker checks
+    /// the member and its epoch, not which partitions the member owns. A revocation that a read
+    /// delivers while the batch fills moves the partition, and the metadata read afterwards is
+    /// current, so the commit for the revoked partition's records is accepted.
     /// </summary>
     [Test]
-    public async Task MetadataReadAfterRevocation_WithoutOwnershipCheck_CommitsDuplicateOutput()
+    public async Task BatchSpanningARevocation_WithoutOwnershipCheck_CommitsDuplicateOutput()
     {
         await using Scenario scenario = await StartScenarioAsync();
-
-        await foreach (IReadOnlyList<ConsumeResult<string, string>> batch in scenario.Consumer.ConsumeAsync(scenario.Token).Batch(MessageCount))
+        await using IAsyncEnumerator<ConsumeResult<string, string>> reads =
+            scenario.Consumer.ConsumeAsync(scenario.Token).GetAsyncEnumerator(scenario.Token);
+        var batch = new List<ConsumeResult<string, string>>();
+        while (batch.Count < MessageCount)
         {
-            await using ITransaction<string, string> transaction = scenario.Producer.BeginTransaction();
+            await Assert.That(await reads.MoveNextAsync()).IsTrue();
+            batch.Add(reads.Current);
+        }
+
+        // The batch waits for one more record. The read waiting for it delivers the revocation, the
+        // second consumer commits the input, and a filler record then completes the batch.
+        Task<bool> filling = reads.MoveNextAsync().AsTask();
+        await scenario.MovePartitionAsync();
+        await scenario.ProduceFillerAsync();
+        await Assert.That(await filling).IsTrue();
+
+        await using (ITransaction<string, string> transaction = scenario.Producer.BeginTransaction())
+        {
             foreach (ConsumeResult<string, string> message in batch)
             {
                 await transaction.ProduceAsync(
                     scenario.OutputTopic, message.Key, message.Value.ToUpperInvariant(), scenario.Token);
             }
-
-            await scenario.MovePartitionAsync();
 
             ConsumeResult<string, string> last = batch[^1];
             await transaction.SendOffsetsToTransactionAsync(
@@ -42,7 +61,6 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
                 scenario.Consumer.ConsumerGroupMetadata!,
                 scenario.Token);
             await transaction.CommitAsync(scenario.Token);
-            break;
         }
 
         List<string> output = await scenario.ReadCommittedOutputAsync();
@@ -50,9 +68,9 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
     }
 
     [Test]
-    public async Task GuideLoop_PartitionRevokedDuringProcessing_DoesNotCommit()
+    public async Task GuideLoop_PartitionLostDuringProcessing_DoesNotCommit()
     {
-        await using Scenario scenario = await StartScenarioAsync();
+        await using Scenario scenario = await StartScenarioAsync(s_shortMaxPollInterval);
 
         await foreach (ConsumeBatch<string, string> batch in scenario.Consumer.ConsumeBatchAsync(scenario.Token))
         {
@@ -62,58 +80,10 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
                 batch,
                 scenario.OutputTopic,
                 scenario.Token,
-                afterProcessing: _ => scenario.MovePartitionAsync());
+                afterProcessing: _ => scenario.LosePartitionAsync());
 
             await Assert.That(committed).IsEqualTo(0);
             await Assert.That(failures).IsEmpty();
-            break;
-        }
-
-        List<string> output = await scenario.ReadCommittedOutputAsync();
-        await Assert.That(output).IsEquivalentTo(s_expectedOutput);
-    }
-
-    /// <summary>
-    /// The partition comes back before the check, so the first consumer owns it again, but not the
-    /// records it read earlier. A retry must not commit them either, whether the partition moved before
-    /// the failure or after it.
-    /// </summary>
-    [Test]
-    [Arguments(0, null)]
-    [Arguments(0, 0)]
-    [Arguments(1, 0)]
-    public async Task GuideLoop_PartitionRevokedAndReturned_DoesNotCommitOrMoveBack(int moveOnAttempt, int? failOnAttempt)
-    {
-        await using Scenario scenario = await StartScenarioAsync();
-
-        await foreach (ConsumeBatch<string, string> batch in scenario.Consumer.ConsumeBatchAsync(scenario.Token))
-        {
-            TopicPartition partition = batch.TopicPartition;
-            (int committed, IReadOnlyList<Exception> failures) = await TransactionsGuideLoop.ProcessAsync(
-                scenario.Consumer,
-                scenario.Producer,
-                batch,
-                scenario.OutputTopic,
-                scenario.Token,
-                afterProcessing: async attempt =>
-                {
-                    if (attempt == moveOnAttempt)
-                    {
-                        await scenario.MovePartitionAsync();
-                        await scenario.ReturnPartitionAsync();
-                    }
-
-                    if (attempt == failOnAttempt)
-                    {
-                        throw new IOException("Injected processing failure");
-                    }
-                });
-
-            await Assert.That(committed).IsEqualTo(0);
-            await Assert.That(failures).Count().IsEqualTo(failOnAttempt is null ? 0 : 1);
-            await Assert.That(failures.All(static failure => failure is IOException)).IsTrue();
-            // Moving back to the batch would set the position to offset 0.
-            await Assert.That(scenario.Consumer.Positions.GetPosition(partition)).IsNotEqualTo(0L);
             break;
         }
 
@@ -126,9 +96,9 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
     /// check before each retry. Otherwise it stays on a batch that another consumer has committed.
     /// </summary>
     [Test]
-    public async Task GuideLoop_PartitionRevokedWhileProcessingKeepsFailing_StopsRetrying()
+    public async Task GuideLoop_PartitionLostWhileProcessingKeepsFailing_StopsRetrying()
     {
-        await using Scenario scenario = await StartScenarioAsync();
+        await using Scenario scenario = await StartScenarioAsync(s_shortMaxPollInterval);
 
         await foreach (ConsumeBatch<string, string> batch in scenario.Consumer.ConsumeBatchAsync(scenario.Token))
         {
@@ -143,7 +113,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
                     // The first retry runs because the partition has not moved yet.
                     if (attempt == 1)
                     {
-                        await scenario.MovePartitionAsync();
+                        await scenario.LosePartitionAsync();
                     }
 
                     throw new IOException("Injected processing failure");
@@ -161,12 +131,13 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
 
     /// <summary>
     /// The metadata is read before the ownership check, so a partition that moves after the check
-    /// leaves the transaction with an old epoch, which the broker rejects. The retry then sees the move.
+    /// leaves the transaction with the membership it lost, which the broker rejects. The retry then
+    /// sees the move.
     /// </summary>
     [Test]
-    public async Task GuideLoop_PartitionRevokedAfterOwnershipCheck_BrokerRejectsOffsets()
+    public async Task GuideLoop_PartitionLostAfterOwnershipCheck_BrokerRejectsOffsets()
     {
-        await using Scenario scenario = await StartScenarioAsync();
+        await using Scenario scenario = await StartScenarioAsync(s_shortMaxPollInterval);
 
         await foreach (ConsumeBatch<string, string> batch in scenario.Consumer.ConsumeBatchAsync(scenario.Token))
         {
@@ -176,7 +147,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
                 batch,
                 scenario.OutputTopic,
                 scenario.Token,
-                afterOwnershipCheck: _ => scenario.MovePartitionAsync());
+                afterOwnershipCheck: _ => scenario.LosePartitionAsync());
 
             await Assert.That(committed).IsEqualTo(0);
             await Assert.That(failures).Count().IsEqualTo(1);
@@ -187,13 +158,13 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
         await Assert.That(output).IsEquivalentTo(s_expectedOutput);
     }
 
-    private async Task<Scenario> StartScenarioAsync()
+    private async Task<Scenario> StartScenarioAsync(TimeSpan? maxPollInterval = null)
     {
         string inputTopic = await KafkaContainer.CreateTestTopicAsync();
         string fillerTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
         string outputTopic = await KafkaContainer.CreateTestTopicAsync();
 
-        var scenario = new Scenario(KafkaContainer.BootstrapServers, inputTopic, outputTopic);
+        var scenario = new Scenario(KafkaContainer.BootstrapServers, inputTopic, outputTopic, maxPollInterval);
         try
         {
             await scenario.StartAsync(fillerTopic);
@@ -211,12 +182,16 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
     /// The second subscribes to the input topic only, so the broker can balance the group in one way:
     /// it moves the input partition to the second consumer.
     /// </summary>
-    private sealed class Scenario(string bootstrapServers, string inputTopic, string outputTopic) : IAsyncDisposable
+    private sealed class Scenario(
+        string bootstrapServers,
+        string inputTopic,
+        string outputTopic,
+        TimeSpan? maxPollInterval) : IAsyncDisposable
     {
         private readonly CancellationTokenSource _cts = new(TimeSpan.FromSeconds(90));
         private readonly string _groupId = $"eo-rebalance-{Guid.NewGuid():N}";
         private readonly List<IAsyncDisposable> _clients = [];
-        private IKafkaConsumer<string, string>? _secondConsumer;
+        private string _fillerTopic = null!;
 
         public CancellationToken Token => _cts.Token;
 
@@ -247,19 +222,51 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
             }
 
             Producer = await CreateTransactionalProducerAsync();
-            Consumer = await CreateConsumerAsync(_groupId);
+            Consumer = await CreateConsumerAsync(_groupId, maxPollInterval);
             Consumer.Subscribe(inputTopic, fillerTopic);
+            _fillerTopic = fillerTopic;
         }
 
         /// <summary>
         /// Moves the input partition to a second consumer, which processes and commits every record.
-        /// Returns when the first consumer has the epoch that follows the revocation.
+        /// The first consumer must be reading meanwhile: its read delivers the revocation. Returns when
+        /// the first consumer has the epoch that follows the revocation.
         /// </summary>
         public async Task MovePartitionAsync()
         {
             int epochBefore = Consumer.ConsumerGroupMetadata!.GenerationId;
+            await ProcessWithSecondConsumerAsync();
+            await WaitForEpochAfterAsync(epochBefore);
+        }
+
+        /// <summary>
+        /// Waits until the first consumer, which is not reading, exceeds its max poll interval and gives
+        /// the input partition up, then lets a second consumer process and commit every record.
+        /// </summary>
+        public async Task LosePartitionAsync()
+        {
+            var input = new TopicPartition(inputTopic, 0);
+            while (ConsumerInternals.CoordinatorAssignment(Consumer).Contains(input))
+            {
+                await Task.Delay(50, Token);
+            }
+
+            await ProcessWithSecondConsumerAsync();
+        }
+
+        /// <summary>Produces one record to the filler topic, which only the first consumer reads.</summary>
+        public async Task ProduceFillerAsync()
+        {
             IKafkaProducer<string, string> producer = await CreateTransactionalProducerAsync();
-            IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(_groupId);
+            await using ITransaction<string, string> transaction = producer.BeginTransaction();
+            await transaction.ProduceAsync(_fillerTopic, "filler", "filler", Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        private async Task ProcessWithSecondConsumerAsync()
+        {
+            IKafkaProducer<string, string> producer = await CreateTransactionalProducerAsync();
+            IKafkaConsumer<string, string> consumer = await CreateConsumerAsync(_groupId, maxPollInterval: null);
             consumer.Subscribe(inputTopic);
 
             int processed = 0;
@@ -273,19 +280,6 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
                     break;
                 }
             }
-
-            _secondConsumer = consumer;
-            await WaitForEpochAfterAsync(epochBefore);
-        }
-
-        /// <summary>
-        /// Closes the second consumer, so that the input partition returns to the first one.
-        /// </summary>
-        public async Task ReturnPartitionAsync()
-        {
-            int epochBefore = Consumer.ConsumerGroupMetadata!.GenerationId;
-            await _secondConsumer!.DisposeAsync();
-            await WaitForEpochAfterAsync(epochBefore);
         }
 
         public async Task<List<string>> ReadCommittedOutputAsync()
@@ -299,7 +293,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
                 await transaction.CommitAsync(Token);
             }
 
-            IKafkaConsumer<string, string> consumer = await CreateConsumerAsync($"{_groupId}-verify");
+            IKafkaConsumer<string, string> consumer = await CreateConsumerAsync($"{_groupId}-verify", maxPollInterval: null);
             consumer.Subscribe(outputTopic);
 
             var output = new List<string>();
@@ -347,17 +341,22 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
             return producer;
         }
 
-        private async Task<IKafkaConsumer<string, string>> CreateConsumerAsync(string groupId)
+        private async Task<IKafkaConsumer<string, string>> CreateConsumerAsync(string groupId, TimeSpan? maxPollInterval)
         {
-            IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
                 .WithBootstrapServers(bootstrapServers)
                 .WithGroupId(groupId)
                 .WithGroupRemoteAssignor("uniform")
                 .WithAutoOffsetReset(AutoOffsetReset.Earliest)
                 .WithOffsetCommitMode(OffsetCommitMode.Manual)
                 .WithIsolationLevel(IsolationLevel.ReadCommitted)
-                .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
-                .BuildAsync();
+                .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory());
+            if (maxPollInterval is { } interval)
+            {
+                builder = builder.WithMaxPollInterval(interval);
+            }
+
+            IKafkaConsumer<string, string> consumer = await builder.BuildAsync();
             _clients.Add(consumer);
             return consumer;
         }

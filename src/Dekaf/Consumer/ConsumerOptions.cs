@@ -1054,6 +1054,16 @@ public enum AutoOffsetReset
 /// or handle the failure inside the callback itself.
 /// </para>
 /// <para>
+/// Callbacks run inside a read (<c>ConsumeAsync</c>, <c>ConsumeOneAsync</c> and the other consume
+/// methods), on the task that calls it, as in Confluent.Kafka and the Java client. A callback that
+/// becomes due while the application handles a record waits until the application reads again, so
+/// it never runs concurrently with that code. A read that starts after
+/// <see cref="OnPartitionsRevokedAsync"/> returns never returns a record of a revoked partition.
+/// Slow processing delays a revocation; <see cref="ConsumerOptions.RebalanceTimeoutMs"/> bounds how
+/// long the group waits. <c>Unsubscribe</c> delivers its revocation in the background, and
+/// <c>CloseAsync</c> and <c>DisposeAsync</c> deliver pending callbacks while they run.
+/// </para>
+/// <para>
 /// A callback must not make the consumer rejoin its group (for example by polling after it has
 /// been fenced, or by fetching committed offsets that need a rejoin): such a call throws
 /// <see cref="InvalidOperationException"/>, because the rejoin's own callbacks would wait for

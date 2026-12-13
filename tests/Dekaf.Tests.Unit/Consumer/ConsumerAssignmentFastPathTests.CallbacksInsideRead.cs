@@ -1,0 +1,151 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text;
+using Dekaf.Consumer;
+using Dekaf.Protocol.Records;
+
+namespace Dekaf.Tests.Unit.Consumer;
+
+/// <summary>
+/// Rebalance callbacks run inside a read, as in librdkafka and the Java client: a callback that
+/// the heartbeat makes due while the application is between reads waits for its next read.
+/// </summary>
+public sealed partial class ConsumerAssignmentFastPathTests
+{
+    [Test]
+    public async Task HeartbeatRevocation_WhileApplicationIsBetweenReads_RunsOnlyInTheNextRead()
+    {
+        var listener = new CallbackListener();
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
+            listener,
+            AssignedResponse(1, 0, 1),
+            AssignedResponse(2, 0));
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        MarkInitialized(consumer);
+        InvokePrivate(consumer, "EnqueuePendingFetch", CreateFetch(s_partition0, baseOffset: 10));
+        InvokePrivate(consumer, "EnqueuePendingFetch", CreateFetch(s_partition1, baseOffset: 20));
+
+        bool insideRead = false;
+        var revocations = new List<(bool InsideRead, string Partitions)>();
+        listener.OnRevoked = partitions =>
+            revocations.Add((Volatile.Read(ref insideRead), string.Join(",", partitions.Select(static partition => partition.Partition))));
+
+        ConsumeResult<string, string>? first = await ReadAsync();
+        await Assert.That(first!.Value.Partition).IsEqualTo(0);
+        await Assert.That(first!.Value.Offset).IsEqualTo(10);
+
+        // The application is processing offset 10 when the heartbeat revokes p1.
+        await InvokeSteadyHeartbeatAsync(GetCoordinator(consumer));
+        await Assert.That(revocations).IsEmpty();
+
+        // Its next read delivers the revocation, before it returns a record.
+        ConsumeResult<string, string>? next = await ReadAsync();
+        await Assert.That(revocations).Count().IsEqualTo(1);
+        await Assert.That(revocations[0].InsideRead).IsTrue();
+        await Assert.That(revocations[0].Partitions).IsEqualTo("1");
+
+        // No read after the callback returns a record of the revoked partition.
+        await Assert.That(next!.Value.Partition).IsEqualTo(0);
+        await Assert.That(next!.Value.Offset).IsEqualTo(11);
+        await Assert.That(GetQueuedFetches(consumer).Any(static fetch => fetch.TopicPartition == s_partition1)).IsFalse();
+        for (long offset = 12; offset <= 13; offset++)
+        {
+            ConsumeResult<string, string>? result = await ReadAsync();
+            await Assert.That(result!.Value.Partition).IsEqualTo(0);
+            await Assert.That(result!.Value.Offset).IsEqualTo(offset);
+        }
+
+        await Assert.That(revocations).Count().IsEqualTo(1);
+
+        async Task<ConsumeResult<string, string>?> ReadAsync()
+        {
+            Volatile.Write(ref insideRead, true);
+            try
+            {
+                return await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(10));
+            }
+            finally
+            {
+                Volatile.Write(ref insideRead, false);
+            }
+        }
+    }
+
+    [Test]
+    public async Task PrefetchLoopSync_WithCallbacksQueued_DeliversNothingAndLeavesTheAssignment()
+    {
+        var listener = new CallbackListener();
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
+            listener,
+            AssignedResponse(1, 0),
+            AssignedResponse(2, 0, 1));
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        int assignedCallbacks = 0;
+        listener.OnAssigned = _ => Interlocked.Increment(ref assignedCallbacks);
+
+        // The heartbeat assigns p1: the callback waits for a read.
+        await InvokeSteadyHeartbeatAsync(coordinator);
+        await Assert.That(coordinator.AwaitsRead).IsTrue();
+
+        // The prefetch loop's sync neither delivers it nor joins.
+        await coordinator.EnsureActiveGroupAsync(
+            new HashSet<string> { "test-topic" },
+            null,
+            coordinator.SubscriptionGeneration,
+            deliverRebalanceCallbacks: false,
+            CancellationToken.None);
+        await Assert.That(Volatile.Read(ref assignedCallbacks)).IsEqualTo(0);
+        await Assert.That(consumer.Assignment).DoesNotContain(s_partition1);
+
+        // The read delivers it, then synchronizes the assignment.
+        await consumer.EnsureAssignmentAsync(CancellationToken.None);
+        await Assert.That(Volatile.Read(ref assignedCallbacks)).IsEqualTo(1);
+        await Assert.That(consumer.Assignment).Contains(s_partition1);
+        await Assert.That(coordinator.AwaitsRead).IsFalse();
+    }
+
+    private static void MarkInitialized(KafkaConsumer<string, string> consumer)
+    {
+        typeof(KafkaConsumer<string, string>)
+            .GetField("_initialized", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(consumer, true);
+    }
+
+    private static PendingFetchData CreateFetch(TopicPartition partition, long baseOffset)
+    {
+        return PendingFetchData.Create(
+            partition.Topic,
+            partition.Partition,
+            [
+                new RecordBatch
+                {
+                    BaseOffset = baseOffset,
+                    LastOffsetDelta = 3,
+                    Records = Enumerable.Range(0, 4)
+                        .Select(static delta => new Record
+                        {
+                            OffsetDelta = delta,
+                            IsKeyNull = true,
+                            Value = Encoding.UTF8.GetBytes($"value-{delta}")
+                        })
+                        .ToArray()
+                }
+            ]);
+    }
+
+    /// <summary>One steady heartbeat round trip, as the coordinator's heartbeat loop sends it.</summary>
+    private static async Task InvokeSteadyHeartbeatAsync(ConsumerCoordinator coordinator)
+    {
+        MethodInfo method = typeof(ConsumerCoordinator).GetMethod(
+            "SendConsumerGroupHeartbeatAsync",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        int coordinatorId = (int)typeof(ConsumerCoordinator)
+            .GetField("_coordinatorId", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(coordinator)!;
+        object result = method.Invoke(
+            coordinator,
+            [coordinatorId, false, true, new StrongBox<int>(), CancellationToken.None])!;
+        await (Task)result.GetType().GetMethod("AsTask")!.Invoke(result, null)!;
+    }
+}

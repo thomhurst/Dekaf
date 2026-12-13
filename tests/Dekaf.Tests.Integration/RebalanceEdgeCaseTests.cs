@@ -270,23 +270,15 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
 
         consumer2.Subscribe(topic);
 
-        // Consume with consumer2 to trigger the rebalance
-        using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        try
-        {
-            await consumer2.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            // May timeout if all messages already consumed
-        }
-
-        // Wait for rebalance to complete - poll until consumer 2 gets assigned
-        await WaitForConditionAsync(
+        // Both members read to drive the rebalance: consumer 1 releases partitions inside a read,
+        // and only then does the broker assign them to consumer 2.
+        using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        Task consumer2Assigned = ReadUntilAsync(
+            consumer2,
             () => listener2.AssignedCallCount >= 1,
-            timeout: TimeSpan.FromSeconds(15),
-            pollIntervalMs: 500,
-            description: "consumer 2 never received a partition assignment after consumer 1 left");
+            TimeSpan.FromSeconds(30),
+            cts2.Token);
+        await ReadUntilAsync(consumer1, consumer2Assigned, cts2.Token);
 
         // Verify the committed offsets are preserved by checking with a new consumer
         await using IKafkaConsumer<string, string> verifier = await Kafka.CreateConsumer<string, string>()
@@ -487,6 +479,9 @@ public sealed class RebalanceEdgeCaseTests(KafkaTestContainer kafka) : KafkaInte
                         break;
                     }
                 }
+
+                // Keep reading: consumer 1 releases partitions to consumer 2 inside a read.
+                await ReadUntilAsync(consumer1, () => listener2.AssignedCallCount >= 1, TimeSpan.FromSeconds(30), cts2.Token);
             }
             catch (OperationCanceledException) { }
         });

@@ -295,7 +295,10 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
             .BuildAsync();
         consumer.Subscribe(topic);
         await Assert.That(await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(60))).IsNotNull();
-        await listener.Lost.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+        // Exceed the max poll interval; the next read reports the loss.
+        await Task.Delay(TimeSpan.FromSeconds(9));
+        await ReadUntilAsync(consumer, listener.Lost.Task.WaitAsync(TimeSpan.FromSeconds(60)));
 
         if (incremental)
         {

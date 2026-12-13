@@ -53,13 +53,20 @@ public sealed class ConsumerHeartbeatCallbackIntegrationTests(KafkaTestContainer
             SessionTimeoutMs = 6000,
             RebalanceTimeoutMs = 60_000
         }, pool, metadata);
+        // Callbacks run only inside a read; these loops sync the group as each member's reads would.
+        using var stopReading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var topics = new HashSet<string> { topic };
+        Task firstReads = Task.CompletedTask;
+        Task secondReads = Task.CompletedTask;
         try
         {
-            await first.EnsureActiveGroupAsync(new HashSet<string> { topic }, cancellationToken);
+            await first.EnsureActiveGroupAsync(topics, cancellationToken);
+            firstReads = SyncUntilStoppedAsync(first, topics, stopReading.Token);
             await Assert.That(() => first.Assignment.Count)
                 .Eventually(count => count.IsEqualTo(2), TimeSpan.FromSeconds(30));
             string? memberId = first.MemberId;
-            await second.EnsureActiveGroupAsync(new HashSet<string> { topic }, cancellationToken);
+            await second.EnsureActiveGroupAsync(topics, cancellationToken);
+            secondReads = SyncUntilStoppedAsync(second, topics, stopReading.Token);
             await listener.Entered.Task.WaitAsync(cancellationToken);
 
             // Deliberately span two broker session timeouts while the revocation is blocked.
@@ -85,8 +92,23 @@ public sealed class ConsumerHeartbeatCallbackIntegrationTests(KafkaTestContainer
         finally
         {
             listener.Release.TrySetResult();
+            await stopReading.CancelAsync();
+            await firstReads.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await secondReads.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await first.LeaveGroupAsync(cancellationToken);
             await second.LeaveGroupAsync(cancellationToken);
+        }
+    }
+
+    private static async Task SyncUntilStoppedAsync(
+        ConsumerCoordinator coordinator,
+        HashSet<string> topics,
+        CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            await coordinator.EnsureActiveGroupAsync(topics, cancellationToken);
+            await Task.Delay(100, cancellationToken);
         }
     }
 

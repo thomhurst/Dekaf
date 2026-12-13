@@ -192,7 +192,9 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
             }
 
             await newOwner.CommitAsync(cancellationToken);
-            await WaitUntilAsync(() => Task.FromResult(!stalledConsumer.Assignment.Contains(partition)), cancellationToken);
+            // The member gave the partition up when its poll interval expired; its own assignment
+            // follows in its next read.
+            await WaitUntilAsync(() => Task.FromResult(!ConsumerInternals.CoordinatorAssignment(stalledConsumer).Contains(partition)), cancellationToken);
 
             stalled.Release.TrySetResult();
             await stalled.FailureResolved.Task.WaitAsync(cancellationToken);
@@ -310,7 +312,9 @@ public sealed class HostedRedeliveryTests(KafkaTestContainer kafka) : KafkaInteg
 
             await newOwner.CommitAsync(cancellationToken);
             await Assert.That(newOwnerValues).IsEquivalentTo(["value-0", "value-1", "value-2"]);
-            await WaitUntilAsync(() => Task.FromResult(!stalledConsumer.Assignment.Contains(partition)), cancellationToken);
+            // The member gave the partition up when its poll interval expired; its own assignment
+            // follows in its next read.
+            await WaitUntilAsync(() => Task.FromResult(!ConsumerInternals.CoordinatorAssignment(stalledConsumer).Contains(partition)), cancellationToken);
 
             stalled.Release.TrySetResult();
             await WaitUntilAsync(

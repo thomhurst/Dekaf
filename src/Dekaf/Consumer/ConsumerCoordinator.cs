@@ -120,10 +120,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private readonly PendingAssignmentWait _pendingAssignmentWait = new();
     // Coalesces metadata recovery for unresolved assignments and deferred offset lookups.
     private readonly UnresolvedAssignmentMetadataRefresher _unresolvedRefresher;
-    // Completed when a refresh ends while an assignment is unresolved, or when a foreground
-    // listener drain releases the listener lock while a heartbeat assignment waits for it, so the
-    // heartbeat loop applies the assignment instead of waiting a whole heartbeat interval (#4846).
-    // The loop replaces it once it wakes, which happens only while an assignment is pending.
+    // Completed when a refresh ends while an assignment is unresolved, when a foreground
+    // listener drain releases the listener lock while a heartbeat assignment waits for it (#4846),
+    // or when a read completes the heartbeat's reconciliation, so the heartbeat loop applies the
+    // assignment or acknowledges the new ownership instead of waiting a whole heartbeat interval.
+    // The loop replaces it once it wakes.
     private TaskCompletionSource _pendingAssignmentWake = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile HashSet<TopicPartition> _newlyExpandedPartitions = [];
     private readonly SemaphoreSlim _lock = new(1, 1);
@@ -133,9 +134,6 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     private readonly object _heartbeatGuard = new();
     private CancellationTokenSource? _heartbeatCts;
     private Task? _heartbeatTask;
-    // One ordered callback drain, scheduled per reconciliation, never per record or stable heartbeat.
-    private Task _heartbeatRebalanceCallbacks = Task.CompletedTask;
-    private HeartbeatCallbackFailure? _heartbeatCallbackFailure;
     // Broker ownership remains at the pre-reconciliation snapshot until every callback completes.
     private PendingRebalanceCallback? _heartbeatReconciliation;
     // A target received while callbacks run must survive responses that omit the assignment.
@@ -615,43 +613,63 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     {
         while (true)
         {
-            Task pendingRevocationCommit;
-            lock (_assignmentStateLock)
+            if (TryGetAssignmentSnapshotAndDrainRevocations(
+                    out (TopicPartitionSet Assignment, int Version, HashSet<TopicPartition>? Revocations, HashSet<TopicPartition> NewlyExpandedPartitions, Dictionary<TopicPartition, long>? RevocationSequences) snapshot,
+                    out Task pendingRevocationCommit))
             {
-                pendingRevocationCommit = _pendingRevocationCommit;
-                if (pendingRevocationCommit.IsCompleted)
-                {
-                    HashSet<TopicPartition>? revoked = null;
-                    Dictionary<TopicPartition, long>? sequences = null;
-                    Dictionary<TopicPartition, long>? generations = null;
-                    while (_revokedPartitionsSinceLastSync.TryDequeue(out (TopicPartition Partition, long Generation) entry))
-                    {
-                        TopicPartition partition = entry.Partition;
-                        (revoked ??= []).Add(partition);
-                        generations ??= [];
-                        generations[partition] = generations.TryGetValue(partition, out long drained)
-                            ? Math.Max(drained, entry.Generation)
-                            : entry.Generation;
-                        if (_enqueuedRevocationSequences.TryGetValue(partition, out long sequence))
-                        {
-                            // Handed to the owner, which keeps it until an acknowledged sync covers it.
-                            _enqueuedRevocationSequences.Remove(partition);
-                            (sequences ??= [])[partition] = sequence;
-                        }
-                    }
-
-                    DrainedRevocationGenerations = generations;
-
-                    return (
-                        _assignedPartitions,
-                        Volatile.Read(ref _assignmentVersion),
-                        revoked,
-                        _newlyExpandedPartitions,
-                        sequences);
-                }
+                return snapshot;
             }
 
             await pendingRevocationCommit.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="GetAssignmentSnapshotAndDrainRevocationsAsync"/> without the wait: false, with
+    /// the commit to wait for, while a revocation commit is still pending. The read uses it, since
+    /// only the read runs that commit and it cannot do so while it holds its assignment lock.
+    /// </summary>
+    internal bool TryGetAssignmentSnapshotAndDrainRevocations(
+        out (TopicPartitionSet Assignment, int Version, HashSet<TopicPartition>? Revocations, HashSet<TopicPartition> NewlyExpandedPartitions, Dictionary<TopicPartition, long>? RevocationSequences) snapshot,
+        out Task pendingRevocationCommit)
+    {
+        lock (_assignmentStateLock)
+        {
+            pendingRevocationCommit = _pendingRevocationCommit;
+            if (!pendingRevocationCommit.IsCompleted)
+            {
+                snapshot = default;
+                return false;
+            }
+
+            HashSet<TopicPartition>? revoked = null;
+            Dictionary<TopicPartition, long>? sequences = null;
+            Dictionary<TopicPartition, long>? generations = null;
+            while (_revokedPartitionsSinceLastSync.TryDequeue(out (TopicPartition Partition, long Generation) entry))
+            {
+                TopicPartition partition = entry.Partition;
+                (revoked ??= []).Add(partition);
+                generations ??= [];
+                generations[partition] = generations.TryGetValue(partition, out long drained)
+                    ? Math.Max(drained, entry.Generation)
+                    : entry.Generation;
+                if (_enqueuedRevocationSequences.TryGetValue(partition, out long sequence))
+                {
+                    // Handed to the owner, which keeps it until an acknowledged sync covers it.
+                    _enqueuedRevocationSequences.Remove(partition);
+                    (sequences ??= [])[partition] = sequence;
+                }
+            }
+
+            DrainedRevocationGenerations = generations;
+
+            snapshot = (
+                _assignedPartitions,
+                Volatile.Read(ref _assignmentVersion),
+                revoked,
+                _newlyExpandedPartitions,
+                sequences);
+            return true;
         }
     }
 
@@ -944,6 +962,20 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     }
 
     /// <summary>
+    /// True while the group waits for the owner's next read: to join (or rejoin), or to deliver
+    /// queued rebalance callbacks, including the revocation commit and OnPartitionsAssigned an
+    /// assignment synchronization waits for. Background flows leave the assignment alone meanwhile.
+    /// A few field reads.
+    /// </summary>
+    internal bool AwaitsRead =>
+        _state != CoordinatorState.Stable ||
+        Volatile.Read(ref _leaveInProgress) != 0 ||
+        Volatile.Read(ref _pendingRebalanceCallbackCount) != 0 ||
+        !_pendingRebalanceCallbacks.IsEmpty ||
+        !Volatile.Read(ref _pendingAssignmentCallbacks).IsCompleted ||
+        !Volatile.Read(ref _pendingRevocationCommit).IsCompleted;
+
+    /// <summary>
     /// Waits until the latest published assignment's callbacks have been delivered, so the
     /// consumer synchronizes the assignment only after OnPartitionsAssigned (and any seek it
     /// staged) has run. Completes at once in the steady state and inside a listener's callback.
@@ -954,6 +986,38 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         return pending.IsCompleted || IsInsideOwnRebalanceCallback()
             ? default
             : new ValueTask(pending.WaitAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// The read's counterpart of <see cref="WaitForAssignmentCallbacksAsync"/>: the read delivers
+    /// the queued callbacks itself instead of waiting for them, because no other flow delivers
+    /// them. Returns once the latest published assignment's OnPartitionsAssigned and revocation
+    /// commit have run. Completes at once in the steady state and inside a listener's callback.
+    /// </summary>
+    internal async ValueTask DeliverAssignmentCallbacksAsync(CancellationToken cancellationToken)
+    {
+        while (!IsInsideOwnRebalanceCallback())
+        {
+            Task assignmentCallbacks = Volatile.Read(ref _pendingAssignmentCallbacks);
+            Task revocationCommit = Volatile.Read(ref _pendingRevocationCommit);
+            if (assignmentCallbacks.IsCompleted && revocationCommit.IsCompleted)
+            {
+                return;
+            }
+
+            if (HasQueuedRebalanceCallbacks())
+            {
+                // Entries leave the queue only once delivered, so this delivers the pending one or
+                // waits for the flow delivering it (a close, an unsubscribe's leave).
+                await InvokePendingRebalanceCallbacksAsync(cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                // Published, but its entry is not queued yet: the publisher queues it under the
+                // state lock it still holds. Rare, and brief.
+                await Task.Delay(1, cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 
     internal void RequestRejoin()
@@ -1278,10 +1342,30 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// <see cref="SubscriptionGeneration"/> read before the owner read <paramref name="topics"/>
     /// and <paramref name="subscribedTopicRegex"/>.
     /// </param>
+    internal ValueTask EnsureActiveGroupAsync(
+        StringSet topics,
+        string? subscribedTopicRegex,
+        int subscriptionGeneration,
+        CancellationToken cancellationToken)
+    {
+        return EnsureActiveGroupAsync(
+            topics,
+            subscribedTopicRegex,
+            subscriptionGeneration,
+            deliverRebalanceCallbacks: true,
+            cancellationToken);
+    }
+
+    /// <param name="deliverRebalanceCallbacks">
+    /// False for a background flow (the owner's prefetch loop). It never runs a rebalance callback
+    /// and never joins, because a join delivers callbacks: it leaves both to the application's next
+    /// read, so a callback never overlaps the application's code between reads.
+    /// </param>
     internal async ValueTask EnsureActiveGroupAsync(
         StringSet topics,
         string? subscribedTopicRegex,
         int subscriptionGeneration,
+        bool deliverRebalanceCallbacks,
         CancellationToken cancellationToken)
     {
         if (Volatile.Read(ref _disposed) != 0)
@@ -1300,10 +1384,16 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // One volatile int read, and only for a stable member.
         if (_state == CoordinatorState.Stable && Volatile.Read(ref _leaveInProgress) == 0)
         {
-            // Callbacks cancellation deferred after the member became Stable: no rejoin will
-            // retry them, so the next poll delivers them before returning.
+            // Callbacks queued while the member is Stable (a heartbeat's reconciliation, a loss, or
+            // callbacks whose cancellation deferred them): no rejoin will deliver them, so the
+            // read delivers them before returning.
             if (Volatile.Read(ref _pendingRebalanceCallbackCount) != 0)
             {
+                if (!deliverRebalanceCallbacks)
+                {
+                    return;
+                }
+
                 await InvokePendingRebalanceCallbacksAsync(cancellationToken).ConfigureAwait(false);
 
                 // A fence or expiry that queued one of those callbacks ended the membership: fall
@@ -1340,6 +1430,11 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     _coordinatorId, _getCoordinationConnectionIndex(), cancellationToken).ConfigureAwait(false);
                 EnsureServerSideRegexSupported(connectionLease.Connection, subscribedTopicRegex);
             }
+        }
+
+        if (!deliverRebalanceCallbacks)
+        {
+            return;
         }
 
         await EnsureActiveGroupConsumerProtocolAsync(
@@ -2100,8 +2195,6 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         } = subscriptionGeneration;
     }
 
-    private sealed record HeartbeatCallbackFailure(Exception Exception, int JoinStateVersion);
-
     /// <summary>
     /// A rebalance notification not yet delivered: the partitions a fence cleared when
     /// <see cref="Lost"/> is set, otherwise a published assignment change, reserved when it was
@@ -2146,6 +2239,14 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             get; init;
         }
         public int ReconciliationCompleted;
+
+        // Set by the heartbeat that published this reconciliation and left it for the owner's read:
+        // the read that delivers it wakes the heartbeat loop to acknowledge the new ownership.
+        public bool DeliveredByRead;
+
+        // When that heartbeat saw the rebalance start, so the read that delivers it records the
+        // rebalance as complete; -1 when not recorded.
+        public long RebalanceStarted = -1;
 
         // Set when the internal revocation commit starts, so it runs once whichever drain
         // delivers this entry; cleared again if cancellation interrupts it, so it is retried.
@@ -3183,9 +3284,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// <summary>
     /// Releases the listener lock a foreground drain held, and wakes the heartbeat loop when a
     /// heartbeat deferred an assignment behind it, so the assignment is published now rather than
-    /// a heartbeat interval later (#4846). One field read when nothing waits. Only foreground
-    /// drains use it: the heartbeat's own callback worker releases the lock directly, because the
-    /// heartbeat loop already wakes through its delegated callbacks.
+    /// a heartbeat interval later (#4846). One field read when nothing waits.
     /// </summary>
     private void ReleaseForegroundRebalanceListenerLock()
     {
@@ -3268,6 +3367,16 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
     /// commit block then lasts until that acknowledgement; otherwise a successful rejoin lifts it.
     /// </summary>
     internal bool SynchronizesAssignment
+    {
+        get; init;
+    }
+
+    /// <summary>
+    /// Called when a background flow (the heartbeat loop) queued rebalance callbacks for the
+    /// owner's next read to deliver, so a read that is waiting for records wakes and delivers
+    /// them. Called once per queued notification, never per message.
+    /// </summary>
+    internal Action? RebalanceCallbacksQueued
     {
         get; init;
     }
@@ -3559,6 +3668,7 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         // Never wait for application callbacks on the heartbeat path. The listener lock still
         // serializes publication with callback delivery; targets arriving meanwhile are retained.
         bool rebalanceListenerLockHeld = false;
+        bool callbacksQueued = false;
         long rebalanceStarted = response.Assignment is not null
             ? StandardTelemetryMetrics?.RebalanceStarted() ?? -1 : -1;
         ConsumerHeartbeatResult result = default;
@@ -3630,14 +3740,20 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
 
             if (rebalanceListenerLockHeld && HasQueuedRebalanceCallbacks())
             {
-                // Task.Run is control-plane work, once per reconciliation. Even a listener that
-                // blocks synchronously cannot prevent the next heartbeat. The worker owns the
-                // listener lock and observes its own failures; stop/disposal coordinate its drain.
-                _heartbeatRebalanceCallbacks = Task.Run(
-                    () => DeliverHeartbeatRebalanceCallbacksAsync(
-                        result, rebalanceStarted, joinStateVersion, cancellationToken),
-                    CancellationToken.None);
-                rebalanceListenerLockHeld = false;
+                // The heartbeat never runs application callbacks: the owner's next read delivers
+                // them, as librdkafka and the Java client do, so a callback never overlaps the
+                // application's code between reads. The member keeps heartbeating its previous
+                // ownership until that read completes the reconciliation. No drainer runs while
+                // this holds the listener lock, so the entry it reserved is still queued.
+                callbacksQueued = true;
+                if (Volatile.Read(ref _heartbeatReconciliation) is { } reconciliation)
+                {
+                    reconciliation.DeliveredByRead = true;
+                    if (result.AssignmentChanged && rebalanceStarted >= 0)
+                    {
+                        reconciliation.RebalanceStarted = rebalanceStarted;
+                    }
+                }
             }
         }
         finally
@@ -3649,38 +3765,12 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             }
         }
 
-        return default;
-    }
+        if (callbacksQueued)
+        {
+            RebalanceCallbacksQueued?.Invoke();
+        }
 
-    private async Task DeliverHeartbeatRebalanceCallbacksAsync(
-        ConsumerHeartbeatResult result,
-        long rebalanceStarted,
-        int joinStateVersion,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await InvokePendingRebalanceCallbacksCoreAsync(cancellationToken).ConfigureAwait(false);
-            if (result.AssignmentChanged)
-            {
-                StandardTelemetryMetrics?.RebalanceCompleted(rebalanceStarted);
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // Undelivered callbacks retain ownership and are resumed by the next drain.
-        }
-        catch (Exception ex)
-        {
-            LogAbandonedRebalanceCallbacksFailed(ex);
-            Interlocked.CompareExchange(ref _heartbeatCallbackFailure,
-                new HeartbeatCallbackFailure(ex, joinStateVersion), null);
-        }
-        finally
-        {
-            ReleaseReservedRebalanceCallbacks();
-            _rebalanceListenerLock.Release();
-        }
+        return default;
     }
 
     private AssignmentProcessingScope BeginAssignmentProcessing(
@@ -4778,7 +4868,6 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
         long failingSince = 0;
         bool failureWarned = false;
         int heartbeatCoordinatorId = -1;
-        Task completedCallbacks = Task.CompletedTask;
         // The join state version each request is built under; a fence it reports applies only
         // to that state. Allocated once per loop.
         var joinStateVersion = new StrongBox<int>(Volatile.Read(ref _joinStateVersion));
@@ -4790,45 +4879,37 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                 // Task.Delay (not PeriodicTimer): the broker controls the interval via each response,
                 // and PeriodicTimer cannot change its period after construction. Wake at the
                 // max.poll deadline when it is sooner so eviction is not heartbeat-interval late.
-                Task callbacks = Volatile.Read(ref _heartbeatRebalanceCallbacks);
-                bool callbacksPending = !ReferenceEquals(callbacks, completedCallbacks);
                 // While an assignment waits for metadata, a refresh that ends wakes the loop, and
                 // this heartbeat applies what it resolved (#4791). While one waits for a foreground
-                // listener drain, the drain's release wakes it (#4846). Two field reads otherwise.
-                Task? assignmentRefreshed = _unresolvedAssignment is not null ||
-                                            Volatile.Read(ref _deferredHeartbeatAssignment) is not null
-                    ? Volatile.Read(ref _pendingAssignmentWake).Task
+                // listener drain, the drain's release wakes it (#4846). While a reconciliation
+                // waits for the owner's read to deliver its callbacks, that delivery wakes it, so
+                // the new ownership is acknowledged at once. A wake that arrived after the previous
+                // heartbeat was built is already completed. A few field reads otherwise.
+                Task wakeTask = Volatile.Read(ref _pendingAssignmentWake).Task;
+                Task? assignmentRefreshed = wakeTask.IsCompleted ||
+                                            _unresolvedAssignment is not null ||
+                                            Volatile.Read(ref _deferredHeartbeatAssignment) is not null ||
+                                            Volatile.Read(ref _heartbeatReconciliation) is { DeliveredByRead: true }
+                    ? wakeTask
                     : null;
-                if (!callbacksPending && assignmentRefreshed is null)
+                if (assignmentRefreshed is null)
                 {
                     await Task.Delay(GetConsumerProtocolHeartbeatDelay(transientFailureCount), cancellationToken)
                         .ConfigureAwait(false);
                 }
-                else if (assignmentRefreshed is not { IsCompleted: true })
+                else if (!assignmentRefreshed.IsCompleted)
                 {
-                    // Reconciliation completion acknowledges ownership promptly, and a failed
-                    // drain enters the loop's existing recovery path without waiting an interval.
                     using var delayCancellation = new CancellationTokenSource();
                     try
                     {
                         var delay = Task.Delay(GetConsumerProtocolHeartbeatDelay(transientFailureCount),
                             delayCancellation.Token);
-                        Task wake = !callbacksPending ? assignmentRefreshed!
-                            : assignmentRefreshed is null ? callbacks
-                            : Task.WhenAny(callbacks, assignmentRefreshed);
-                        await Task.WhenAny(delay, wake).WaitAsync(cancellationToken).ConfigureAwait(false);
+                        await Task.WhenAny(delay, assignmentRefreshed).WaitAsync(cancellationToken).ConfigureAwait(false);
                     }
                     finally
                     {
                         await delayCancellation.CancelAsync().ConfigureAwait(false);
                     }
-                }
-
-                // Also when a completed refresh skipped the wait, so finished callbacks do not wake
-                // the next wait at once.
-                if (callbacks.IsCompleted)
-                {
-                    completedCallbacks = callbacks;
                 }
 
                 // Replaced before the heartbeat is sent: a refresh that ends from here on wakes the
@@ -4839,17 +4920,16 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                         new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
                 }
 
-                HeartbeatCallbackFailure? callbackFailure = Interlocked.Exchange(ref _heartbeatCallbackFailure, null);
-                if (callbackFailure is not null &&
-                    callbackFailure.JoinStateVersion == Volatile.Read(ref _joinStateVersion))
-                {
-                    ExceptionDispatchInfo.Capture(callbackFailure.Exception).Throw();
-                }
-
                 (bool Expired, IReadOnlyList<TopicPartition>? Lost) expiration = await TryExpireMaxPollIntervalAsync(cancellationToken).ConfigureAwait(false);
                 if (expiration.Expired)
                 {
-                    await CompleteMaxPollExpirationAsync(expiration.Lost).ConfigureAwait(false);
+                    // The application is between reads: its next read delivers the loss, before
+                    // it rejoins. The expired poll generation keeps any other flow from rejoining.
+                    Volatile.Write(ref _maxPollLossNotificationPending, 0);
+                    if (expiration.Lost is { Count: > 0 })
+                    {
+                        RebalanceCallbacksQueued?.Invoke();
+                    }
 
                     break;
                 }
@@ -4939,17 +5019,8 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                                 return;
                             }
 
-                            try
-                            {
-                                await InvokePendingRebalanceCallbacksAsync(cancellationToken).ConfigureAwait(false);
-                            }
-                            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                            {
-                                // Stopped mid-callback; anything still queued is reported before
-                                // the next assignment.
-                                return;
-                            }
-
+                            // The owner's next read reports the loss, then rejoins.
+                            RebalanceCallbacksQueued?.Invoke();
                             break;
 
                         case ErrorCode.UnreleasedInstanceId:
@@ -5245,9 +5316,18 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
                     }
                 }
 
-                // Only now may a heartbeat acknowledge the reconciled ownership.
+                // Only now may a heartbeat acknowledge the reconciled ownership; wake it to do so.
                 Volatile.Write(ref pending.ReconciliationCompleted, 1);
-                Interlocked.CompareExchange(ref _heartbeatReconciliation, null, pending);
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _heartbeatReconciliation, null, pending), pending) &&
+                    pending.DeliveredByRead)
+                {
+                    Volatile.Read(ref _pendingAssignmentWake).TrySetResult();
+                }
+
+                if (pending.RebalanceStarted >= 0)
+                {
+                    StandardTelemetryMetrics?.RebalanceCompleted(pending.RebalanceStarted);
+                }
                 // Delivered: the consumer may now synchronize this assignment.
                 pending.Deferred.AssignmentCallbacksCompletion?.TrySetResult(true);
 
@@ -5765,17 +5845,6 @@ public sealed partial class ConsumerCoordinator : IAsyncDisposable
             {
                 // Ignore cancellation exceptions
             }
-        }
-
-        if (!IsInsideOwnRebalanceCallback())
-        {
-            try
-            {
-                await Volatile.Read(ref _heartbeatRebalanceCallbacks)
-                    .WaitAsync(s_heartbeatStopTimeout, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-            catch (TimeoutException) { }
         }
 
         cts?.Dispose();

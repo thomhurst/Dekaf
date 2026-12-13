@@ -223,10 +223,14 @@ the offsets. Abort the transaction then, because its input offsets were not adde
 
 ### Rebalances During Processing
 
-A rebalance can move a partition to another consumer while you process its messages. The broker
-checks that the group metadata you send is current. It does not check that your consumer still owns
-the partitions in `offsets`. If you read `ConsumerGroupMetadata` after the rebalance, the broker
-accepts the commit, and both consumers commit output for the same messages.
+A partition can move to another consumer while you process its messages. A revocation waits for your
+next read, because [rebalance callbacks run inside a read](../consumer/consumer-groups.md#when-callbacks-run),
+but a loss does not: if processing outlasts the maximum poll interval, or the session expires, the
+consumer gives up its partitions at once and another consumer can take them. The broker checks that the
+group metadata you send is current. It does not check that your consumer still owns the partitions in
+`offsets`. If you commit with group metadata that is current but no longer covers the partition, for
+example because a revocation ran during a read that a batch spans, the broker accepts the commit, and
+both consumers commit output for the same messages.
 
 Before you send offsets, do these steps in this order:
 
@@ -238,8 +242,8 @@ Before you send offsets, do these steps in this order:
 If the partition moves after step 2, the metadata is out of date and the broker rejects the offsets.
 If you read the metadata after the check, a rebalance between the two steps goes unnoticed.
 
-Do not use `consumer.ConsumeAsync(ct).Batch(n)` for this loop. It waits until it has `n` messages, a
-rebalance can happen during that wait, and its batches do not have `TryGetNextOffset`.
+Do not use `consumer.ConsumeAsync(ct).Batch(n)` for this loop. It reads until it has `n` messages, a
+revocation can run in one of those reads, and its batches do not have `TryGetNextOffset`.
 `consumer.Partitions.Assignment` does not replace the check, because it can still contain a partition
 that was just revoked.
 

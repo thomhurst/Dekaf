@@ -354,9 +354,10 @@ async Task ReadAsync(CancellationToken readToken)
 Records that were fetched but not delivered stay in the consumer, and the new read returns them if
 their partition is still assigned.
 
-[Rebalance callbacks](consumer-groups.md#calls-from-a-callback-during-a-read) can run while a read
-is pending. Every call on `IRebalanceConsumer` is safe there, and so are the same calls on the
-consumer itself. The other unsafe calls in the table stay unsafe in a callback.
+[Rebalance callbacks](consumer-groups.md#when-callbacks-run) run inside a read, never while your
+code is between reads. Every [call on `IRebalanceConsumer`](consumer-groups.md#calls-from-a-callback)
+is safe there, and so are the same calls on the consumer itself. The other unsafe calls in the table
+stay unsafe in a callback.
 
 ## Batch offset checkpoints
 

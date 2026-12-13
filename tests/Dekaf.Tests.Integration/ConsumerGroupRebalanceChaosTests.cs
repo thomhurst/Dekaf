@@ -352,7 +352,8 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             "uniform",
             oracle,
             cancellationToken,
-            maxPollInterval: s_maxPollEvictionInterval);
+            maxPollInterval: s_maxPollEvictionInterval,
+            stallsWithoutPermits: true);
 
         stalled.Allow(1);
         await stalled.WaitForAssignmentCountAsync(PartitionCount, cancellationToken);
@@ -838,7 +839,8 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         CancellationToken cancellationToken,
         string? groupInstanceId = null,
         TimeSpan? maxPollInterval = null,
-        OffsetCommitMode offsetCommitMode = OffsetCommitMode.Manual)
+        OffsetCommitMode offsetCommitMode = OffsetCommitMode.Manual,
+        bool stallsWithoutPermits = false)
     {
         var assignments = new AssignmentTracker();
         ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
@@ -876,6 +878,7 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             assignments,
             oracle,
             offsetCommitMode,
+            stallsWithoutPermits,
             cancellationToken);
     }
 
@@ -1342,8 +1345,11 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
 
     private sealed class DekafConsumerMember : ConsumerMemberBase
     {
+        private static readonly TimeSpan s_readInterval = TimeSpan.FromMilliseconds(50);
+
         private readonly IKafkaConsumer<string, string> _consumer;
         private readonly bool _explicitlyCommit;
+        private readonly bool _stallsWithoutPermits;
 
         public DekafConsumerMember(
             string clientId,
@@ -1351,11 +1357,13 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
             AssignmentTracker assignments,
             SequenceOracle oracle,
             OffsetCommitMode offsetCommitMode,
+            bool stallsWithoutPermits,
             CancellationToken cancellationToken)
             : base("Consumer", clientId, assignments, oracle, cancellationToken)
         {
             _consumer = consumer;
             _explicitlyCommit = offsetCommitMode == OffsetCommitMode.Manual;
+            _stallsWithoutPermits = stallsWithoutPermits;
             StartRunTask();
         }
 
@@ -1363,36 +1371,50 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         {
             try
             {
-                await using IAsyncEnumerator<ConsumeResult<string, string>> enumerator = _consumer
-                    .ConsumeAsync(StoppingToken)
-                    .GetAsyncEnumerator(StoppingToken);
-
+                // Rebalance callbacks run only inside a read, so without a permit the member keeps
+                // reading with its assignment paused, as the classic member keeps polling. A
+                // stalling member stops reading instead, like an application stuck between reads.
                 // Auto mode must pull again after the final yield to prove it processed,
                 // and may need to redeliver an unproven tail from a departed member.
                 while (!_explicitlyCommit || !Oracle.IsComplete)
                 {
-                    await Permits.WaitAsync(StoppingToken);
-                    if (!await enumerator.MoveNextAsync())
+                    StoppingToken.ThrowIfCancellationRequested();
+                    bool permitted = Permits.Wait(0);
+                    if (!permitted && _stallsWithoutPermits)
                     {
-                        StoppingToken.ThrowIfCancellationRequested();
-                        throw new InvalidOperationException("Consumer stream completed before the sequence oracle");
+                        await Permits.WaitAsync(StoppingToken);
+                        permitted = true;
                     }
 
-                    ConsumeResult<string, string> result = enumerator.Current;
-                    await WaitForPendingRecordBarrierAsync();
-
-                    var record = new ObservedRecord(
-                        result.Topic,
-                        result.Partition,
-                        result.Offset,
-                        result.Value);
-                    Oracle.Record(ClientId, record);
-                    if (_explicitlyCommit)
+                    if (permitted)
                     {
-                        await Oracle.CommitIfNeededAsync(record, TryCommitAsync, StoppingToken);
+                        ResumeCurrentAssignment();
+                        ConsumeResult<string, string>? result = null;
+                        while (result is null)
+                        {
+                            // A cancelled read can return no record rather than throw.
+                            StoppingToken.ThrowIfCancellationRequested();
+                            result = await _consumer.ConsumeOneAsync(s_readInterval, StoppingToken);
+                        }
+
+                        await ObserveAsync(result.Value);
+                        if (PermitCount == 0)
+                        {
+                            PauseCurrentAssignment();
+                        }
+
+                        continue;
                     }
 
-                    IncrementObserved();
+                    PauseCurrentAssignment();
+                    ConsumeResult<string, string>? eventResult = await _consumer.ConsumeOneAsync(s_readInterval, StoppingToken);
+                    if (eventResult is { } unpermitted)
+                    {
+                        // A read can install a new assignment and return its first record before
+                        // the next pause. Rewind it so permit-gated consumption observes it later.
+                        PauseCurrentAssignment();
+                        _consumer.Seek(new TopicPartitionOffset(unpermitted.Topic, unpermitted.Partition, unpermitted.Offset));
+                    }
                 }
             }
             catch (OperationCanceledException) when (StoppingToken.IsCancellationRequested)
@@ -1403,6 +1425,42 @@ public sealed class ConsumerGroupRebalanceChaosTests(KafkaTestContainer kafka) :
         protected override ValueTask DisposeConsumerAsync()
         {
             return _consumer.DisposeAsync();
+        }
+
+        private async Task ObserveAsync(ConsumeResult<string, string> result)
+        {
+            await WaitForPendingRecordBarrierAsync();
+
+            var record = new ObservedRecord(
+                result.Topic,
+                result.Partition,
+                result.Offset,
+                result.Value);
+            Oracle.Record(ClientId, record);
+            if (_explicitlyCommit)
+            {
+                await Oracle.CommitIfNeededAsync(record, TryCommitAsync, StoppingToken);
+            }
+
+            IncrementObserved();
+        }
+
+        private void PauseCurrentAssignment()
+        {
+            TopicPartition[] assignment = [.. _consumer.Assignment];
+            if (assignment.Length > 0)
+            {
+                _consumer.Pause(assignment);
+            }
+        }
+
+        private void ResumeCurrentAssignment()
+        {
+            TopicPartition[] assignment = [.. _consumer.Assignment];
+            if (assignment.Length > 0)
+            {
+                _consumer.Resume(assignment);
+            }
         }
 
         public ValueTask CommitAsync(

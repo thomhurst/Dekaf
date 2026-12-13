@@ -49,7 +49,11 @@ public sealed class ConsumerAwareRebalanceListenerTests(KafkaTestContainer kafka
             TimeSpan.FromSeconds(30),
             timeout.Token).AsTask();
 
-        TopicPartitionOffset[] committed = await listener.Committed.Task.WaitAsync(timeout.Token);
+        // The revocation runs inside consumer1's next read.
+        TopicPartitionOffset[] committed = await ReadUntilAsync(
+            consumer1,
+            listener.Committed.Task.WaitAsync(timeout.Token),
+            timeout.Token);
 
         await Assert.That(committed).IsNotEmpty();
         foreach (TopicPartitionOffset offset in committed)
