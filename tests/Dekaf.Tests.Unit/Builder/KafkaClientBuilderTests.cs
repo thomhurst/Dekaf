@@ -5,6 +5,7 @@ using Dekaf.Consumer;
 using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Producer;
+using Dekaf.Security;
 using Dekaf.Security.Sasl;
 using Dekaf.ShareConsumer;
 using Dekaf.Streams;
@@ -423,6 +424,17 @@ public sealed class KafkaClientBuilderTests
             .Throws<InvalidOperationException>();
 
         await Assert.That(() => client.CreateShareConsumer<string, string>().WithTls())
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => client.CreateShareConsumer<string, string>().WithTlsConfig(new TlsConfig()))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => client.CreateShareConsumer<string, string>().WithGssapiConfig(new GssapiConfig()))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => client.CreateShareConsumer<string, string>().WithSaslScram512("user", "pass"))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => client.CreateShareConsumer<string, string>()
+            .WithSaslScram512(static _ => ValueTask.FromResult(new SaslCredentials("user", "password"))))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => client.CreateShareConsumer<string, string>().WithSaslScram512DelegationToken("token-id", "token-hmac"))
             .Throws<InvalidOperationException>();
         await Assert.That(() => client.CreateShareConsumer<string, string>().WithSaslPlain("user", "pass"))
             .Throws<InvalidOperationException>();
