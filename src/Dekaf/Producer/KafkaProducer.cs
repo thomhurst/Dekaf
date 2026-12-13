@@ -341,6 +341,8 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     // Set once the coordinator refuses DescribeTransactions (an ACL without Describe on the
     // transactional ID, or no support for the API): later transactions skip the wait.
     private volatile bool _previousTransactionCompletionPollingDisabled;
+    // The transaction ID is fixed for this producer, including across overlapping poll generations.
+    private readonly DescribeTransactionsRequest? _completionPollRequest;
     // Returns true once the coordinator no longer reports the ended transaction as completing.
     private readonly Func<CancellationToken, ValueTask<bool>> _isPreviousTransactionComplete;
     // The partition leader whose produce is implicitly enrolling new partitions of the current TV2
@@ -748,6 +750,11 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         _compressionCodecs = compressionCodecs;
         _addPartitionsToTransaction = addPartitionsToTransaction ?? AddPartitionsToTransactionAsync;
         _isPreviousTransactionComplete = isPreviousTransactionComplete ?? IsPreviousTransactionCompleteAsync;
+        if (options.TransactionalId is { } transactionalId)
+        {
+            _completionPollRequest = new DescribeTransactionsRequest { TransactionalIds = [transactionalId] };
+        }
+
         _transactionTimestampProvider = transactionTimestampProvider;
         // When an async serializer is configured for a component, its sync slot is forced to the
         // throwing placeholder here — by construction, not by builder convention — so a direct
@@ -4455,6 +4462,17 @@ public sealed partial class KafkaProducer<TKey, TValue> :
 
         if (requestWriteStarted is null)
         {
+            // Only this internal poll can resume on the receive loop. It signals senders without
+            // resuming application code. Owned connections already carry our telemetry collector.
+            if (typeof(TRequest) == typeof(DescribeTransactionsRequest)
+                && _ownsInfrastructure
+                && connection is IKafkaPipelinedWriteCompletionConnection pipeline)
+            {
+                PipelinedResponse<TResponse> poll = await pipeline.SendPipelinedAfterWriteAsync<TRequest, TResponse>(
+                    request, apiVersion, cancellationToken).ConfigureAwait(false);
+                return await poll.AsValueTask().ConfigureAwait(false);
+            }
+
             return await connection.SendWithClientTelemetryAsync<TRequest, TResponse>(
                 request,
                 apiVersion, _telemetryMetricCollector,
@@ -7077,7 +7095,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
     {
         DescribeTransactionsResponse response = await SendWithConnectionLeaseAsync<DescribeTransactionsRequest, DescribeTransactionsResponse>(
                 _transactionCoordinatorId,
-                new DescribeTransactionsRequest { TransactionalIds = [_options.TransactionalId!] },
+                _completionPollRequest!,
                 cancellationToken)
             .ConfigureAwait(false);
         if (response.TransactionStates.Count != 1)
