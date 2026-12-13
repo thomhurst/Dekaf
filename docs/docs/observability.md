@@ -178,7 +178,7 @@ How to read these instruments:
 - Filter `dekaf.broker.request.duration` by `dekaf.api.key` before you alert on it. A broker holds a `Fetch` or `ShareFetch` open while there are no new records, so their durations also show an idle topic.
 - `dekaf.broker.request.duration` leaves out the time a request waits in the client before it is written, so a backlog of unsent requests does not raise it. For the producer's own queue, read `dekaf.producer.broker.queue_latency_ewma`. `dekaf.consumer.fetch.duration` does include that wait. There is no equivalent of the librdkafka field `outbuf_latency`.
 - A consumer that runs out of fetch response memory stops reading from the connection until the application consumes records. That raises `dekaf.broker.request.duration` although the broker is not slow. Check `dekaf.consumer.fetch_buffer.depleted_percent` before you blame the broker.
-- `dekaf.broker.requests` counts a request when its write finishes. If the request times out or is cancelled before that, it is not counted there, even when the write still finishes later. The timeout counts in `dekaf.broker.request.failures`.
+- `dekaf.broker.requests` counts a request when its write finishes. If the request times out or is cancelled before that, it is not counted there, even when the write still finishes later. A timeout after the write started counts in `dekaf.broker.request.failures`. A request that gives up while it still waits to be written counts in neither.
 - The requests that set up a connection (`ApiVersions` and the first SASL exchange) are part of the connection attempt and appear in neither request instrument.
 - `dekaf.broker.id` is `-1` for a bootstrap connection until metadata names the one broker at that address.
 
