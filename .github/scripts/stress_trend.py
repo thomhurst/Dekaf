@@ -477,6 +477,32 @@ def _order_balanced_aggregates(current_results):
     return aggregates, aggregated_metrics
 
 
+def _runs_on_host(runs, host_cpu):
+    """Runs narrowed to the results recorded on one host CPU class.
+
+    Hosted stress VMs land on different CPUs, and even one model splits into
+    classes that differ only by the L3 a VM sees (a 7950X3D VM sits on either
+    its 32 MiB or its 96 MiB V-cache CCD). Same code moved 25-30% between those
+    classes on one day, so a band that mixes them measures the scheduler, not
+    the client. A result that records its host only trends against prior
+    observations from that same class; observations without a recorded host
+    are excluded too, because their class is unknown. Results that record no
+    host keep the unfiltered history.
+    """
+    if host_cpu is None:
+        return runs
+    return [
+        {
+            **run,
+            "results": [
+                item for item in run.get("results", [])
+                if item.get("hostCpu") == host_cpu
+            ],
+        }
+        for run in runs
+    ]
+
+
 def _matching_observations(runs, result):
     key = _identity(result)
     is_aggregate = _AGGREGATE_METRICS_FIELD in result
@@ -645,7 +671,7 @@ def _reconstructed_ordered_control_value(run, lane, metric):
 
 
 def _limit_observations_per_identity(runs):
-    """Keep recent observations and clean metric baselines per configuration."""
+    """Keep recent observations and clean metric baselines per configuration and host class."""
     seen_counts = {}
     retained_baseline_counts = {}
     retained_runs = []
@@ -653,7 +679,9 @@ def _limit_observations_per_identity(runs):
     for run in reversed(runs):
         retained_results = []
         for observation in reversed(run.get("results", [])):
-            key = _identity(observation)
+            # Keep each class's last warnings as well as its clean baseline.
+            # Run order still gives intra-run checks the latest result across classes.
+            key = (_identity(observation), observation.get("hostCpu"))
             seen_count = seen_counts.get(key, 0)
             seen_counts[key] = seen_count + 1
 
@@ -819,9 +847,17 @@ def evaluate_and_update(history, current_results, run_started_at):
         )
         if is_confluent:
             diagnostic_metrics |= _CONTROL_RECORD_ONLY
-        prior = _matching_observations(baseline_runs, result)
-        observation = _identity_record(result)
         host_cpu = host_cpu_label(result)
+        host_runs = _runs_on_host(baseline_runs, host_cpu)
+        prior = _matching_observations(host_runs, result)
+        # Intra-run slope and steady-state/peak describe a run's shape against
+        # its own peak, not an absolute level, so a repeated breach counts
+        # across host classes.
+        prior_any_host = (
+            prior if host_cpu is None
+            else _matching_observations(baseline_runs, result)
+        )
+        observation = _identity_record(result)
         if host_cpu is not None:
             observation["hostCpu"] = host_cpu
         if is_aggregate:
@@ -928,7 +964,7 @@ def evaluate_and_update(history, current_results, run_started_at):
             )
             if _finite_number(control_value) and control_value != 0:
                 ratio_evaluation = _control_ratio_evaluation(
-                    baseline_runs,
+                    host_runs,
                     result,
                     metric,
                     definition,
@@ -987,7 +1023,7 @@ def evaluate_and_update(history, current_results, run_started_at):
             )
             for metric, label, value, threshold, breached in threshold_metrics:
                 trend_field = f"{metric}Trend"
-                previous = _previous_observation(prior, metric, is_confluent)
+                previous = _previous_observation(prior_any_host, metric, is_confluent)
                 previous_trend = previous.get(trend_field)
                 previous_value = previous.get(metric)
                 if (
@@ -1064,7 +1100,9 @@ def format_markdown(evaluations):
         "",
         (
             f"Current metrics and paired Dekaf/Confluent ratios are compared with up to "
-            f"{HISTORY_LIMIT} matching runs. "
+            f"{HISTORY_LIMIT} matching runs. Results with a recorded host use only "
+            "the same host CPU class (model and L3 size). Results without a recorded "
+            "host use unfiltered history. Intra-run slope and steady-state streaks span classes. "
             f"The noise band is trailing median ± max({MAD_MULTIPLIER:g}×MAD, "
             f"{RELATIVE_NOISE_FLOOR:.0%} of median); "
             "a second consecutive adverse excursion becomes a failure candidate."

@@ -428,6 +428,35 @@ class StressTrendTests(unittest.TestCase):
         self.assertIn("Repeated threshold breach (fail)", format_markdown([slope]))
         self.assertTrue(should_fail)
 
+    def test_slope_breach_streak_spans_host_cpu_classes(self):
+        # Slope is measured against the run's own peak, so the streak does not
+        # reset when the next run lands on another host class.
+        runs = [history_run(i) for i in range(1, 4)]
+        runs.append(history_run(
+            4,
+            slopePercentPerMinute=-2.0,
+            slopePercentPerMinuteTrend="regression",
+            hostCpu="AMD Ryzen 9 7950X3D 16-Core Processor (L3 98304K)",
+        ))
+
+        evaluations, _, should_fail = evaluate_and_update(
+            {"version": 1, "runs": runs},
+            [intra_run_result(
+                steady_ratio=0.9,
+                slope=-2.5,
+                hostCpuModel="AMD Ryzen 9 7950X3D 16-Core Processor",
+                hostL3CacheSize="32768K",
+            )],
+            "2026-07-01T02:00:00Z",
+        )
+
+        slope = next(
+            item for item in evaluations if item["metric"] == "slopePercentPerMinute"
+        )
+        self.assertTrue(slope["repeatedRegression"])
+        self.assertTrue(slope["failureEligible"])
+        self.assertTrue(should_fail)
+
     def test_legacy_intra_run_value_preserves_breach_streak(self):
         runs = [history_run(i) for i in range(1, 4)]
         runs.append(history_run(
@@ -988,6 +1017,86 @@ class StressTrendTests(unittest.TestCase):
             if item["scenario"] == "consumer-batch"
         )
         self.assertTrue(batch["environmentShiftSuspected"])
+
+    def test_baseline_only_uses_runs_on_the_same_host_cpu_class(self):
+        # One CPU model, two L3 classes (a 7950X3D VM on either CCD): the fast
+        # class's history must not turn a slow-class run into a regression.
+        fast = "AMD Ryzen 9 7950X3D 16-Core Processor (L3 98304K)"
+        slow = {"hostCpuModel": "AMD Ryzen 9 7950X3D 16-Core Processor", "hostL3CacheSize": "32768K"}
+        history = {"version": 1, "runs": [paired_history_run(i, 1300.0, 500.0) for i in range(1, 4)]}
+        for run in history["runs"]:
+            for item in run["results"]:
+                item["hostCpu"] = fast
+
+        evaluations, _, failed = evaluate_and_update(
+            history,
+            [result(1000.0, **slow), result(500.0, client="Confluent", **slow)],
+            "2026-07-01T02:00:00Z",
+        )
+
+        self.assertFalse(failed)
+        throughput = client_metric(evaluations, "messagesPerSecond", "Dekaf")
+        ratio = client_metric(evaluations, "messagesPerSecondControlRatio", "Dekaf")
+        self.assertEqual("insufficient-history", throughput["status"])
+        self.assertEqual(0, throughput["baselineCount"])
+        self.assertEqual("insufficient-history", ratio["status"])
+        self.assertEqual(0, ratio["baselineCount"])
+
+    def test_returning_host_keeps_clean_baselines_and_previous_regression(self):
+        history = {"version": 1, "runs": []}
+
+        def record(host, throughput, day):
+            return evaluate_and_update(
+                history,
+                [result(throughput, hostCpuModel=host),
+                 result(500.0, client="Confluent", hostCpuModel=host)],
+                f"2026-07-{day:02d}T02:00:00Z",
+            )
+
+        for day in range(1, 4):
+            _, history, _ = record("A", 1000.0, day)
+        _, history, _ = record("A", 800.0, 4)
+        for day in range(5, 5 + HISTORY_LIMIT):
+            _, history, _ = record("B", 1300.0, day)
+
+        evaluations, _, failed = record("A", 800.0, 5 + HISTORY_LIMIT)
+
+        for metric in ("messagesPerSecond", "messagesPerSecondControlRatio"):
+            evaluation = client_metric(evaluations, metric, "Dekaf")
+            self.assertEqual(3, evaluation["baselineCount"])
+            self.assertEqual("regression", evaluation["status"])
+        self.assertTrue(failed)
+
+    def test_same_host_cpu_class_history_still_gates(self):
+        host = {"hostCpuModel": "AMD Ryzen 9 7950X3D 16-Core Processor", "hostL3CacheSize": "32768K"}
+        label = "AMD Ryzen 9 7950X3D 16-Core Processor (L3 32768K)"
+        other = "AMD Ryzen 9 7950X3D 16-Core Processor (L3 98304K)"
+        runs = [paired_history_run(i, 1000.0, 500.0) for i in range(1, 4)]
+        # Interleaved runs on another class and without a recorded host do not
+        # join the band, so the same-class band stays tight.
+        runs.insert(1, paired_history_run(10, 1400.0, 500.0))
+        runs.insert(3, paired_history_run(11, 1300.0, 500.0))
+        for index, run in enumerate(runs):
+            for item in run["results"]:
+                if index == 1:
+                    item["hostCpu"] = other
+                elif index != 3:
+                    item["hostCpu"] = label
+
+        evaluations, _, _ = evaluate_and_update(
+            {"version": 1, "runs": runs},
+            [result(800.0, **host), result(500.0, client="Confluent", **host)],
+            "2026-07-01T02:00:00Z",
+        )
+
+        throughput = client_metric(evaluations, "messagesPerSecond", "Dekaf")
+        ratio = client_metric(evaluations, "messagesPerSecondControlRatio", "Dekaf")
+        self.assertEqual(3, throughput["baselineCount"])
+        self.assertEqual(1000.0, throughput["median"])
+        self.assertEqual("regression", throughput["status"])
+        self.assertEqual(3, ratio["baselineCount"])
+        self.assertEqual(2.0, ratio["median"])
+        self.assertEqual("regression", ratio["status"])
 
     def test_host_cpu_is_recorded_and_reported(self):
         host = {"hostCpuModel": "AMD EPYC 9454P 48-Core Processor", "hostL3CacheSize": "32768K"}
