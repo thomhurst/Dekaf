@@ -4903,6 +4903,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             StartPrefetch();
         }
 
+    Poll:
         while (!cancellationToken.IsCancellationRequested)
         {
             await RecordPollAsync(cancellationToken).ConfigureAwait(false);
@@ -5280,6 +5281,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                         else
                         {
                             stream.RecordState.HasUnprovenBufferedRecords = pending.ProvenOffset != pending.LastYieldedOffset;
+                        }
+
+                        // Leave the fetch queued and unwind its retention lease before callbacks
+                        // can seek or change the assignment. The outer poll revalidates the queue
+                        // and resumes retained partitions at their next unread record.
+                        if (_coordinator is { HasCallbacksForPoll: true, IsInsideRebalanceCallback: false }
+                            && IsSubscribed())
+                        {
+                            goto Poll;
                         }
 
                         if (--recordsUntilPollRefresh == 0)

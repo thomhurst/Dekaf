@@ -11,11 +11,13 @@ namespace Dekaf.Tests.Integration;
 public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
     [Timeout(120_000)]
     public async Task Revocation_WhileTheLoopProcessesARecord_RunsOnlyInsideTheNextRead(
         bool zeroTimeout,
+        bool stream,
         CancellationToken cancellationToken)
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 2);
@@ -30,6 +32,14 @@ public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : 
             await listener.ReadOneAsync(first, TimeSpan.FromMilliseconds(200), cancellationToken);
         }
 
+        await using IAsyncEnumerator<ConsumeResult<string, string>>? records = stream
+            ? first.ConsumeAsync(cancellationToken).GetAsyncEnumerator(cancellationToken)
+            : null;
+        if (records is not null)
+        {
+            await listener.AdvanceAsync(records);
+        }
+
         // The loop now processes a record while a second member joins. The broker hands it
         // partitions only once the first member has released them, which needs a read.
         await using IKafkaConsumer<string, string> second = await CreateConsumerAsync(groupId, listener: null);
@@ -38,13 +48,21 @@ public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : 
         Task secondReader = ReadUntilCancelledAsync(second, secondReads.Token);
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(8), cancellationToken);
+            ConsumerCoordinator coordinator = ConsumerInternals.Coordinator(first);
+            await Assert.That(() => coordinator.HasCallbacksForPoll)
+                .Eventually(queued => queued.IsTrue(), TimeSpan.FromSeconds(45));
             await Assert.That(listener.Revocations).IsEmpty();
             await Assert.That(second.Assignment).IsEmpty();
 
             // The next reads deliver the revocation, inside a read.
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(TimeSpan.FromSeconds(60));
+            if (records is not null)
+            {
+                await listener.AdvanceAsync(records);
+                await Assert.That(listener.Revocations).Count().IsEqualTo(1);
+            }
+
             while (listener.Revocations.IsEmpty)
             {
                 deadline.Token.ThrowIfCancellationRequested();
@@ -163,6 +181,19 @@ public sealed class RebalanceCallbackThreadingTests(KafkaTestContainer kafka) : 
         } = new();
 
         public int CallbacksOutsideRead => Volatile.Read(ref _callbacksOutsideRead);
+
+        public async Task AdvanceAsync(IAsyncEnumerator<ConsumeResult<string, string>> records)
+        {
+            Volatile.Write(ref _insideRead, 1);
+            try
+            {
+                await Assert.That(await records.MoveNextAsync()).IsTrue();
+            }
+            finally
+            {
+                Volatile.Write(ref _insideRead, 0);
+            }
+        }
 
         public async Task<ConsumeResult<string, string>?> ReadOneAsync(
             IKafkaConsumer<string, string> consumer,

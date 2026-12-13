@@ -12,9 +12,14 @@ internal static class ConsumerInternals
     /// </summary>
     public static IReadOnlyCollection<TopicPartition> CoordinatorAssignment<TKey, TValue>(IKafkaConsumer<TKey, TValue> consumer)
     {
+        return Coordinator(consumer).Assignment;
+    }
+
+    public static ConsumerCoordinator Coordinator<TKey, TValue>(IKafkaConsumer<TKey, TValue> consumer)
+    {
         var coordinator = (ConsumerCoordinator?)typeof(KafkaConsumer<TKey, TValue>)
             .GetField("_coordinator", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue((KafkaConsumer<TKey, TValue>)consumer);
-        return coordinator?.Assignment ?? throw new InvalidOperationException("The consumer has no group coordinator.");
+        return coordinator ?? throw new InvalidOperationException("The consumer has no group coordinator.");
     }
 }

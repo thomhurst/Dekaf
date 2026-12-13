@@ -14,6 +14,36 @@ namespace Dekaf.Tests.Unit.Consumer;
 public sealed partial class ConsumerAssignmentFastPathTests
 {
     [Test]
+    [Timeout(10_000)]
+    public async Task BufferedStream_DeliversRevocationBeforeNextRetainedRecord(CancellationToken cancellationToken)
+    {
+        var listener = new CallbackListener();
+        await using CallbackHarness harness = await CreateCallbackHarnessAsync(
+            listener,
+            AssignedResponse(1, 0, 1),
+            AssignedResponse(2, 0));
+        KafkaConsumer<string, string> consumer = harness.Consumer;
+        MarkInitialized(consumer);
+        InvokePrivate(consumer, "EnqueuePendingFetch", CreateFetch(s_partition0, baseOffset: 10));
+        await using IAsyncEnumerator<ConsumeResult<string, string>> records = consumer.ConsumeAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+
+        await Assert.That(await records.MoveNextAsync()).IsTrue();
+        await Assert.That(records.Current.Offset).IsEqualTo(10);
+        int revocations = 0;
+        listener.OnRevoked = _ => revocations++;
+        await InvokeSteadyHeartbeatAsync(GetCoordinator(consumer));
+        await Assert.That(revocations).IsEqualTo(0);
+
+        await Assert.That(await records.MoveNextAsync()).IsTrue();
+        await Assert.That(revocations).IsEqualTo(1);
+        await Assert.That(consumer.Assignment).DoesNotContain(s_partition1);
+        await Assert.That(records.Current.Offset).IsEqualTo(11);
+        await Assert.That(await records.MoveNextAsync()).IsTrue();
+        await Assert.That(records.Current.Offset).IsEqualTo(12);
+        await Assert.That(revocations).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task ZeroTimeoutPoll_ProtectsMembershipOnlyDuringCallbackDelivery()
     {
         var listener = new CallbackListener();

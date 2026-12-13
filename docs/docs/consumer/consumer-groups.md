@@ -238,7 +238,7 @@ callback never runs while your code is between two reads, so a loop that keeps p
 needs no lock against its callbacks.
 
 - With `await foreach` over `ConsumeAsync`, "between reads" is your loop body. The read delivers
-  callbacks before it fetches its next batch of records, never while your code handles a record.
+  queued callbacks on the next iteration, even when the next record is already buffered.
   Records that a batch still holds for a revoked partition are dropped, not returned.
 - A read that starts after `OnPartitionsRevokedAsync` returns never returns a record of a revoked
   partition.
