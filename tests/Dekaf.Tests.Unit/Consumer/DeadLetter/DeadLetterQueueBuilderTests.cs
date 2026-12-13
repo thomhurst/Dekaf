@@ -1,4 +1,5 @@
 using Dekaf.Consumer.DeadLetter;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Unit.Consumer.DeadLetter;
 
@@ -130,6 +131,63 @@ public class DeadLetterQueueBuilderTests
             .ExcludeExceptionFromHeaders();
 
         await Assert.That(result).IsEqualTo(builder);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    public async Task WithRetryTopics_InvalidReplacement_PreservesSchedule(int invalidIndex)
+    {
+        TimeSpan[] original = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)];
+        DeadLetterQueueBuilder builder = new DeadLetterQueueBuilder().WithRetryTopics(original);
+        TimeSpan[] replacement = [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1)];
+        replacement[invalidIndex] = TimeSpan.Zero;
+
+        await Assert.That(() => builder.WithRetryTopics(replacement)).Throws<ArgumentOutOfRangeException>();
+
+        await Assert.That(builder.Build().RetryTopics!.Delays).IsEquivalentTo(original, CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task WithRetryTopics_InvalidLaterDelay_LeavesRetriesDisabled()
+    {
+        var builder = new DeadLetterQueueBuilder();
+
+        await Assert.That(() => builder.WithRetryTopics(TimeSpan.FromSeconds(5), TimeSpan.Zero))
+            .Throws<ArgumentOutOfRangeException>();
+
+        await Assert.That(builder.Build().RetryTopics).IsNull();
+    }
+
+    [Test]
+    public async Task WithRetryTopics_ValidReplacement_PreservesTierOrderAndDelayLabels()
+    {
+        DeadLetterOptions options = new DeadLetterQueueBuilder()
+            .WithRetryTopics(TimeSpan.FromSeconds(5))
+            .WithRetryTopics(TimeSpan.FromDays(2), TimeSpan.FromMilliseconds(1500), TimeSpan.FromHours(3),
+                TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1))
+            .Build();
+
+        await Assert.That(options.RetryTopics!.GetRetryTopics("orders").ToArray()).IsEquivalentTo(
+            ["orders-retry-2d", "orders-retry-1500ms", "orders-retry-3h", "orders-retry-30s", "orders-retry-1m"],
+            CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(11_000)]
+    [Arguments(19_000)]
+    public async Task RetryTopics_FractionalMilliseconds_RejectDelayInBuilderAndDirectOptions(int ticks)
+    {
+        var delay = TimeSpan.FromTicks(ticks);
+        var builder = new DeadLetterQueueBuilder();
+        var options = new RetryTopicOptions { Delays = [delay] };
+
+        await Assert.That(() => builder.WithRetryTopics(delay))
+            .Throws<ArgumentOutOfRangeException>()
+            .WithMessageContaining("whole milliseconds");
+        await Assert.That(() => options.GetRetryTopics("orders").ToArray())
+            .Throws<ArgumentOutOfRangeException>()
+            .WithMessageContaining("whole milliseconds");
     }
 
     [Test]

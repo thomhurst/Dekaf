@@ -9,6 +9,7 @@ public sealed class RetryTopicOptions
 {
     /// <summary>
     /// Ordered retry delays. Attempt 1 uses the first delay, attempt 2 uses the second delay, and so on.
+    /// Each delay must be a positive number of whole milliseconds to match the retry header precision.
     /// </summary>
     public IReadOnlyList<TimeSpan> Delays
     {
@@ -32,6 +33,8 @@ public sealed class RetryTopicOptions
     /// <summary>
     /// Gets the retry topic for a specific delay tier.
     /// </summary>
+    /// <param name="sourceTopic">The source topic name.</param>
+    /// <param name="delay">A positive delay in whole milliseconds.</param>
     public string GetRetryTopic(string sourceTopic, TimeSpan delay)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceTopic);
@@ -81,6 +84,11 @@ public sealed class RetryTopicOptions
         if (delay.Ticks < TimeSpan.TicksPerMillisecond)
         {
             throw new ArgumentOutOfRangeException(nameof(delay), delay, "Retry topic delays must be at least one millisecond.");
+        }
+
+        if (delay.Ticks % TimeSpan.TicksPerMillisecond != 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(delay), delay, "Retry topic delays must use whole milliseconds.");
         }
     }
 
