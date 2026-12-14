@@ -82,7 +82,7 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
         var lastKeyByPartition = new Dictionary<int, (long Offset, int Key)>();
         var seen = new HashSet<int>();
         long consumed = 0;
-        string? violation = null;
+        (int Partition, long PreviousOffset, int PreviousKey, long Offset, int Key)? violation = null;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cts.Token))
@@ -90,8 +90,7 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
             int key = int.Parse(record.Key!, CultureInfo.InvariantCulture);
             if (lastKeyByPartition.TryGetValue(record.Partition, out (long Offset, int Key) last) && key <= last.Key && violation is null)
             {
-                violation = $"Partition {record.Partition}, Dekaf offset/key {last.Offset}/{last.Key} then {record.Offset}/{key}. "
-                    + await ReadStoredPairAsync(topic, record.Partition, last.Offset, record.Offset);
+                violation = (record.Partition, last.Offset, last.Key, record.Offset, key);
             }
 
             lastKeyByPartition[record.Partition] = (record.Offset, key);
@@ -102,9 +101,19 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
             }
         }
 
-        await Assert.That(consumed).IsEqualTo(storedRecords);
+        // Read the broker-side diagnostics after the consume loop, so they cannot spend its read budget.
+        string? violationReport = null;
+        if (violation is { } v)
+        {
+            violationReport = $"Partition {v.Partition}, Dekaf offset/key {v.PreviousOffset}/{v.PreviousKey} then {v.Offset}/{v.Key}. "
+                + await ReadStoredPairAsync(topic, v.Partition, v.PreviousOffset, v.Offset)
+                + " " + await ReadStoredBatchHeadersAsync(topic, v.Partition, v.PreviousOffset, v.Offset);
+        }
+
+        await Assert.That(consumed).IsEqualTo(storedRecords)
+            .Because(violationReport ?? "every stored record is consumed");
         await Assert.That(seen.Count).IsEqualTo(messageCount);
-        await Assert.That(violation).IsNull()
+        await Assert.That(violationReport).IsNull()
             .Because("idempotent production keeps per-partition order and writes no duplicates");
     }
 
@@ -142,5 +151,79 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
         {
             return $"Independent read failed with {ex.Message}";
         }
+    }
+
+    /// <summary>
+    /// Dumps the broker's stored batch headers (producer ID, epoch, base sequence, record count)
+    /// for the batches holding <paramref name="previous"/> and <paramref name="current"/>. A late
+    /// base sequence under one epoch means the producer sequenced the older records late; an epoch
+    /// change means a sequence restart overtook them; in-order headers point at the consumer.
+    /// </summary>
+    private async Task<string> ReadStoredBatchHeadersAsync(string topic, int partition, long previous, long current)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            string partitionDirectory = $"{topic}-{partition.ToString(CultureInfo.InvariantCulture)}";
+            // The data directory differs between broker images and container configurations.
+            string script = "for root in /tmp/kafka-logs /var/lib/kafka/data /tmp/kraft-combined-logs; do "
+                + $"if [ -d \"$root/{partitionDirectory}\" ]; then "
+                + $"files=$(ls \"$root/{partitionDirectory}\"/*.log | paste -sd, -); "
+                + "exec /opt/kafka/bin/kafka-dump-log.sh --files \"$files\"; fi; done; "
+                + "echo 'partition directory not found' >&2; exit 2";
+            ExecResult result = await KafkaContainer.ContainerInstance!.ExecAsync(["sh", "-c", script], timeout.Token);
+
+            var batches = new List<string>();
+            foreach (string line in result.Stdout.Split('\n'))
+            {
+                if (TryReadBatchRange(line, out long baseOffset, out long lastOffset)
+                    && ((baseOffset <= previous && previous <= lastOffset) || (baseOffset <= current && current <= lastOffset)))
+                {
+                    batches.Add(TrimBatchHeader(line));
+                }
+            }
+
+            return batches.Count > 0
+                ? $"Stored batch headers: {string.Join(" | ", batches)}."
+                : $"Batch header dump found no batch for those offsets (exit code {result.ExitCode}). {result.Stderr}";
+        }
+        catch (Exception ex)
+        {
+            return $"Batch header dump failed with {ex.Message}";
+        }
+    }
+
+    private static bool TryReadBatchRange(string line, out long baseOffset, out long lastOffset)
+    {
+        baseOffset = 0;
+        lastOffset = 0;
+        return line.StartsWith("baseOffset: ", StringComparison.Ordinal)
+            && TryReadField(line, "baseOffset: ", out baseOffset)
+            && TryReadField(line, "lastOffset: ", out lastOffset);
+    }
+
+    private static bool TryReadField(string line, string name, out long value)
+    {
+        value = 0;
+        int start = line.IndexOf(name, StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return false;
+        }
+
+        start += name.Length;
+        int end = line.IndexOf(' ', start);
+        return long.TryParse(
+            end < 0 ? line.AsSpan(start) : line.AsSpan(start, end - start),
+            NumberStyles.Integer,
+            CultureInfo.InvariantCulture,
+            out value);
+    }
+
+    // Keeps the fields that place a batch in the producer's sequence; drops CRC, size and position.
+    private static string TrimBatchHeader(string line)
+    {
+        int end = line.IndexOf(" partitionLeaderEpoch:", StringComparison.Ordinal);
+        return end < 0 ? line.Trim() : line[..end];
     }
 }
