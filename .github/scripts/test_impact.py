@@ -12,7 +12,7 @@ import impact
 
 def row(directory):
     return dict(version=1, project=impact.project(directory),
-                isTest=directory in impact.HOSTS.values(), buildOnly=False)
+                isTest=directory in impact.HOSTS.values(), buildOnly=False, targetFrameworks=['*'])
 
 
 class ImpactTests(unittest.TestCase):
@@ -29,9 +29,20 @@ class ImpactTests(unittest.TestCase):
         for job, directory in impact.HOSTS.items():
             with self.subTest(job=job):
                 selected = impact.jobs([row(directory)])
-                self.assertEqual([job], [name for name, enabled in selected.items() if enabled])
+                expected = {job + '10', job + '11'} if job in ('unit', 'integration') else {job}
+                if job == "integration":
+                    expected.add("gssapi")
+                self.assertEqual(expected, {name for name, enabled in selected.items() if enabled})
         shared = impact.jobs([row(impact.HOSTS[name]) for name in ('unit', 'integration')])
-        self.assertEqual(shared, dict(unit=True, integration=True, stress=False, aspire=False, aot=False))
+        self.assertEqual(shared, dict(unit10=True, unit11=True, integration10=True, integration11=True, gssapi=True,
+                                      stress=False, aspire=False, aot=False))
+
+    def test_framework_specific_packages_route_independently(self):
+        for version in ('10', '11'):
+            plan = [row(impact.HOSTS[name]) | dict(targetFrameworks=[f'net{version}.0'])
+                    for name in ('unit', 'integration')]
+            self.assertEqual({name for name, enabled in impact.jobs(plan).items() if enabled},
+                             {'unit' + version, 'integration' + version, 'gssapi'})
 
     def test_native_console_apps_are_not_test_hosts(self):
         for directory in impact.SMOKE:
@@ -41,6 +52,7 @@ class ImpactTests(unittest.TestCase):
     def test_invalid_plans_never_skip_jobs(self):
         host = row(impact.HOSTS['unit'])
         for plan in (None, [], {}, [None], [host, {}], [host | dict(version=2)],
+                     [host | dict(targetFrameworks=[])], [host | dict(targetFrameworks=['net12.0'])],
                      [host | dict(buildOnly=True)], [host | dict(isTest=False)],
                      [host | dict(project='missing.csproj')]):
             with self.subTest(plan=plan), self.assertRaises(ValueError):

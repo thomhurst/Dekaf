@@ -125,7 +125,7 @@ public class CustomCaServerCertificateValidationTests
     // macOS evaluates revocation through OCSP only and never fetches CRL distribution points, so both
     // leaves come back RevocationStatusUnknown there. Linux and Windows fetch the CRLs this test serves.
     [Test]
-    [ExcludeOn(OS.MacOs)]
+    [ExcludeOn(OS.MacOS)]
     public async Task OnlineRevocation_RejectsRevokedLeafAndAcceptsGoodLeaf()
     {
         await using var crlServer = CrlServer.Start();

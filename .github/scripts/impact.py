@@ -24,7 +24,7 @@ def jobs(plan):
     if not isinstance(plan, list) or not plan:
         raise ValueError('No project plan')
     hosts = {project(directory) for directory in HOSTS.values()}
-    selected = set()
+    selected = {}
     for row in plan:
         if (not isinstance(row, dict) or row.get('version') != 1
                 or not isinstance(row.get('project'), str)
@@ -32,11 +32,24 @@ def jobs(plan):
                 or row.get('isTest') is not (row['project'] in hosts)
                 or row.get('buildOnly') is not False):
             raise ValueError('Unexpected Impact project or plan format')
-        selected.add(row['project'])
+        targets = row.get('targetFrameworks')
+        if (not isinstance(targets, list) or not targets
+                or any(t not in ('*', 'net10.0', 'net11.0') for t in targets)):
+            raise ValueError('Unexpected Impact target frameworks')
+        selected.setdefault(row['project'], set()).update(targets)
 
-    return {name: project(directory) in selected for name, directory in HOSTS.items()} | {
-        'aot': any(project(directory) in selected for directory in SMOKE)
-    }
+    switches = {}
+    for name, directory in HOSTS.items():
+        targets = selected.get(project(directory), set())
+        if name in ('unit', 'integration'):
+            for version in ('10', '11'):
+                switches[name + version] = '*' in targets or f'net{version}.0' in targets
+        else:
+            switches[name] = bool(targets)
+    # Authenticated GSSAPI package round trips exercise both framework assets.
+    switches['gssapi'] = switches['integration10'] or switches['integration11']
+    switches['aot'] = any(project(directory) in selected for directory in SMOKE)
+    return switches
 
 
 def main():

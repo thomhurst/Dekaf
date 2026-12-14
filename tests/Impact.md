@@ -22,11 +22,20 @@ dotnet test --project tests/Dekaf.Tests.Unit -c Release -f net10.0 --impact --ba
 dotnet test --project tests/Dekaf.Tests.Unit -c Release -f net10.0 --impact --base HEAD --impact-shadow
 ```
 
-Add `--impact-semantic` to try method selection for an isolated test edit. Validate with shadow mode, which executes the full suite and reports failures outside the selection. The test host can return exit code 8 for zero tests. Use the repository tool for an empty selection. Omit Impact flags to run everything.
+Add `--impact-semantic` to try method selection for an isolated test edit. Validate with shadow mode, which reports failures outside the selection. Add a tree filter to compare a shard. For example, replay against the same trusted build and base without repeating Git analysis:
+
+```bash
+plan=$(mktemp)
+dotnet "$host" --impact --base origin/main --list-tests --impact-export "$plan"
+dotnet "$host" --impact-plan "$plan" --impact-shadow --treenode-filter '/*/*/CustomCaServerCertificateValidationTests/*'
+rm "$plan"
+```
+
+The test host can return exit code 8 for zero tests. Use the repository tool for an empty selection. Omit Impact flags to run everything.
 
 ## CI policy
 
-The [build job](../.github/workflows/ci.yml) runs `impact --action list --json` once on same-repository PRs against the event's base SHA. The build summary shows the decisions. The [adapter](../.github/scripts/impact.py) maps selected projects to existing jobs, including the three standalone NativeAOT smoke applications. It never examines changed paths. The integration host owns Kafka, Event Hubs, Redpanda, GSSAPI package round trips and NativeAOT integration. All categories of a selected project run, including container and end-to-end tests. The Debug leak checks follow the unit host.
+The [build job](../.github/workflows/ci.yml) runs `impact --action list --json` once on same-repository PRs against the event's base SHA. The build summary shows the decisions. The [adapter](../.github/scripts/impact.py) maps selected projects to existing jobs, including the three standalone NativeAOT smoke applications. It never examines changed paths. The integration host owns Kafka, Event Hubs, Redpanda, GSSAPI package round trips and NativeAOT integration. For framework-specific package changes, `targetFrameworks` selects the matching unit artifacts and integration jobs. A wildcard retains both frameworks. Debug leak checks follow the net10.0 unit host. GSSAPI verifies the package on both frameworks whenever integration is selected, so it still needs both integration archives.
 
 Selection is conservative because the client uses runtime dispatch and shared fixtures. A project plan works across artifact-only jobs without running an SDK analysis on each shard. A missing, empty, invalid or timed-out plan leaves all test jobs enabled. Fork PRs, schedules, releases and manual runs bypass selection. Set the Actions variable `DEKAF_FULL_TESTS=true` to disable narrowing for PRs. The existing build, documentation, tooling and publication gates remain independent.
 
