@@ -7948,7 +7948,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// write outside the lock; no thread sets it while it is set), so the path gains no lock and
     /// no extra write. Returns false when no batch was published.
     /// </summary>
-    private bool CompleteDetachedBatchAndPublish(PartitionDeque pd, PartitionBatch batchToComplete)
+    private bool CompleteDetachedBatchAndPublish(PartitionDeque pd, PartitionBatch batchToComplete, bool signalWakeup = true)
     {
         ReadyBatch? readyBatch;
         ReadyBatch? rejectedBatch = null;
@@ -8008,7 +8008,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         if (readyBatch is not null)
         {
-            PublishEnqueuedBatch(pd, readyBatch, releaseRotation: true);
+            PublishEnqueuedBatch(pd, readyBatch, releaseRotation: true, signalWakeup);
         }
 
         if (rejectedBatch is not null)
@@ -8029,12 +8029,12 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// <paramref name="releaseRotation"/>, clears the gate only after the publication's last
     /// touch of the batch (see <see cref="CompleteDetachedBatchAndPublish"/>).
     /// </summary>
-    private void PublishEnqueuedBatch(PartitionDeque pd, ReadyBatch batch, bool releaseRotation)
+    private void PublishEnqueuedBatch(PartitionDeque pd, ReadyBatch batch, bool releaseRotation, bool signalWakeup = true)
     {
         try
         {
             BeforeCompletedBatchPublishForTest?.Invoke();
-            StartPreSerialization(batch);
+            StartPreSerialization(batch, signalWakeup);
         }
         finally
         {
@@ -8192,11 +8192,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     /// Starts pre-serialization after the batch is visible in its partition deque, so the
     /// worker cannot publish a notification before the sender can observe the batch.
     /// </summary>
-    private void StartPreSerialization(ReadyBatch readyBatch)
+    private void StartPreSerialization(ReadyBatch readyBatch, bool signalWakeup = true)
     {
         if (readyBatch.IsPreSerialized)
         {
-            PublishSealedBatch(readyBatch);
+            PublishSealedBatch(readyBatch, signalWakeup);
             return;
         }
 
@@ -9307,6 +9307,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
         Interlocked.Increment(ref _lingerSweepVersion);
 
+        bool anySealed = false;
         try
         {
             // Consume only after acquiring the sweep lock and before taking its snapshot.
@@ -9318,7 +9319,6 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
 
             long now = Stopwatch.GetTimestamp();
             long newOldestTicks = long.MaxValue;
-            bool anySealed = false;
             long observedOldestTicks = Volatile.Read(ref _oldestBatchCreatedTicks);
             bool sawUnknownDeadline = false;
 
@@ -9337,6 +9337,10 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             else
             {
                 int count = _lingerPartitions.Count;
+                // Wake once after a small transactional sweep so the sender can drain sibling
+                // partitions together. Bound the wait for the first batch on larger topics.
+                const int MaxCoalescedPartitions = 8;
+                bool deferWakeup = count is > 1 and <= MaxCoalescedPartitions && IsTransactional;
                 AfterLingerQueueSnapshotForTest?.Invoke();
                 for (int i = 0; i < count; i++)
                 {
@@ -9351,7 +9355,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                     }
 
                     MarkLingerPartitionDequeued(pd);
-                    if (TrySealCurrentBatch(topicPartition, pd, now, sealAll: false, cancellationToken, ref newOldestTicks, ref sawUnknownDeadline))
+                    if (TrySealCurrentBatch(topicPartition, pd, now, sealAll: false, cancellationToken, ref newOldestTicks, ref sawUnknownDeadline, deferWakeup))
                     {
                         anySealed = true;
                     }
@@ -9388,16 +9392,17 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 // also wakes the linger loop when the flush snapshot missed its batch.
                 Interlocked.CompareExchange(ref _oldestBatchCreatedTicks, long.MaxValue, observedOldestTicks);
             }
-
-            if (anySealed)
-            {
-                SignalWakeup();
-            }
         }
         finally
         {
             Interlocked.Increment(ref _lingerSweepVersion);
             _flushLingerLock.Release();
+
+            // Even a failed sweep must publish the wake for earlier sealed batches.
+            if (anySealed)
+            {
+                SignalWakeup();
+            }
         }
     }
 
@@ -9413,7 +9418,8 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         bool sealAll,
         CancellationToken cancellationToken,
         ref long newOldestTicks,
-        ref bool sawUnknownDeadline)
+        ref bool sawUnknownDeadline,
+        bool deferWakeup = false)
     {
         PartitionBatch? batchToComplete = null;
         bool lingerDeferred = false;
@@ -9506,7 +9512,7 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
             return false;
         }
 
-        return CompleteDetachedBatchAndPublish(pd, batchToComplete);
+        return CompleteDetachedBatchAndPublish(pd, batchToComplete, signalWakeup: !deferWakeup);
     }
 
     private static bool IsAdmissionFlushRequiredUnderLock(PartitionDeque pd)

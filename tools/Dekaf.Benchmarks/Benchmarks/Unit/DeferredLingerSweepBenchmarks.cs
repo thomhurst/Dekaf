@@ -12,11 +12,14 @@ public class DeferredLingerSweepBenchmarks
 {
     private RecordAccumulator _accumulator = null!;
     private RecordAccumulator _reactivationAccumulator = null!;
+    private RecordAccumulator _transactional = null!;
     private ReadyBatch _predecessor = null!;
 
     [GlobalSetup]
     public void Setup()
     {
+        _transactional = CreateAccumulator();
+        _transactional.IsTransactional = true;
         _accumulator = CreateAccumulator();
         _reactivationAccumulator = CreateAccumulator();
 
@@ -67,7 +70,10 @@ public class DeferredLingerSweepBenchmarks
         _reactivationAccumulator.OnBatchExitsPipeline(_predecessor);
         _reactivationAccumulator.ReturnReadyBatch(_predecessor);
         ExpireLinger(_reactivationAccumulator);
-        if (!_reactivationAccumulator.TryDrainBatch(out ReadyBatch? successor))
+
+        // Drain through the sender's ready queue. Polling the deque would leave one ready
+        // notification per invocation, and the growing queue would allocate segments.
+        if (!_reactivationAccumulator.TryDrainPublishedBatch(out ReadyBatch? successor))
         {
             throw new InvalidOperationException("Expected the reactivated batch to seal.");
         }
@@ -79,18 +85,54 @@ public class DeferredLingerSweepBenchmarks
         ExpireLinger(_reactivationAccumulator);
     }
 
+    [Benchmark]
+    public void TransactionalLingerSweep()
+    {
+        // Hold partial batches behind a mute so they expire together without a timer.
+        const int Partitions = 6;
+        for (int i = 0; i < Partitions; i++)
+        {
+            var partition = new TopicPartition("benchmark-topic", i);
+            _transactional.MutePartition(partition);
+            Append(_transactional, "record"u8, i);
+            _transactional.UnmutePartition(partition);
+        }
+
+        _transactional.WaitForWakeupAsync(0).GetAwaiter().GetResult();
+        ExpireLinger(_transactional);
+        if (!_transactional.WaitForWakeupAsync(0).GetAwaiter().GetResult())
+        {
+            throw new InvalidOperationException("Expected a sender wake after sealing.");
+        }
+
+        for (int i = 0; i < Partitions; i++)
+        {
+            if (!_transactional.TryDrainPublishedBatch(out ReadyBatch? batch))
+            {
+                throw new InvalidOperationException("Expected a published transaction batch.");
+            }
+
+            _transactional.MarkBatchDeliveryComplete(batch);
+            batch.CompleteSend(0, default);
+            _transactional.ReleaseBatchMemory(batch);
+            _transactional.OnBatchExitsPipeline(batch);
+            _transactional.ReturnReadyBatch(batch);
+        }
+    }
+
     [GlobalCleanup]
     public async Task Cleanup()
     {
+        await _transactional.DisposeAsync();
         await _accumulator.DisposeAsync();
         await _reactivationAccumulator.DisposeAsync();
     }
 
-    private static void Append(RecordAccumulator accumulator, ReadOnlySpan<byte> value)
+    private static void Append(RecordAccumulator accumulator, ReadOnlySpan<byte> value, int partition = 0)
     {
         ValueTask<bool> append = accumulator.AppendFromSpansAsync(
             "benchmark-topic",
-            partition: 0,
+            partition,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             ReadOnlySpan<byte>.Empty,
             keyIsNull: true,
