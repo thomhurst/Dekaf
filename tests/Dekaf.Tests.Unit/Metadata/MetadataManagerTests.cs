@@ -1213,6 +1213,93 @@ public class MetadataManagerTests
     }
 
     [Test]
+    public async Task GetPartitionLeaderAsync_CachedTopicWithoutLeader_RefreshesAndCachesElectedBroker(
+        CancellationToken cancellationToken)
+    {
+        // A cached topic whose partition reports LeaderId = -1 (election in progress) must not
+        // short-circuit the refresh: otherwise the elected broker is never discovered.
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        IKafkaConnection connection = CreateSuccessfulMetadataConnection("localhost", 9092);
+        pool.GetConnectionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IKafkaConnection>(connection));
+        pool.GetConnectionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IKafkaConnection>(connection));
+
+        int leaderId = -1;
+        var topicRequests = new List<MetadataRequest>();
+        connection.SendAsync<MetadataRequest, MetadataResponse>(
+                Arg.Any<MetadataRequest>(),
+                Arg.Any<short>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                MetadataRequest request = call.Arg<MetadataRequest>();
+                if (request.Topics is not { Count: > 0 })
+                {
+                    return ValueTask.FromResult(CreateMetadataResponse((1, "localhost", 9092)));
+                }
+
+                topicRequests.Add(request);
+                return ValueTask.FromResult(new MetadataResponse
+                {
+                    Brokers =
+                    [
+                        new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 },
+                        new BrokerMetadata { NodeId = 2, Host = "elected-host", Port = 9093 }
+                    ],
+                    Topics =
+                    [
+                        new TopicMetadata
+                        {
+                            Name = "orders",
+                            ErrorCode = ErrorCode.None,
+                            Partitions =
+                            [
+                                new PartitionMetadata
+                                {
+                                    PartitionIndex = 0,
+                                    LeaderId = leaderId,
+                                    ErrorCode = leaderId < 0 ? ErrorCode.LeaderNotAvailable : ErrorCode.None,
+                                    ReplicaNodes = [1, 2],
+                                    IsrNodes = [1, 2]
+                                }
+                            ]
+                        }
+                    ]
+                });
+            });
+
+        await using var manager = new MetadataManager(
+            pool,
+            ["localhost:9092"],
+            new MetadataOptions { EnableBackgroundRefresh = false });
+        await manager.InitializeAsync(cancellationToken);
+        await manager.RefreshMetadataAsync(["orders"], forceRefresh: true, cancellationToken);
+
+        await Assert.That(topicRequests.Count).IsEqualTo(1);
+        await Assert.That(manager.Metadata.GetTopic("orders")).IsNotNull();
+        await Assert.That(manager.TryGetCachedPartitionLeader("orders", 0)).IsNull();
+        await Assert.That(topicRequests.Count).IsEqualTo(1);
+
+        leaderId = 2;
+        BrokerNode? elected = await manager.GetPartitionLeaderAsync("orders", 0, cancellationToken);
+
+        await Assert.That(topicRequests.Count).IsEqualTo(2);
+        await Assert.That(topicRequests[1].Topics!.Select(static topic => topic.Name!)).IsEquivalentTo(["orders"]);
+        await Assert.That(elected).IsNotNull();
+        await Assert.That(elected!.NodeId).IsEqualTo(2);
+        await Assert.That(elected.Host).IsEqualTo("elected-host");
+        await Assert.That(elected.Port).IsEqualTo(9093);
+
+        BrokerNode? cached = manager.TryGetCachedPartitionLeader("orders", 0);
+        BrokerNode? asyncCached = await manager.GetPartitionLeaderAsync("orders", 0, cancellationToken);
+
+        await Assert.That(cached?.NodeId).IsEqualTo(2);
+        await Assert.That(asyncCached?.NodeId).IsEqualTo(2);
+        await Assert.That(topicRequests.Count).IsEqualTo(2);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task ConsumerRefresh_ReplacesScopeAndMergesAssignedIds(bool rebootstrap, CancellationToken cancellationToken)
