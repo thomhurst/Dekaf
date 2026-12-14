@@ -1217,6 +1217,16 @@ jobs:
         with:
           fetch-depth: 0  # Required to check that the release's commit is on main
 
+      # Same as the build job: `dotnet run` builds tools/Dekaf.Pipeline, whose GitVersion.MsBuild
+      # turns every remote-tracking branch into a local branch. With over a thousand branches that
+      # silently ran for minutes and then took the runner down, failing the v1.36.0 publish twice.
+      # The version comes from the release tag and resolve-version.sh needs only origin/main.
+      - name: Keep only main's remote-tracking branch
+        run: |
+          git for-each-ref --format='delete %(refname)' refs/remotes/origin \
+            | { grep -v -x -e 'delete refs/remotes/origin/main' -e 'delete refs/remotes/origin/HEAD' || true; } \
+            | git update-ref --no-deref --stdin
+
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
