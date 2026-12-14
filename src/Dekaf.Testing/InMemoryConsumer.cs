@@ -1042,13 +1042,13 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
 
                 if (attempt.StopPolling)
                 {
-                    return null;
+                    break;
                 }
             }
 
             if (returnWhenEmpty)
             {
-                return null;
+                break;
             }
 
             if (deadline is null)
@@ -1061,7 +1061,7 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             TimeSpan remaining = deadline.Value - DateTimeOffset.UtcNow;
             if (remaining <= TimeSpan.Zero)
             {
-                return null;
+                break;
             }
 
             try
@@ -1071,9 +1071,12 @@ public sealed partial class InMemoryConsumer<TKey, TValue> :
             }
             catch (TimeoutException)
             {
-                return null;
+                break;
             }
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return null;
     }
 
     public void RegisterMetricForSubscription(ApplicationTelemetryMetric metric)
