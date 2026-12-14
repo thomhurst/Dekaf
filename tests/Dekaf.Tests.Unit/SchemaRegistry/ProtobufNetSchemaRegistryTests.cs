@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Reflection;
 using Dekaf.SchemaRegistry;
 using Dekaf.SchemaRegistry.Protobuf;
 using Dekaf.SchemaRegistry.ProtobufNet;
@@ -12,16 +13,84 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 
 public class ProtobufNetSchemaRegistryTests
 {
-    private static SerializationContext ValueContext(string topic = "orders")
+    private static SerializationContext KeyContext()
     {
-        return new SerializationContext { Topic = topic, Component = SerializationComponent.Value };
+        return new SerializationContext { Topic = "orders", Component = SerializationComponent.Key };
     }
 
-    private static byte[] Serialize<T>(SchemaRegistrySerializer<T> serializer, T value, string topic = "orders")
+    private static SerializationContext ValueContext()
+    {
+        return new SerializationContext { Topic = "orders", Component = SerializationComponent.Value };
+    }
+
+    private static byte[] Serialize<T>(SchemaRegistrySerializer<T> serializer, T value, SerializationContext? context = null)
     {
         var buffer = new ArrayBufferWriter<byte>();
-        serializer.Serialize(value, ref buffer, ValueContext(topic));
+        serializer.Serialize(value, ref buffer, context ?? ValueContext());
         return buffer.WrittenSpan.ToArray();
+    }
+
+    private static T GetBuilderField<T>(object builder, string name)
+    {
+        return builder.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(builder) is T field
+            ? field
+            : throw new InvalidOperationException($"Expected {name} to contain a {typeof(T).Name}.");
+    }
+
+    [Test]
+    public async Task ProducerBuilder_KeyAndValue_RegisterUnderSeparateSubjectStrategies()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        ProducerBuilder<PnTestMessage, PnOrder> builder = Kafka.CreateProducer<PnTestMessage, PnOrder>();
+
+        ProducerBuilder<PnTestMessage, PnOrder> configured = builder.UseProtobufNetSchemaRegistryForKeyAndValue(
+            registry,
+            new ProtobufNetSerializerConfig { SubjectNameStrategy = SubjectNameStrategy.RecordName },
+            new ProtobufNetSerializerConfig { SubjectNameStrategy = SubjectNameStrategy.TopicRecordName });
+
+        await Assert.That(configured).IsSameReferenceAs(builder);
+        await using SchemaRegistrySerializer<PnTestMessage> keySerializer =
+            GetBuilderField<SchemaRegistrySerializer<PnTestMessage>>(builder, "_keySerializer");
+        await using SchemaRegistrySerializer<PnOrder> valueSerializer =
+            GetBuilderField<SchemaRegistrySerializer<PnOrder>>(builder, "_valueSerializer");
+        byte[] key = Serialize(keySerializer, new PnTestMessage { Id = 7 }, KeyContext());
+        byte[] value = Serialize(valueSerializer, new PnOrder { Id = 42 });
+
+        RegisteredSchema keySchema = await registry.GetSchemaBySubjectAsync("Dekaf.Tests.Unit.SchemaRegistry.PnTestMessage");
+        RegisteredSchema valueSchema = await registry.GetSchemaBySubjectAsync("orders-Dekaf.Tests.Unit.SchemaRegistry.PnOrder");
+        await Assert.That(BinaryPrimitives.ReadInt32BigEndian(key.AsSpan(1))).IsEqualTo(keySchema.Id);
+        await Assert.That(BinaryPrimitives.ReadInt32BigEndian(value.AsSpan(1))).IsEqualTo(valueSchema.Id);
+    }
+
+    [Test]
+    public async Task ConsumerBuilder_KeyAndValue_RoundTripWithSeparateTypeModels()
+    {
+        using var registry = new MockSchemaRegistryClient();
+        // Both contracts normally use field 1 for Id. Only the matching model reads the new tag.
+        var keyModel = RuntimeTypeModel.Create();
+        keyModel.Add(typeof(PnTestMessage), false).Add(7, nameof(PnTestMessage.Id));
+        var valueModel = RuntimeTypeModel.Create();
+        valueModel.Add(typeof(PnOrder), false).Add(8, nameof(PnOrder.Id));
+        await using SchemaRegistrySerializer<PnTestMessage> keySerializer = ProtobufNetSchemaRegistry.CreateSerializer<PnTestMessage>(
+            registry, new ProtobufNetSerializerConfig { TypeModel = keyModel });
+        await using SchemaRegistrySerializer<PnOrder> valueSerializer = ProtobufNetSchemaRegistry.CreateSerializer<PnOrder>(
+            registry, new ProtobufNetSerializerConfig { TypeModel = valueModel });
+        byte[] key = Serialize(keySerializer, new PnTestMessage { Id = 7 }, KeyContext());
+        byte[] value = Serialize(valueSerializer, new PnOrder { Id = 42 });
+        ConsumerBuilder<PnTestMessage, PnOrder> builder = Kafka.CreateConsumer<PnTestMessage, PnOrder>();
+
+        ConsumerBuilder<PnTestMessage, PnOrder> configured = builder.UseProtobufNetSchemaRegistryForKeyAndValue(
+            registry,
+            new ProtobufNetDeserializerConfig { TypeModel = keyModel },
+            new ProtobufNetDeserializerConfig { TypeModel = valueModel });
+
+        await Assert.That(configured).IsSameReferenceAs(builder);
+        await using SchemaRegistryDeserializer<PnTestMessage> keyDeserializer =
+            GetBuilderField<SchemaRegistryDeserializer<PnTestMessage>>(builder, "_keyDeserializer");
+        await using SchemaRegistryDeserializer<PnOrder> valueDeserializer =
+            GetBuilderField<SchemaRegistryDeserializer<PnOrder>>(builder, "_valueDeserializer");
+        await Assert.That(keyDeserializer.Deserialize(key, KeyContext()).Id).IsEqualTo(7);
+        await Assert.That(valueDeserializer.Deserialize(value, ValueContext()).Id).IsEqualTo(42);
     }
 
     [Test]
