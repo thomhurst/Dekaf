@@ -33,6 +33,6 @@ public sealed class OutboxDynamoDbStartupTests
             DynamoDbLocalContainer.IsTransientStartFailure,
             static _ => Task.CompletedTask);
 
-        await Assert.That(events).IsEquivalentTo(["start", "cleanup", "start"], CollectionOrdering.Matching);
+        await Assert.That(events).IsEquivalentTo(["start", "cleanup", "start"], StringComparer.Ordinal, CollectionOrdering.Matching);
     }
 }
