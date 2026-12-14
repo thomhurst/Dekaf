@@ -3,6 +3,7 @@ using Amazon.DynamoDBv2;
 using Amazon.Runtime;
 using Dekaf.Outbox.DynamoDB;
 using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
 using TUnit.Core.Interfaces;
 
@@ -41,7 +42,7 @@ public sealed class DynamoDbLocalContainer : IAsyncInitializer, IAsyncDisposable
         await ContainerStartupRetry.RunAsync(
             StartAttemptAsync,
             DisposeAttemptAsync,
-            ContainerStartupRetry.IsKnownTransient).ConfigureAwait(false);
+            IsTransientStartFailure).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -95,17 +96,26 @@ public sealed class DynamoDbLocalContainer : IAsyncInitializer, IAsyncDisposable
         return options;
     }
 
+    internal static IWaitForContainerOS CreateReadinessStrategy()
+    {
+        // The endpoint answers an unsigned GET with 400 once it serves requests.
+        return Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(
+            request => request.ForPort(Port).ForPath("/").ForStatusCode(HttpStatusCode.BadRequest),
+            strategy => strategy.WithTimeout(TimeSpan.FromSeconds(60)));
+    }
+
+    internal static bool IsTransientStartFailure(Exception exception)
+    {
+        return exception is TimeoutException || ContainerStartupRetry.IsKnownTransient(exception);
+    }
+
     private async Task StartAttemptAsync()
     {
         _container = new ContainerBuilder(Image)
             // In memory: no state survives the session, and nothing touches the image's disk.
             .WithCommand("-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb")
             .WithPortBinding(Port, true)
-            // The endpoint answers an unsigned GET with 400 once it serves requests.
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(request => request
-                .ForPort(Port)
-                .ForPath("/")
-                .ForStatusCode(HttpStatusCode.BadRequest)))
+            .WithWaitStrategy(CreateReadinessStrategy())
             .Build();
         await _container.StartAsync().ConfigureAwait(false);
         ServiceUrl = $"http://{_container.Hostname}:{_container.GetMappedPublicPort(Port)}";

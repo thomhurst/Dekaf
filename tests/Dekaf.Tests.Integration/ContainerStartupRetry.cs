@@ -24,9 +24,10 @@ internal static class ContainerStartupRetry
             }
             catch (Exception exception)
             {
-                await TryCleanupAsync(cleanupAttemptAsync).ConfigureAwait(false);
+                bool cleanedUp = await TryCleanupAsync(cleanupAttemptAsync).ConfigureAwait(false);
 
-                if (attempt == MaxAttempts || !isTransient(exception))
+                // A fresh attempt could overwrite the only handle to a rejected container.
+                if (!cleanedUp || attempt == MaxAttempts || !isTransient(exception))
                 {
                     throw;
                 }
@@ -124,16 +125,18 @@ internal static class ContainerStartupRetry
         };
     }
 
-    private static async ValueTask TryCleanupAsync(Func<ValueTask> cleanupAttemptAsync)
+    private static async ValueTask<bool> TryCleanupAsync(Func<ValueTask> cleanupAttemptAsync)
     {
         try
         {
             await cleanupAttemptAsync().ConfigureAwait(false);
+            return true;
         }
         catch (Exception cleanupException)
         {
             Console.Error.WriteLine(
                 $"[ContainerStartupRetry] Failed to clean up a rejected startup attempt: {cleanupException}");
+            return false;
         }
     }
 }
