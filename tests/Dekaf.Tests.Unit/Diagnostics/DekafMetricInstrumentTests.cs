@@ -9,6 +9,15 @@ namespace Dekaf.Tests.Unit.Diagnostics;
 public sealed class DekafMetricInstrumentTests
 {
     [Test]
+    public async Task DeliveredBatchHistograms_AdviseByteAndRecordBuckets()
+    {
+        await Assert.That(DekafMetrics.BatchSize.Unit).IsEqualTo("By");
+        await Assert.That(DekafMetrics.BatchRecords.Unit).IsEqualTo("{record}");
+        await Assert.That(DekafMetrics.BatchSize.Advice!.HistogramBucketBoundaries!).Contains(16384L);
+        await Assert.That(DekafMetrics.BatchRecords.Advice!.HistogramBucketBoundaries!).Contains(1L);
+    }
+
+    [Test]
     public async Task MetricInstruments_HaveCorrectNames()
     {
         // Parallel tests can publish instruments from their own threads while this one listens.

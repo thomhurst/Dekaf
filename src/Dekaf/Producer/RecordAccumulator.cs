@@ -1537,6 +1537,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
         (long)(DisposeAppendInProgressWaitMs * (Stopwatch.Frequency / 1000.0));
 
     private readonly ProducerOptions _options;
+#if NET
+    internal readonly Diagnostics.DekafMetrics.DeliveryTags BatchDeliveryTags;
+#else
+    internal string? ClientId => _options.ClientId;
+#endif
     private readonly bool _serializeBatchesPerPartition;
     private readonly CompressionCodecRegistry? _compressionCodecs;
 
@@ -4305,6 +4310,9 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
     {
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
         _options = options;
+#if NET
+        BatchDeliveryTags = new(options.ClientId);
+#endif
         _serializeBatchesPerPartition = options.MaxInFlightRequestsPerConnection <= 1;
         _compressionCodecs = compressionCodecs;
         _onBatchComplete = onBatchComplete;
@@ -16021,7 +16029,7 @@ internal sealed class ReadyBatch
             ProducerDebugCounters.RecordBatchSentSuccessfully();
 
             // Counted exactly once here — see DekafMetrics.RecordBatchDelivered.
-            Diagnostics.DekafMetrics.RecordBatchDelivered(_topicPartition.Topic, _recordCount, EncodedSize);
+            Diagnostics.DekafMetrics.RecordBatchDelivered(_topicPartition.Topic, _recordCount, EncodedSize, _failureObserver);
 
             // Records of a batch nearly always share one millisecond timestamp, so the last
             // conversion is reused for the next record with the same timestamp.
