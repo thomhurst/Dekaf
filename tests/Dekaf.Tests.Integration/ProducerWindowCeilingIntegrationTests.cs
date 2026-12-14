@@ -82,7 +82,7 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
         var lastKeyByPartition = new Dictionary<int, (long Offset, int Key)>();
         var seen = new HashSet<int>();
         long consumed = 0;
-        string? violation = null;
+        (int Partition, long PreviousOffset, int PreviousKey, long Offset, int Key)? violation = null;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cts.Token))
@@ -90,9 +90,7 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
             int key = int.Parse(record.Key!, CultureInfo.InvariantCulture);
             if (lastKeyByPartition.TryGetValue(record.Partition, out (long Offset, int Key) last) && key <= last.Key && violation is null)
             {
-                violation = $"Partition {record.Partition}, Dekaf offset/key {last.Offset}/{last.Key} then {record.Offset}/{key}. "
-                    + await ReadStoredPairAsync(topic, record.Partition, last.Offset, record.Offset)
-                    + " " + await ReadStoredBatchHeadersAsync(topic, record.Partition, last.Offset, record.Offset);
+                violation = (record.Partition, last.Offset, last.Key, record.Offset, key);
             }
 
             lastKeyByPartition[record.Partition] = (record.Offset, key);
@@ -103,9 +101,19 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
             }
         }
 
-        await Assert.That(consumed).IsEqualTo(storedRecords);
+        // Read the broker-side diagnostics after the consume loop, so they cannot spend its read budget.
+        string? violationReport = null;
+        if (violation is { } v)
+        {
+            violationReport = $"Partition {v.Partition}, Dekaf offset/key {v.PreviousOffset}/{v.PreviousKey} then {v.Offset}/{v.Key}. "
+                + await ReadStoredPairAsync(topic, v.Partition, v.PreviousOffset, v.Offset)
+                + " " + await ReadStoredBatchHeadersAsync(topic, v.Partition, v.PreviousOffset, v.Offset);
+        }
+
+        await Assert.That(consumed).IsEqualTo(storedRecords)
+            .Because(violationReport ?? "every stored record is consumed");
         await Assert.That(seen.Count).IsEqualTo(messageCount);
-        await Assert.That(violation).IsNull()
+        await Assert.That(violationReport).IsNull()
             .Because("idempotent production keeps per-partition order and writes no duplicates");
     }
 
