@@ -27,6 +27,15 @@ public class ProducerCarryOverBenchmarks
     private readonly BrokerSender.PartitionCarryOver _carryOver = new();
     private readonly List<BrokerSender.BatchReference> _drained = new(BatchCount);
     private readonly BrokerSender.ConnectionBucket[] _buckets = new BrokerSender.ConnectionBucket[ConnectionCount];
+
+    private delegate void Coalesce(BrokerSender.BatchReference batch, ReadyBatch[] batches, int[] generations,
+        ref int count, ref long bytes, HashSet<TopicPartition> partitions, BrokerSender.PartitionCarryOver carryOver, bool fromCarryOver);
+
+    private Coalesce _coalesce = null!;
+    private readonly HashSet<TopicPartition> _partitions = [];
+    private readonly ReadyBatch[] _selected = new ReadyBatch[BatchCount];
+    private readonly int[] _generations = new int[BatchCount];
+    private ReadyBatch[] _candidates = null!;
     private ReadyBatch[] _batches = null!;
     private ReadyBatch[] _bucketBatches = null!;
     private BrokerSender _sender = null!;
@@ -36,8 +45,8 @@ public class ProducerCarryOverBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        _batches = CreateRetryBatches(partitionCount: 1);
-        _bucketBatches = CreateRetryBatches(partitionCount: BatchCount);
+        _batches = CreateBatches(partitionCount: 1);
+        _bucketBatches = CreateBatches(partitionCount: BatchCount);
 
         var pool = new Pool();
         var options = new ProducerOptions
@@ -70,6 +79,15 @@ public class ProducerCarryOverBenchmarks
             onAcknowledgement: null,
             logger: null);
 
+        _coalesce = typeof(BrokerSender).GetMethod("CoalesceBatch", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .CreateDelegate<Coalesce>(_sender);
+        _candidates = CreateBatches(partitionCount: 4, retry: false);
+        // Two large heads cannot fit after the first batch. Their small tails would fit.
+        for (int i = 0; i < _candidates.Length; i++)
+        {
+            _candidates[i].SetEncodedSize(i < 3 ? 600_000 : 100);
+        }
+
         // Saturate the second connection's in-flight byte budget.
         long[] pendingBytes = (long[])typeof(BrokerSender)
             .GetField("_pendingResponseBytesByConnection", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -89,6 +107,22 @@ public class ProducerCarryOverBenchmarks
         _sender.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _accumulator.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _metadata.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+
+    [Benchmark(OperationsPerInvoke = BatchCount)]
+    public int CoalesceAcrossRequestLimit()
+    {
+        _partitions.Clear();
+        _carryOver.Clear();
+        int count = 0;
+        long bytes = 0;
+        foreach (ReadyBatch batch in _candidates)
+        {
+            _coalesce(new BrokerSender.BatchReference(batch, batch.Generation), _selected, _generations,
+                ref count, ref bytes, _partitions, _carryOver, false);
+        }
+
+        return count;
     }
 
     [Benchmark(OperationsPerInvoke = BatchCount)]
@@ -140,7 +174,7 @@ public class ProducerCarryOverBenchmarks
         return dispatched;
     }
 
-    private static ReadyBatch[] CreateRetryBatches(int partitionCount)
+    private static ReadyBatch[] CreateBatches(int partitionCount, bool retry = true)
     {
         var batches = new ReadyBatch[BatchCount];
         for (int i = 0; i < batches.Length; i++)
@@ -153,7 +187,7 @@ public class ProducerCarryOverBenchmarks
                 completionSourcesCount: 0,
                 recordCount: 0,
                 dataSize: 0);
-            batch.IsRetry = true;
+            batch.IsRetry = retry;
             batch.MarkPreSerialized();
             batches[i] = batch;
         }

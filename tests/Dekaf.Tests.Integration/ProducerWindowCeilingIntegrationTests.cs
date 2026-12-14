@@ -1,5 +1,7 @@
+using System.Globalization;
 using Dekaf.Consumer;
 using Dekaf.Producer;
+using DotNet.Testcontainers.Containers;
 
 namespace Dekaf.Tests.Integration;
 
@@ -38,7 +40,7 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
 
         for (int i = 0; i < messageCount; i++)
         {
-            await producer.FireAsync(topic, i.ToString(System.Globalization.CultureInfo.InvariantCulture), padding);
+            await producer.FireAsync(topic, i.ToString(CultureInfo.InvariantCulture), padding);
         }
 
         await producer.FlushWithTimeoutAsync(timeoutSeconds: 120);
@@ -77,21 +79,22 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
         await Assert.That(storedRecords).IsEqualTo((long)messageCount)
             .Because("idempotent production writes each record exactly once");
 
-        var lastKeyByPartition = new Dictionary<int, int>();
+        var lastKeyByPartition = new Dictionary<int, (long Offset, int Key)>();
         var seen = new HashSet<int>();
         long consumed = 0;
-        int outOfOrder = 0;
+        string? violation = null;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
 
         await foreach (ConsumeResult<string, string> record in consumer.ConsumeAsync(cts.Token))
         {
-            int key = int.Parse(record.Key!, System.Globalization.CultureInfo.InvariantCulture);
-            if (lastKeyByPartition.TryGetValue(record.Partition, out int last) && key <= last)
+            int key = int.Parse(record.Key!, CultureInfo.InvariantCulture);
+            if (lastKeyByPartition.TryGetValue(record.Partition, out (long Offset, int Key) last) && key <= last.Key && violation is null)
             {
-                outOfOrder++;
+                violation = $"Partition {record.Partition}, Dekaf offset/key {last.Offset}/{last.Key} then {record.Offset}/{key}. "
+                    + await ReadStoredPairAsync(topic, record.Partition, last.Offset, record.Offset);
             }
 
-            lastKeyByPartition[record.Partition] = key;
+            lastKeyByPartition[record.Partition] = (record.Offset, key);
             seen.Add(key);
             if (++consumed >= storedRecords)
             {
@@ -101,7 +104,43 @@ public sealed class ProducerWindowCeilingIntegrationTests(KafkaTestContainer kaf
 
         await Assert.That(consumed).IsEqualTo(storedRecords);
         await Assert.That(seen.Count).IsEqualTo(messageCount);
-        await Assert.That(outOfOrder).IsEqualTo(0)
+        await Assert.That(violation).IsNull()
             .Because("idempotent production keeps per-partition order and writes no duplicates");
+    }
+
+    private async Task<string> ReadStoredPairAsync(string topic, int partition, long previous, long current)
+    {
+        // Confluent.Kafka binds librdkafka through reflection, which fails under NativeAOT.
+        // Use the broker image's Java client on the internal Testcontainers listener.
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            long count = Math.Abs(current - previous) + 1;
+            ExecResult result = await KafkaContainer.ContainerInstance!.ExecAsync(
+                [
+                    "/opt/kafka/bin/kafka-console-consumer.sh",
+                    "--bootstrap-server", "localhost:9093",
+                    "--topic", topic,
+                    "--partition", partition.ToString(CultureInfo.InvariantCulture),
+                    "--offset", Math.Min(previous, current).ToString(CultureInfo.InvariantCulture),
+                    "--max-messages", count.ToString(CultureInfo.InvariantCulture),
+                    "--timeout-ms", "10000",
+                    "--property", "print.offset=true",
+                    "--property", "print.key=true",
+                    "--property", "print.value=false"
+                ], timeout.Token);
+
+            // Kafka 4.0 requires --property. Newer versions print a warning on stdout.
+            string[] rows = result.Stdout.Split('\n')
+                .Where(line => line.StartsWith("Offset:", StringComparison.Ordinal))
+                .ToArray();
+            return result.ExitCode == 0 && rows.Length == count
+                ? $"Kafka console consumer in log order (offset/key) {rows[0]} then {rows[^1]}."
+                : $"Independent read returned {rows.Length} records with exit code {result.ExitCode}. {result.Stderr}";
+        }
+        catch (Exception ex)
+        {
+            return $"Independent read failed with {ex.Message}";
+        }
     }
 }
