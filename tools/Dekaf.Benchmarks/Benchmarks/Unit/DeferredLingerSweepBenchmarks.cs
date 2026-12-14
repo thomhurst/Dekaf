@@ -70,7 +70,10 @@ public class DeferredLingerSweepBenchmarks
         _reactivationAccumulator.OnBatchExitsPipeline(_predecessor);
         _reactivationAccumulator.ReturnReadyBatch(_predecessor);
         ExpireLinger(_reactivationAccumulator);
-        if (!_reactivationAccumulator.TryDrainBatch(out ReadyBatch? successor))
+
+        // Drain through the sender's ready queue. Polling the deque would leave one ready
+        // notification per invocation, and the growing queue would allocate segments.
+        if (!_reactivationAccumulator.TryDrainPublishedBatch(out ReadyBatch? successor))
         {
             throw new InvalidOperationException("Expected the reactivated batch to seal.");
         }
