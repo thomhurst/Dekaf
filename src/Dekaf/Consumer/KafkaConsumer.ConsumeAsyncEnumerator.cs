@@ -117,9 +117,11 @@ public sealed partial class KafkaConsumer<TKey, TValue>
             PendingFetchData pending = _pending!;
 
             // User code at the yield point may have cleared the buffer, and the countdown may be
-            // due a poll refresh, which awaits. The iterator handles both.
+            // due a poll refresh. A queued rebalance also needs the iterator's foreground poll,
+            // even if the current partition is retained.
             if (Volatile.Read(ref owner._pendingFetchesVersion) != _pendingFetchesVersion
-                || _recordsUntilPollRefresh == 1)
+                || _recordsUntilPollRefresh == 1
+                || owner._coordinator is { HasCallbacksForPoll: true })
             {
                 return false;
             }

@@ -636,19 +636,15 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
 
         dynamicConsumer.Subscribe(topic);
 
-        // Wait for rebalance to redistribute partitions
-        using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        try
-        {
-            await dynamicConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cts2.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            // May timeout if no messages are available on the assigned partitions, that's OK
-        }
-
-        // Wait for rebalance to settle
-        await Task.Delay(5000);
+        // Wait for rebalance to redistribute partitions. Both members read, as their consume loops
+        // would: the static member releases partitions inside a read.
+        using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        Task dynamicAssigned = ReadUntilAsync(
+            dynamicConsumer,
+            () => dynamicConsumer.Assignment.Count > 0,
+            TimeSpan.FromSeconds(45),
+            cts2.Token);
+        await ReadUntilAsync(staticConsumer, dynamicAssigned, cts2.Token);
 
         // Both consumers should have been assigned at least 1 partition
         await Assert.That(staticListener.AssignedCallCount).IsGreaterThanOrEqualTo(1);
@@ -825,12 +821,14 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         string? memberId = consumer.MemberId;
 
         // Stop polling until the max poll interval expires and the member gives up its partitions.
+        // The consumer reports the loss in its next read; its coordinator gives them up now.
         await TestWait.WaitForConditionAsync(
-            () => consumer.Assignment.Count == 0,
+            () => ConsumerInternals.CoordinatorAssignment(consumer).Count == 0,
             TimeSpan.FromSeconds(60),
             description: "the max poll interval to expire");
 
-        // Nothing was committed, so the rejoined member reads from the earliest offset again.
+        // The next read reports the loss and rejoins. Nothing was committed, so the rejoined
+        // member reads from the earliest offset again.
         ConsumeResult<string, string>? afterRejoin = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), cancellationToken);
         await Assert.That(afterRejoin).IsNotNull();
         await Assert.That(consumer.Assignment.Count).IsEqualTo(2);

@@ -549,7 +549,12 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
             await Assert.That(first.Value).IsEqualTo("first");
 
             await kafka.ExpireConsumerMemberAsync(cancellationToken);
-            await listener.Lost.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+            // A heartbeat discovers the expiry and gives the partitions up at once; the consumer
+            // reports the loss in its next read.
+            await TestWait.WaitForConditionAsync(
+                () => ConsumerInternals.CoordinatorAssignment(consumer).Count == 0,
+                TimeSpan.FromSeconds(60),
+                description: "a heartbeat to discover the expired membership");
 
             // The documented contract: a commit outside an active membership is refused with a
             // non-retriable GroupException, never committed under the expired membership and
@@ -562,8 +567,9 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
                 or ErrorCode.UnknownMemberId
                 or ErrorCode.StaleMemberEpoch).IsTrue();
 
-            // Polling rejoins. Nothing was committed, so the group resumes from the start.
+            // Polling reports the loss and rejoins. Nothing was committed, so the group resumes from the start.
             ConsumeResult<string, string> redelivered = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
+            await Assert.That(listener.Lost.Task.IsCompleted).IsTrue();
             await Assert.That(redelivered.Value).IsEqualTo("first");
             await consumer.CommitAsync(
                 [new TopicPartitionOffset(topic, 0, redelivered.Offset + 1)],

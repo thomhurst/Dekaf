@@ -42,6 +42,77 @@ public abstract class KafkaIntegrationTest(KafkaTestContainer kafkaTestContainer
         return messages;
     }
 
+    /// <summary>Synchronizes the assignment, as a read does, until <paramref name="wait"/> completes.</summary>
+    protected static async Task SyncUntilAsync(KafkaConsumer<string, string> consumer, Task wait, CancellationToken cancellationToken)
+    {
+        while (!wait.IsCompleted)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await consumer.EnsureAssignmentAsync(cancellationToken);
+            await Task.WhenAny(wait, Task.Delay(50, cancellationToken));
+        }
+
+        await wait;
+    }
+
+    /// <summary>
+    /// Reads from <paramref name="consumer"/> until <paramref name="wait"/> completes, then returns
+    /// its result. Rebalance callbacks run only inside a read, so a test that waits for one on a
+    /// member must keep that member reading, as an application's consume loop does.
+    /// </summary>
+    protected static async Task<T> ReadUntilAsync<TKey, TValue, T>(
+        IKafkaConsumer<TKey, TValue> consumer,
+        Task<T> wait,
+        CancellationToken cancellationToken = default)
+    {
+        while (!wait.IsCompleted)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(100), cancellationToken);
+        }
+
+        return await wait;
+    }
+
+    /// <inheritdoc cref="ReadUntilAsync{TKey, TValue, T}(IKafkaConsumer{TKey, TValue}, Task{T}, CancellationToken)"/>
+    protected static Task ReadUntilAsync<TKey, TValue>(
+        IKafkaConsumer<TKey, TValue> consumer,
+        Task wait,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadUntilAsync(consumer, CompleteAsync(wait), cancellationToken);
+
+        static async Task<bool> CompleteAsync(Task wait)
+        {
+            await wait;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Reads from <paramref name="consumer"/> until <paramref name="condition"/> holds or
+    /// <paramref name="timeout"/> passes. See <see cref="ReadUntilAsync{TKey, TValue, T}(IKafkaConsumer{TKey, TValue}, Task{T}, CancellationToken)"/>.
+    /// </summary>
+    protected static async Task ReadUntilAsync<TKey, TValue>(
+        IKafkaConsumer<TKey, TValue> consumer,
+        Func<bool> condition,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(timeout);
+        while (!condition())
+        {
+            if (deadline.IsCancellationRequested)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new TimeoutException($"Condition was not met within {timeout} while reading.");
+            }
+
+            await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(100), cancellationToken);
+        }
+    }
+
     protected static async Task CommitAndVerifyOffsetsAsync(
         IKafkaConsumer<string, string> consumer,
         List<ConsumeResult<string, string>> messages)

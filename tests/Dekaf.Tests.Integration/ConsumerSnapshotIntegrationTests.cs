@@ -354,7 +354,7 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync().ConfigureAwait(false);
         firstConsumer.Subscribe(topic);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         // The first heartbeat can join the group before the broker assigns its partitions.
         ConsumeResult<string, string>? firstResult = await firstConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token)
             .ConfigureAwait(false);
@@ -371,13 +371,43 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync().ConfigureAwait(false);
         secondConsumer.Subscribe(topic);
-        ConsumeResult<string, string>? secondResult = await secondConsumer.ConsumeOneAsync(TimeSpan.FromSeconds(30), timeout.Token)
-            .ConfigureAwait(false);
-        await Assert.That(secondResult).IsNotNull();
-        await rebalanceListener.WaitForRevocationAsync(timeout.Token).ConfigureAwait(false);
+        Task<ConsumeResult<string, string>> secondRead = ReadFirstRecordAsync(secondConsumer, timeout.Token);
 
-        await Assert.That(async () => await snapshot.MoveNextAsync().AsTask())
+        // The heartbeat publishes the revocation; the snapshot's next read delivers its callback,
+        // which invalidates the captured assignment.
+        await WaitForConditionAsync(
+            () => ConsumerInternals.CoordinatorAssignment(firstConsumer).Count == 1,
+            TimeSpan.FromSeconds(30),
+            description: "the revocation to reach the first consumer").ConfigureAwait(false);
+        await Assert.That(async () =>
+            {
+                while (await snapshot.MoveNextAsync().ConfigureAwait(false))
+                {
+                }
+            })
             .Throws<InvalidOperationException>();
+
+        // The first consumer reads on, as an application would: a read delivers the revocation, it
+        // completes, and the second consumer receives the partition.
+        await snapshot.DisposeAsync().ConfigureAwait(false);
+        await ReadUntilAsync(
+            firstConsumer,
+            Task.WhenAll(rebalanceListener.WaitForRevocationAsync(timeout.Token), secondRead),
+            timeout.Token).ConfigureAwait(false);
+    }
+
+    private static async Task<ConsumeResult<string, string>> ReadFirstRecordAsync(
+        IKafkaConsumer<string, string> consumer,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false) is { } record)
+            {
+                return record;
+            }
+        }
     }
 
     [Test]

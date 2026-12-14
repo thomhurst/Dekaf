@@ -84,10 +84,9 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         listener.Consumer = consumer;
         consumer.Subscribe(topic);
 
-        // Joins; the assignment and its callback may follow on the heartbeat.
+        // Joins; the assignment may follow on a heartbeat, and a later sync delivers its callback.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        await ((KafkaConsumer<string, string>)consumer).EnsureAssignmentAsync(timeout.Token);
-        await unsubscribed.Task.WaitAsync(timeout.Token);
+        await SyncUntilAsync((KafkaConsumer<string, string>)consumer, unsubscribed.Task, timeout.Token);
 
         consumer.Subscribe(topic);
         ConsumeResult<string, string> first = (await ConsumeMessagesAsync(consumer, count: 1)).Single();
@@ -130,9 +129,9 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var kafkaConsumer = (KafkaConsumer<string, string>)consumer;
-        await kafkaConsumer.EnsureAssignmentAsync(timeout.Token);
-        // The first assignment can arrive on a heartbeat after the group join.
-        await seekStaged.Task.WaitAsync(timeout.Token);
+        // The first assignment can arrive on a heartbeat after the group join; a later sync
+        // delivers its callbacks.
+        await SyncUntilAsync(kafkaConsumer, seekStaged.Task, timeout.Token);
         await kafkaConsumer.EnsureAssignmentAsync(timeout.Token);
 
         await Assert.That(consumer.Assignment).Contains(partition);
@@ -158,13 +157,17 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         consumer1.Subscribe(topic);
         await ConsumeMessagesAsync(consumer1, count: 8);
 
-        TopicPartition handedOff = await HandOffAndReturnAsync(
+        (TopicPartition handedOff, List<ConsumeResult<string, string>> records) = await HandOffAndReturnAsync(
             topic,
             groupId,
             listener,
-            onReturn: (c, partition) => c.Seek(new TopicPartitionOffset(partition.Topic, partition.Partition, 2)));
+            onReturn: (c, partition) => c.Seek(new TopicPartitionOffset(partition.Topic, partition.Partition, 2)),
+            (KafkaConsumer<string, string>)consumer1);
 
-        List<ConsumeResult<string, string>> records = await ConsumeUntilPartitionAsync(consumer1, handedOff);
+        if (records.All(r => r.Partition != handedOff.Partition))
+        {
+            records.AddRange(await ConsumeUntilPartitionAsync(consumer1, handedOff));
+        }
 
         await Assert.That(records.First(r => r.Partition == handedOff.Partition).Offset).IsEqualTo(2L);
     }
@@ -187,68 +190,56 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
         consumer1.Subscribe(topic);
         await ConsumeMessagesAsync(consumer1, count: 8);
 
-        TopicPartition handedOff = await HandOffAndReturnAsync(
+        (TopicPartition handedOff, List<ConsumeResult<string, string>> handOffRecords) = await HandOffAndReturnAsync(
             topic,
             groupId,
             listener,
             onReturn: static (c, partition) => c.Pause(partition),
-            holdAssignmentSyncOf: (KafkaConsumer<string, string>)consumer1);
+            (KafkaConsumer<string, string>)consumer1,
+            holdAssignmentSync: true);
 
         // Records arrive for the other partition only; the returned one stays paused.
         await ProduceAsync(topic, partitions: 2, perPartition: 2);
         var other = new TopicPartition(topic, 1 - handedOff.Partition);
-        List<ConsumeResult<string, string>> records = await ConsumeMessagesAsync(consumer1, count: 2);
+        List<ConsumeResult<string, string>> records = [.. handOffRecords, .. await ConsumeMessagesAsync(consumer1, count: 2)];
 
         await Assert.That(consumer1.Paused).Contains(handedOff);
         await Assert.That(records.All(r => r.Partition == other.Partition)).IsTrue();
     }
 
     /// <summary>
-    /// A second member joins and takes one partition from <paramref name="listener"/>'s consumer,
-    /// then leaves, and the partition returns. With <paramref name="holdAssignmentSyncOf"/>, that
-    /// consumer cannot synchronize its assignment meanwhile (its background prefetch would
-    /// otherwise), so the partition is revoked and assigned again between two synchronizations.
+    /// A second member joins and takes one partition from <paramref name="owner"/>, then leaves,
+    /// and the partition returns. The owner reads throughout, as callbacks run only inside a read;
+    /// the records it reads are returned. With <paramref name="holdAssignmentSync"/>, the owner
+    /// cannot synchronize its assignment until its coordinator holds the partition again, so the
+    /// partition is revoked and assigned again between two synchronizations.
     /// </summary>
-    private async Task<TopicPartition> HandOffAndReturnAsync(
+    private async Task<(TopicPartition HandedOff, List<ConsumeResult<string, string>> Records)> HandOffAndReturnAsync(
         string topic,
         string groupId,
         IRecordingListener listener,
         Action<IConsumerCallbackTarget, TopicPartition> onReturn,
-        KafkaConsumer<string, string>? holdAssignmentSyncOf = null)
+        KafkaConsumer<string, string> owner,
+        bool holdAssignmentSync = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         Task<IReadOnlyList<TopicPartition>> revoked = listener.NextRevocation();
-        SemaphoreSlim? assignmentLock = holdAssignmentSyncOf is null ? null : GetAssignmentLock(holdAssignmentSyncOf);
+        SemaphoreSlim? assignmentLock = holdAssignmentSync ? GetAssignmentLock(owner) : null;
         if (assignmentLock is not null)
         {
             await assignmentLock.WaitAsync(timeout.Token);
         }
 
+        using var stopReading = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        var records = new List<ConsumeResult<string, string>>();
+        Task reader = ReadInBackgroundAsync(owner, records, stopReading.Token);
         try
         {
-            return await HandOffAndReturnCoreAsync(topic, groupId, listener, onReturn, revoked, timeout.Token);
-        }
-        finally
-        {
-            assignmentLock?.Release();
-        }
-    }
-
-    private async Task<TopicPartition> HandOffAndReturnCoreAsync(
-        string topic,
-        string groupId,
-        IRecordingListener listener,
-        Action<IConsumerCallbackTarget, TopicPartition> onReturn,
-        Task<IReadOnlyList<TopicPartition>> revoked,
-        CancellationToken cancellationToken)
-    {
-
-        await using (IKafkaConsumer<string, string> consumer2 = await CreateConsumerAsync(groupId, listener: null))
-        {
+            await using IKafkaConsumer<string, string> consumer2 = await CreateConsumerAsync(groupId, listener: null);
             consumer2.Subscribe(topic);
             Task<List<ConsumeResult<string, string>>> consumer2Poll = ConsumeMessagesAsync(consumer2, count: 1);
-            TopicPartition handedOff = (await revoked.WaitAsync(cancellationToken)).Single();
-            await consumer2Poll.WaitAsync(cancellationToken);
+            TopicPartition handedOff = (await revoked.WaitAsync(timeout.Token)).Single();
+            await consumer2Poll.WaitAsync(timeout.Token);
 
             listener.OnReturn = (target, partitions) =>
             {
@@ -258,10 +249,48 @@ public sealed class RebalanceCallbackConsumerStateTests(KafkaTestContainer kafka
                 }
             };
             Task<IReadOnlyList<TopicPartition>> returned = listener.NextAssignment();
-            await consumer2.CloseAsync(cancellationToken);
-            IReadOnlyList<TopicPartition> reassigned = await returned.WaitAsync(cancellationToken);
+            await consumer2.CloseAsync(timeout.Token);
+            if (assignmentLock is not null)
+            {
+                await WaitForConditionAsync(
+                    () => ConsumerInternals.CoordinatorAssignment(owner).Contains(handedOff),
+                    TimeSpan.FromSeconds(60),
+                    description: "the handed-off partition never returned to the owner's coordinator");
+                assignmentLock.Release();
+                assignmentLock = null;
+            }
+
+            IReadOnlyList<TopicPartition> reassigned = await returned.WaitAsync(timeout.Token);
             await Assert.That(reassigned).Contains(handedOff);
-            return handedOff;
+            await stopReading.CancelAsync();
+            await reader;
+            return (handedOff, records);
+        }
+        finally
+        {
+            assignmentLock?.Release();
+            await stopReading.CancelAsync();
+            await reader.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    private static async Task ReadInBackgroundAsync(
+        IKafkaConsumer<string, string> consumer,
+        List<ConsumeResult<string, string>> records,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                if (await consumer.ConsumeOneAsync(TimeSpan.FromMilliseconds(100), cancellationToken) is { } record)
+                {
+                    records.Add(record);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
         }
     }
 

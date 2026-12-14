@@ -320,7 +320,7 @@ public sealed partial class ConsumerDirtyCommitTests
             .GetField("_coordinator", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(consumer)!;
         MethodInfo ensureAssignment = typeof(KafkaConsumer<string, string>)
-            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(CancellationToken)])!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await (ValueTask)ensureAssignment.Invoke(consumer, [timeout.Token])!;
         await coordinator.StopHeartbeatAsync();
@@ -390,7 +390,7 @@ public sealed partial class ConsumerDirtyCommitTests
             });
         KafkaConsumer<string, string> consumer = CreateSingleTopicGroupConsumer(listener, fenceFirstOffsetFetch: true);
         MethodInfo ensureAssignment = typeof(KafkaConsumer<string, string>)
-            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(CancellationToken)])!;
 
         // Without the fix, the fetch's recovery rejoins while the sync holds the assignment lock,
         // and the callback's seek waits on that lock for good.
@@ -464,7 +464,7 @@ public sealed partial class ConsumerDirtyCommitTests
         consumer = CreateSingleTopicGroupConsumer(listener, fenceFirstOffsetFetch: false);
         await using KafkaConsumer<string, string> _ = consumer;
         MethodInfo ensureAssignment = typeof(KafkaConsumer<string, string>)
-            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(CancellationToken)])!;
 
         await Assert.That(async () => await (ValueTask)ensureAssignment.Invoke(consumer, [firstSync.Token])!)
             .Throws<OperationCanceledException>();
@@ -518,7 +518,7 @@ public sealed partial class ConsumerDirtyCommitTests
         KafkaConsumer<string, string> consumer = CreateSingleTopicGroupConsumer(listener, fenceFirstOffsetFetch: true);
         await using KafkaConsumer<string, string> _ = consumer;
         MethodInfo ensureAssignment = typeof(KafkaConsumer<string, string>)
-            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(CancellationToken)])!;
         MethodInfo notifyRevoking = typeof(ConsumerCoordinator)
             .GetMethod("NotifyRevoking", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
@@ -754,7 +754,7 @@ public sealed partial class ConsumerDirtyCommitTests
         // An assignment sync that runs once close has begun, as a prefetch iteration still in
         // flight would, cannot rejoin the group or start a heartbeat.
         MethodInfo ensureAssignment = typeof(KafkaConsumer<string, string>)
-            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(CancellationToken)])!;
         try
         {
             await (ValueTask)ensureAssignment.Invoke(consumer, [CancellationToken.None])!;
@@ -1881,10 +1881,9 @@ public sealed partial class ConsumerDirtyCommitTests
         }
     }
 
+    /// <summary>Delivers the callbacks a heartbeat queued, as the owner's next read does.</summary>
     private static Task WaitForHeartbeatCallbacksAsync(ConsumerCoordinator coordinator)
     {
-        return (Task)typeof(ConsumerCoordinator)
-            .GetField("_heartbeatRebalanceCallbacks", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .GetValue(coordinator)!;
+        return coordinator.DeliverQueuedCallbacksForTestAsync().AsTask();
     }
 }

@@ -244,7 +244,18 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
         SetupConsumerGroupHeartbeat(memberId, memberEpoch, assignment: assignment);
     }
 
+    /// <summary>
+    /// Runs one steady heartbeat, then delivers the callbacks it queued as the owner's next read
+    /// does. Use <see cref="InvokeSteadyConsumerGroupHeartbeatOnlyAsync"/> for the heartbeat alone.
+    /// </summary>
     private static async ValueTask InvokeSteadyConsumerGroupHeartbeatAsync(ConsumerCoordinator coordinator)
+    {
+        await InvokeSteadyConsumerGroupHeartbeatOnlyAsync(coordinator);
+        await coordinator.DeliverQueuedCallbacksForTestAsync();
+    }
+
+    /// <summary>Runs one steady heartbeat; the callbacks it queues stay queued for a read.</summary>
+    private static async ValueTask InvokeSteadyConsumerGroupHeartbeatOnlyAsync(ConsumerCoordinator coordinator)
     {
         MethodInfo? method = typeof(ConsumerCoordinator).GetMethod(
             "SendConsumerGroupHeartbeatAsync",
@@ -256,7 +267,6 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             [coordinatorId, false, true, new System.Runtime.CompilerServices.StrongBox<int>(), CancellationToken.None])!;
         var task = (Task)result.GetType().GetMethod("AsTask")!.Invoke(result, null)!;
         await task;
-        await GetPrivateField<Task>(coordinator, "_heartbeatRebalanceCallbacks");
     }
 
     /// <summary>
@@ -1300,7 +1310,7 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
 
     [Test]
     [Timeout(5_000)]
-    public async Task ConsumerProtocol_HeartbeatExpiry_BlocksRejoinUntilPartitionsLostCompletes(
+    public async Task ConsumerProtocol_HeartbeatExpiry_NextReadDeliversTheLossBeforeRejoining(
         CancellationToken cancellationToken)
     {
         SetupFindCoordinator();
@@ -1367,18 +1377,26 @@ public sealed partial class ConsumerCoordinatorKip848Tests : IAsyncDisposable
             "_lastPollTimestamp",
             Stopwatch.GetTimestamp() - (Stopwatch.Frequency * 600L));
 
-        Task heartbeatExpiry = InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, cancellationToken);
-        await lossStarted.Task.WaitAsync(cancellationToken);
+        // The heartbeat expires the member while the application is between reads: it queues the
+        // loss and stops, without running the callback.
+        await InvokeConsumerProtocolHeartbeatLoopAsync(coordinator, cancellationToken).WaitAsync(cancellationToken);
+        await Assert.That(coordinator.State).IsEqualTo(CoordinatorState.Unjoined);
+        await Assert.That(lossStarted.Task.IsCompleted).IsFalse();
 
+        // A background flow (the prefetch loop) neither delivers the loss nor rejoins.
+        await coordinator.EnsureActiveGroupAsync(topics, null, coordinator.SubscriptionGeneration, deliverRebalanceCallbacks: false, cancellationToken);
+        await Assert.That(lossStarted.Task.IsCompleted).IsFalse();
+        await Assert.That(Volatile.Read(ref joinRequestCount)).IsEqualTo(1);
+
+        // The next read delivers the loss, and rejoins only once it has completed.
         await coordinator.RecordPollAsync(cancellationToken);
-        await coordinator.EnsureActiveGroupAsync(topics, cancellationToken);
+        Task read = coordinator.EnsureActiveGroupAsync(topics, cancellationToken).AsTask();
+        await lossStarted.Task.WaitAsync(cancellationToken);
         int joinsWhileLossPending = Volatile.Read(ref joinRequestCount);
         int assignmentsWhileLossPending = Volatile.Read(ref assignmentCount);
 
         releaseLoss.TrySetResult();
-        await heartbeatExpiry.WaitAsync(cancellationToken);
-        await coordinator.RecordPollAsync(cancellationToken);
-        await coordinator.EnsureActiveGroupAsync(topics, cancellationToken);
+        await read.WaitAsync(cancellationToken);
 
         await Assert.That(joinsWhileLossPending).IsEqualTo(1);
         await Assert.That(assignmentsWhileLossPending).IsEqualTo(1);

@@ -3226,7 +3226,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                 onPartitionsRevokingAt: RecordCoordinatorRevocation)
             {
                 TelemetryMetricCollector = _telemetryMetricCollector,
-                SynchronizesAssignment = true
+                SynchronizesAssignment = true,
+                // The heartbeat queues callbacks for the read to deliver; wake a waiting read.
+                RebalanceCallbacksQueued = WakeForeground
             };
         }
 
@@ -3556,7 +3558,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
-    /// Forces the coordinator to rejoin the group on the next <see cref="EnsureAssignmentAsync"/> call.
+    /// Forces the coordinator to rejoin the group on the next <see cref="EnsureAssignmentAsync(CancellationToken)"/> call.
     /// No-op when the consumer has no group coordinator (manual assignment mode).
     /// </summary>
     internal void RequestRejoin()
@@ -4901,6 +4903,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             StartPrefetch();
         }
 
+        // Release the buffered fetch lease before callbacks can change the assignment.
+    Poll:
         while (!cancellationToken.IsCancellationRequested)
         {
             await RecordPollAsync(cancellationToken).ConfigureAwait(false);
@@ -5280,6 +5284,14 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             stream.RecordState.HasUnprovenBufferedRecords = pending.ProvenOffset != pending.LastYieldedOffset;
                         }
 
+                        // Leave the fetch queued and unwind its retention lease before callbacks
+                        // can seek or change the assignment. The outer poll revalidates the queue
+                        // and resumes retained partitions at their next unread record.
+                        if (ShouldPollForCallbacks())
+                        {
+                            goto Poll;
+                        }
+
                         if (--recordsUntilPollRefresh == 0)
                         {
                             await RecordPollAsync(cancellationToken).ConfigureAwait(false);
@@ -5366,6 +5378,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     eofEvent.Partition.Partition,
                     eofEvent.Offset);
                 await RecordPollAsync(cancellationToken).ConfigureAwait(false);
+                if (ShouldPollForCallbacks())
+                {
+                    break;
+                }
             }
         }
     }
@@ -5866,6 +5882,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             StartPrefetch();
         }
 
+        // Resume polling after checkpointing the batch and restoring skipped fetches.
+    Poll:
         while (!cancellationToken.IsCancellationRequested)
         {
             await RecordPollAsync(cancellationToken).ConfigureAwait(false);
@@ -6015,6 +6033,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             yieldedBatchProcessed: resumedAfterYield);
                     }
 
+                    // Finish checkpointing and restore skipped fetches before a callback can
+                    // seek or change the assignment, even when this fetch has more batches.
+                    if (ShouldPollForCallbacks())
+                    {
+                        goto Poll;
+                    }
+
                     // A skipped batch that could not be released returns to the outer loop, so
                     // pause parking, revocation handling or the held-fetch wait run before any
                     // further delivery instead of spinning on the same queued fetch.
@@ -6042,6 +6067,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     _keyDeserializer,
                     _valueDeserializer);
                 await RecordPollAsync(cancellationToken).ConfigureAwait(false);
+                if (ShouldPollForCallbacks())
+                {
+                    break;
+                }
             }
         }
     }
@@ -6074,6 +6103,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             StartPrefetch();
         }
 
+        // Resume polling after checkpointing the batch and restoring skipped fetches.
+    Poll:
         while (!cancellationToken.IsCancellationRequested)
         {
             await RecordPollAsync(cancellationToken).ConfigureAwait(false);
@@ -6211,6 +6242,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                             yieldedBatchProcessed: resumedAfterYield);
                     }
 
+                    // Finish checkpointing and restore skipped fetches before a callback can
+                    // seek or change the assignment, even when this fetch has more batches.
+                    if (ShouldPollForCallbacks())
+                    {
+                        goto Poll;
+                    }
+
                     // A skipped batch that could not be released returns to the outer loop, so
                     // pause parking, revocation handling or the held-fetch wait run before any
                     // further delivery instead of spinning on the same queued fetch.
@@ -6235,6 +6273,10 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     eofEvent.Offset);
                 yield return new ConsumeRawBatch(eofPending);
                 await RecordPollAsync(cancellationToken).ConfigureAwait(false);
+                if (ShouldPollForCallbacks())
+                {
+                    break;
+                }
             }
         }
     }
@@ -6738,6 +6780,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
     }
 
+    private bool ShouldPollForCallbacks()
+    {
+        return _coordinator is { HasCallbacksForPoll: true, IsInsideRebalanceCallback: false }
+            && IsSubscribed();
+    }
+
+    /// <summary>True while the consumer has a topic subscription (group-managed assignment).</summary>
+    private bool IsSubscribed()
+    {
+        return _subscriptionSnapshot.Count != 0 || _topicPattern is not null;
+    }
+
     private async Task PrefetchLoopAsync(CancellationToken cancellationToken)
     {
         int consecutiveErrors = 0;
@@ -6749,7 +6803,16 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             {
                 try
                 {
-                    await EnsureAssignmentAsync(cancellationToken).ConfigureAwait(false);
+                    // A join or rebalance callbacks wait for the application's next read, which
+                    // delivers the callbacks before it synchronizes the assignment. Stand aside
+                    // until it has, as a join in progress would.
+                    if (_coordinator is { } coordinator && coordinator.AwaitsRead && IsSubscribed())
+                    {
+                        await Task.Delay(AllPartitionsPausedDelayMs, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    await EnsureAssignmentAsync(deliverRebalanceCallbacks: false, cancellationToken).ConfigureAwait(false);
                     TryRecoverMissingPendingFetchClearMarkers();
                     if (HasPendingCoordinatorRevocations())
                     {
@@ -8879,7 +8942,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
     /// <summary>
     /// Moves ready items from the prefetch buffer into <see cref="_pendingFetches"/>, bounded to
-    /// avoid starving <see cref="EnsureAssignmentAsync"/> (and thus rebalance detection)
+    /// avoid starving <see cref="EnsureAssignmentAsync(CancellationToken)"/> (and thus rebalance detection)
     /// when many partitions produce data concurrently
     /// (e.g., N partitions produce N items per FetchResponse).
     /// One buffer fence and one prefetch-accounting update cover the whole drain.
@@ -9073,6 +9136,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         if (IsNonBlockingConsumeOneTimeout(timeout))
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (ShouldPollForCallbacks())
+            {
+                return DeliverZeroTimeoutCallbacksAsync(_coordinator!, cancellationToken);
+            }
+
             return new ValueTask<ConsumeResult<TKey, TValue>?>((ConsumeResult<TKey, TValue>?)null);
         }
 
@@ -9082,6 +9151,40 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             pollRecorded,
             default,
             cancellationToken);
+    }
+
+    // A zero-timeout poll can be the only read the application makes after joining.
+    // Deliver a queued loss without rejoining, and synchronize a live assignment so
+    // subsequent polls can drain retained records. Never wait for new records here.
+    private async ValueTask<ConsumeResult<TKey, TValue>?> DeliverZeroTimeoutCallbacksAsync(
+        ConsumerCoordinator coordinator,
+        CancellationToken cancellationToken)
+    {
+        // Check the previous deadline before foreground activity refreshes it.
+        await coordinator.RecordPollAsync(cancellationToken).ConfigureAwait(false);
+        coordinator.BeginForegroundPollActivity();
+        try
+        {
+            await coordinator.InvokePendingRebalanceCallbacksAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            coordinator.EndForegroundPollActivity();
+        }
+
+        if (coordinator.State == CoordinatorState.Stable && IsSubscribed())
+        {
+            await EnsureAssignmentForPollAsync(cancellationToken).ConfigureAwait(false);
+            PrepareConsumeOneDelivery();
+        }
+        else if (coordinator.IsMembershipLost && IsSubscribed())
+        {
+            // Apply the empty assignment and discard lost fetches without rejoining.
+            await EnsureAssignmentAsync(deliverRebalanceCallbacks: false, cancellationToken).ConfigureAwait(false);
+            PrepareConsumeOneDelivery();
+        }
+
+        return null;
     }
 
 #if NET
@@ -14779,7 +14882,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         coordinator?.BeginForegroundPollActivity();
         try
         {
-            ValueTask assignment = EnsureAssignmentAsync(cancellationToken);
+            ValueTask assignment = EnsureAssignmentAsync(deliverRebalanceCallbacks: true, cancellationToken);
             if (assignment.IsCompletedSuccessfully)
             {
                 assignment.GetAwaiter().GetResult();
@@ -14820,7 +14923,18 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         }
     }
 
-    internal async ValueTask EnsureAssignmentAsync(CancellationToken cancellationToken)
+    /// <summary>Synchronizes the assignment as a read does, delivering queued rebalance callbacks.</summary>
+    internal ValueTask EnsureAssignmentAsync(CancellationToken cancellationToken)
+    {
+        return EnsureAssignmentAsync(deliverRebalanceCallbacks: true, cancellationToken);
+    }
+
+    /// <param name="deliverRebalanceCallbacks">
+    /// True for a read, which delivers queued rebalance callbacks and joins the group. False for
+    /// the prefetch loop, which leaves both to the read, so a callback never runs while the
+    /// application is between reads.
+    /// </param>
+    internal async ValueTask EnsureAssignmentAsync(bool deliverRebalanceCallbacks, CancellationToken cancellationToken)
     {
         // Refresh pattern subscription BEFORE acquiring the lock — RefreshFilteredTopicsAsync
         // only touches thread-safe structures (ConcurrentDictionary, volatile snapshots,
@@ -14845,6 +14959,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     subscriptionSnapshot,
                     topicPattern,
                     subscriptionGeneration,
+                    deliverRebalanceCallbacks,
                     cancellationToken)
                 .ConfigureAwait(false);
 
@@ -14871,6 +14986,12 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // takes that lock.
             if (rejoinRequired && coordinator is not null)
             {
+                // The read rejoins; the prefetch loop leaves the rejoin and its callbacks to it.
+                if (!deliverRebalanceCallbacks)
+                {
+                    return;
+                }
+
                 rejoinRequired = false;
                 subscriptionGeneration = coordinator.SubscriptionGeneration;
                 subscriptionSnapshot = _subscriptionSnapshot;
@@ -14891,7 +15012,15 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             // assignment lock: the callback's seek takes that lock.
             if (coordinator is not null)
             {
-                await coordinator.WaitForAssignmentCallbacksAsync(cancellationToken).ConfigureAwait(false);
+                // The read delivers them itself: no other flow does.
+                if (deliverRebalanceCallbacks)
+                {
+                    await coordinator.DeliverAssignmentCallbacksAsync(cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await coordinator.WaitForAssignmentCallbacksAsync(cancellationToken).ConfigureAwait(false);
+                }
             }
 
             await SemaphoreHelper.AcquireOrThrowDisposedAsync(_assignmentLock, nameof(KafkaConsumer<TKey, TValue>), cancellationToken).ConfigureAwait(false);
@@ -14909,9 +15038,24 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     }
 
                     BeforeCoordinatorAssignmentSnapshotForTest?.Invoke();
-                    (TopicPartitionSet coordinatorAssignment, int coordinatorAssignmentVersion, HashSet<TopicPartition>? coordinatorRevocations, HashSet<TopicPartition> newlyExpandedPartitions, Dictionary<TopicPartition, long>? coordinatorRevocationSequences) =
-                        await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(cancellationToken)
+                    (TopicPartitionSet Assignment, int Version, HashSet<TopicPartition>? Revocations, HashSet<TopicPartition> NewlyExpandedPartitions, Dictionary<TopicPartition, long>? RevocationSequences) snapshot;
+                    if (deliverRebalanceCallbacks)
+                    {
+                        // Only the read runs a revocation commit, and not while it holds this
+                        // lock: release it and deliver the commit at the top of the loop.
+                        if (!coordinator.TryGetAssignmentSnapshotAndDrainRevocations(out snapshot, out _))
+                        {
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        snapshot = await coordinator.GetAssignmentSnapshotAndDrainRevocationsAsync(cancellationToken)
                             .ConfigureAwait(false);
+                    }
+
+                    (TopicPartitionSet coordinatorAssignment, int coordinatorAssignmentVersion, HashSet<TopicPartition>? coordinatorRevocations, HashSet<TopicPartition> newlyExpandedPartitions, Dictionary<TopicPartition, long>? coordinatorRevocationSequences) =
+                        snapshot;
                     if (coordinatorRevocationSequences is not null)
                     {
                         foreach (KeyValuePair<TopicPartition, long> drained in coordinatorRevocationSequences)

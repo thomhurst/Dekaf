@@ -39,7 +39,10 @@ namespace Dekaf.Consumer;
 /// calls from another thread, cancel the read, wait for it to end, make the call, and start a new read.
 /// </para>
 /// <para>
-/// Rebalance callbacks can run while a read is pending. A callback can also make the calls that
+/// Rebalance callbacks run inside a read, on the task that calls it, as Confluent.Kafka's handlers
+/// run inside <c>Consume()</c>: never while the application is between reads, so they need no lock
+/// against the code that handles records. <see cref="Unsubscribe"/> is the exception: it delivers
+/// its revocation in the background. A callback can also make the calls that
 /// <see cref="IRebalanceConsumer"/> offers, on that interface or on this consumer. There,
 /// <see cref="CommitAsync(CancellationToken)"/> commits only the offsets that are already stored,
 /// except in the revocation that <see cref="Unsubscribe"/> describes.

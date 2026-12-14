@@ -920,6 +920,11 @@ public sealed partial class ConsumerAssignmentFastPathTests
             get; set;
         }
 
+        public Action<IReadOnlyCollection<TopicPartition>>? OnRevoked
+        {
+            get; set;
+        }
+
         public Func<IReadOnlyCollection<TopicPartition>, Task>? OnAssignedAsync
         {
             get; set;
@@ -937,6 +942,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
 
         public ValueTask OnPartitionsRevokedAsync(IEnumerable<TopicPartition> partitions, CancellationToken cancellationToken)
         {
+            OnRevoked?.Invoke(partitions.ToList());
             return ValueTask.CompletedTask;
         }
 
@@ -960,6 +966,7 @@ public sealed partial class ConsumerAssignmentFastPathTests
             IEnumerable<TopicPartition> partitions,
             CancellationToken cancellationToken)
         {
+            OnRevoked?.Invoke(partitions.ToList());
             return ValueTask.CompletedTask;
         }
 

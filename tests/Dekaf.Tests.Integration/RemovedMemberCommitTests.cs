@@ -48,7 +48,12 @@ public class RemovedMemberCommitTests(KafkaTestContainer kafka) : KafkaIntegrati
         await Assert.That(immediate!.ErrorCode is ErrorCode.UnknownMemberId or ErrorCode.FencedMemberEpoch).IsTrue();
         await Assert.That(immediate.IsRetriable).IsFalse();
 
-        await listener.Lost.WaitAsync(deadline.Token);
+        // A heartbeat reports the removal and the member gives up its partitions at once. The
+        // consumer reports the loss in its next read, before it rejoins.
+        await WaitForConditionAsync(
+            () => ConsumerInternals.CoordinatorAssignment(removed).Count == 0,
+            TimeSpan.FromSeconds(60),
+            description: "a heartbeat to report the removal");
         GroupException? afterLoss = await Assert.That(async () =>
             await removed.CommitAsync(offsets, deadline.Token)).Throws<GroupException>();
         await Assert.That(afterLoss!.ErrorCode).IsEqualTo(ErrorCode.FencedMemberEpoch);
@@ -58,8 +63,8 @@ public class RemovedMemberCommitTests(KafkaTestContainer kafka) : KafkaIntegrati
         await Assert.That((await admin.ListConsumerGroupOffsetsAsync(group, deadline.Token))
             .ContainsKey(new TopicPartition(topic, record.Partition))).IsFalse();
 
-        // The next polls rejoin the group. Assignment keeps the lost partitions until then, so wait for the
-        // callback, then poll once more to apply the new assignment.
+        // The next polls report the loss and rejoin the group. Assignment keeps the lost partitions until
+        // then, so wait for the assignment callback that follows the loss, then poll once more to apply it.
         bool rejoined;
         do
         {

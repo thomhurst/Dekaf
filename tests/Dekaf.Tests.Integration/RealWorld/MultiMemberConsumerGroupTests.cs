@@ -60,12 +60,14 @@ public sealed class MultiMemberConsumerGroupTests(KafkaTestContainer kafka) : Ka
                 await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(20), cts.Token);
             }
 
-            // Wait for cooperative rebalance to settle (may require multiple rounds)
-            foreach (IKafkaConsumer<string, string> consumer in consumers)
+            // Wait for cooperative rebalance to settle (may require multiple rounds). Every member
+            // reads meanwhile, as its consume loop would: partitions move only inside reads.
+            bool Settled()
             {
-                await Assert.That(() => consumer.Assignment.ToArray().Count(tp => tp.Topic == topic))
-                    .Eventually(x => x.IsEqualTo(2), TimeSpan.FromSeconds(30));
+                return consumers.All(c => c.Assignment.ToArray().Count(tp => tp.Topic == topic) == 2);
             }
+
+            await Task.WhenAll(consumers.Select(c => ReadUntilAsync(c, Settled, TimeSpan.FromSeconds(30))));
 
             // Assert - all 6 partitions should be covered with no overlap
             var allAssignedPartitions = new HashSet<int>();

@@ -923,7 +923,7 @@ public sealed partial class ConsumerDirtyCommitTests
         consumer.Subscribe("topic-a");
         ConsumerCoordinator coordinator = GetCoordinator(consumer);
         MethodInfo ensureAssignment = typeof(KafkaConsumer<string, string>)
-            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(CancellationToken)])!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await (ValueTask)ensureAssignment.Invoke(consumer, [timeout.Token])!;
         await coordinator.StopHeartbeatAsync();
@@ -1083,7 +1083,7 @@ public sealed partial class ConsumerDirtyCommitTests
         consumer.Subscribe("topic-a");
         ConsumerCoordinator coordinator = GetCoordinator(consumer);
         MethodInfo ensureAssignment = typeof(KafkaConsumer<string, string>)
-            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(CancellationToken)])!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await (ValueTask)ensureAssignment.Invoke(consumer, [timeout.Token])!;
         await coordinator.StopHeartbeatAsync();
@@ -1453,7 +1453,7 @@ public sealed partial class ConsumerDirtyCommitTests
         consumer.Subscribe("topic-a");
         ConsumerCoordinator coordinator = GetCoordinator(consumer);
         MethodInfo ensureAssignment = typeof(KafkaConsumer<string, string>)
-            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            .GetMethod("EnsureAssignmentAsync", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(CancellationToken)])!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await (ValueTask)ensureAssignment.Invoke(consumer, [timeout.Token])!;
         await coordinator.StopHeartbeatAsync();
