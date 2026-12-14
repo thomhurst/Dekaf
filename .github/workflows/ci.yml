@@ -998,9 +998,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: native-aot-integration
-          path: |
-            artifacts/aot/integration/**
-            !artifacts/aot/integration/TUnit.Impact/**
+          path: artifacts/aot/integration/
           if-no-files-found: error
           retention-days: 7
 

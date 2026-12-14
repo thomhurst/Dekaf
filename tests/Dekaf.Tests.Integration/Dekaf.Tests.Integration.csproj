@@ -95,7 +95,8 @@
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Condition="'$(PublishAot)' != 'true'" />
     <PackageReference Include="SSH.NET" />
     <PackageReference Include="TUnit" />
-    <PackageReference Include="TUnit.Impact" PrivateAssets="all" />
+    <!-- The managed host selects the AOT lane. The native executable only runs the selected tests. -->
+    <PackageReference Include="TUnit.Impact" PrivateAssets="all" Condition="'$(PublishAot)' != 'true'" />
     <PackageReference Include="TUnit.Logging.Microsoft" />
     <PackageReference Include="Testcontainers.Kafka" />
     <PackageReference Include="Testcontainers.Redpanda" />
