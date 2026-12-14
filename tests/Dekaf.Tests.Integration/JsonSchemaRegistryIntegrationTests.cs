@@ -71,10 +71,10 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         await Assert.That(json).IsEqualTo(JsonSerializer.Serialize(order, typeInfo));
     }
 
+#if !NATIVEAOT
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    [SkipWhenNativeAot("This regression exercises reflection-based custom converters.")]
     public async Task ReentrantJson_Produce_PreservesOuterAndNestedPayloads(bool schemaRegistry, CancellationToken cancellationToken)
     {
         string topic = await testInfra.CreateTestTopicAsync();
@@ -155,6 +155,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
             writer.WriteEndObject();
         }
     }
+#endif
 
     private const string TestOrderSchema = """
         {
@@ -181,8 +182,8 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         }
         """;
 
+#if !NATIVEAOT
     [Test]
-    [SkipWhenNativeAot("Reflection-based JSON schema registry serialization is not supported under NativeAOT; use the JsonTypeInfo overload.")]
     public async Task JsonSchemaRegistry_ProduceAndConsume_RoundTrips(CancellationToken cancellationToken)
     {
         string topic = await testInfra.CreateTestTopicAsync();
@@ -235,6 +236,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         await Assert.That(consumed.CustomerName).IsEqualTo("Alice");
         await Assert.That(consumed.Amount).IsEqualTo(99.99m);
     }
+#endif
 
     [Test]
     public async Task JsonSchemaRegistry_ProduceAndConsume_WithJsonTypeInfo_RoundTrips(CancellationToken cancellationToken)
@@ -357,8 +359,8 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         await Assert.That(consumed!.OrderId).IsEqualTo(4004);
     }
 
+#if !NATIVEAOT
     [Test]
-    [SkipWhenNativeAot("Reflection-based JSON schema registry serialization is not supported under NativeAOT; use the JsonTypeInfo overload.")]
     public async Task JsonSchemaRegistry_MultipleMessages_AllRoundTrip(CancellationToken cancellationToken)
     {
         string topic = await testInfra.CreateTestTopicAsync();
@@ -423,7 +425,6 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
     }
 
     [Test]
-    [SkipWhenNativeAot("Reflection-based JSON schema registry serialization is not supported under NativeAOT; use the JsonTypeInfo overload.")]
     public async Task JsonSchemaRegistry_RegistersSchemaInRegistry(CancellationToken cancellationToken)
     {
         string topic = $"json-sr-schema-{Guid.NewGuid():N}";
@@ -452,7 +453,6 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
     }
 
     [Test]
-    [SkipWhenNativeAot("Reflection-based JSON schema registry serialization is not supported under NativeAOT; use the JsonTypeInfo overload.")]
     public async Task JsonSchemaRegistry_CustomJsonOptions_RespectedDuringSerialization(CancellationToken cancellationToken)
     {
         string topic = await testInfra.CreateTestTopicAsync();
@@ -509,6 +509,7 @@ public sealed class JsonSchemaRegistryIntegrationTests(KafkaWithSchemaRegistryCo
         await Assert.That(consumed!.OrderId).IsEqualTo(2002);
         await Assert.That(consumed.CustomerName).IsEqualTo("Bob");
     }
+#endif
 }
 
 internal sealed class TestOrder
@@ -529,4 +530,5 @@ internal sealed class TestOrder
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(TestOrder))]
+[JsonSerializable(typeof(AssociatedJsonRecord))]
 internal sealed partial class JsonSchemaRegistryIntegrationJsonContext : JsonSerializerContext;

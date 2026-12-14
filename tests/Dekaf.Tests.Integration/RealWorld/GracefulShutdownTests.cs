@@ -170,7 +170,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         await consumer.CloseAsync(cts.Token);
 
         await Assert.That(listener.StoppedPartitions).Count().IsEqualTo(1);
-        await Assert.That(listener.StoppedPartitions[0]).IsEquivalentTo(assignmentBeforeClose);
+        await Assert.That(listener.StoppedPartitions[0]).IsEquivalentTo(assignmentBeforeClose, EqualityComparer<TopicPartition>.Default);
         await Assert.That(consumer.Assignment).IsEmpty();
     }
 
@@ -588,7 +588,7 @@ public sealed class GracefulShutdownTests(KafkaTestContainer kafka) : KafkaInteg
         }
 
         await Assert.That(secondPass).Count().IsEqualTo(5);
-        await Assert.That(secondPass).IsEquivalentTo(firstPass);
+        await Assert.That(secondPass).IsEquivalentTo(firstPass, StringComparer.Ordinal);
     }
 
     private sealed class StopTrackingRebalanceListener : IRebalanceListener, IPartitionStopListener

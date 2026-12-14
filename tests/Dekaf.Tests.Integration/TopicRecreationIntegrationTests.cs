@@ -147,8 +147,8 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
         IReadOnlyList<ConsumeResult<string, string>> records = await ConsumeCountAsync(verifier, count: 2, cancellationToken).ConfigureAwait(false);
 
         await Assert.That(newTopicId).IsNotEqualTo(oldTopicId);
-        await Assert.That(records.Select(static record => record.Value)).IsEquivalentTo(["new-0", "new-1"]);
-        await Assert.That(records.Select(static record => record.Offset)).IsEquivalentTo([0L, 1L]);
+        await Assert.That(records.Select(static record => record.Value)).IsEquivalentTo(["new-0", "new-1"], StringComparer.Ordinal);
+        await Assert.That(records.Select(static record => record.Offset)).IsEquivalentTo([0L, 1L], EqualityComparer<long>.Default);
     }
 
     [Test]
@@ -219,7 +219,7 @@ public sealed class TopicRecreationIntegrationTests(KafkaTestContainer kafka) : 
             static record => record.Value.StartsWith("new-", StringComparison.Ordinal),
             cancellationToken).ConfigureAwait(false);
 
-        await Assert.That(oldRecords.Select(static record => record.Value)).IsEquivalentTo(["old-0", "old-1"]);
+        await Assert.That(oldRecords.Select(static record => record.Value)).IsEquivalentTo(["old-0", "old-1"], StringComparer.Ordinal);
         await Assert.That(firstRecreatedRecord.Value).IsEqualTo("new-0");
         await Assert.That(firstRecreatedRecord.Offset).IsEqualTo(0);
     }

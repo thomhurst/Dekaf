@@ -88,7 +88,7 @@ public sealed class AdminClassicGroupDescriptionTests(KafkaTestContainer kafka) 
         await Assert.That(member.Metadata.IsEmpty).IsFalse();
         // The existing consumer-description surface still uses its KIP-848/classic fallback.
         IReadOnlyDictionary<string, GroupDescription> legacy = await admin.DescribeConsumerGroupsAsync([group], timeout.Token);
-        await Assert.That(legacy[group].Members.Single().Assignment!).IsEquivalentTo(member.Assignment!);
+        await Assert.That(legacy[group].Members.Single().Assignment!).IsEquivalentTo(member.Assignment!, EqualityComparer<TopicPartition>.Default);
         consumer.Close();
         IReadOnlyDictionary<string, ClassicGroupDescriptionResult> empty = await admin.DescribeClassicGroupsAsync([group], cancellationToken: timeout.Token);
         await Assert.That(empty[group].Description!.State).IsEqualTo("Empty");

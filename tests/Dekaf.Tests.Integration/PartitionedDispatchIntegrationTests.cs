@@ -121,7 +121,7 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
         }
 
         await Assert.That(handled).IsEqualTo(Count);
-        await Assert.That(seen).IsEquivalentTo(Enumerable.Repeat(1, Count));
+        await Assert.That(seen).IsEquivalentTo(Enumerable.Repeat(1, Count), EqualityComparer<int>.Default);
         await Assert.That(await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), deadline.Token))
             .IsEqualTo(Count);
     }

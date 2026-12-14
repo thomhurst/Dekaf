@@ -106,8 +106,8 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
         {
         }
 
-        await Assert.That(Snapshot(processed, 0)).IsEquivalentTo([0L, 1L, 2L]);
-        await Assert.That(Snapshot(processed, 1)).IsEquivalentTo([0L, 1L, 2L]);
+        await Assert.That(Snapshot(processed, 0)).IsEquivalentTo([0L, 1L, 2L], EqualityComparer<long>.Default);
+        await Assert.That(Snapshot(processed, 1)).IsEquivalentTo([0L, 1L, 2L], EqualityComparer<long>.Default);
 
         await Assert.That(await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), CancellationToken.None))
             .IsEqualTo(3);
@@ -195,7 +195,7 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
             .Where(static offset => offset != FailingOffset)
             .Select(static offset => (long)offset)
             .ToArray();
-        await Assert.That(processed.ToArray()).IsEquivalentTo(expected);
+        await Assert.That(processed.ToArray()).IsEquivalentTo(expected, EqualityComparer<long>.Default);
         await Assert.That(await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), CancellationToken.None))
             .IsEqualTo(RecordCount);
     }
@@ -264,7 +264,7 @@ public sealed class PartitionedProcessingIntegrationTests(KafkaTestContainer kaf
         {
         }
 
-        await Assert.That(processed.ToArray()).IsEquivalentTo([0L, 1L, 2L]);
+        await Assert.That(processed.ToArray()).IsEquivalentTo([0L, 1L, 2L], EqualityComparer<long>.Default);
     }
 
     private static TaskCompletionSource NewCompletionSource()

@@ -261,9 +261,9 @@ public sealed class ProducerLimitBoundaryTests(KafkaTestContainer kafka) : Kafka
         ConsumeResult<byte[], byte[]>? unexpected = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(1));
 
         await Assert.That(first).IsNotNull();
-        await Assert.That(first!.Value.Value).IsEquivalentTo(firstValue);
+        await Assert.That(first!.Value.Value).IsEquivalentTo(firstValue, EqualityComparer<byte>.Default);
         await Assert.That(second).IsNotNull();
-        await Assert.That(second!.Value.Value).IsEquivalentTo(secondValue);
+        await Assert.That(second!.Value.Value).IsEquivalentTo(secondValue, EqualityComparer<byte>.Default);
         await Assert.That(unexpected).IsNull();
     }
 

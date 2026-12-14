@@ -174,12 +174,12 @@ public class LargeMessageTests(KafkaTestContainer kafka) : KafkaIntegrationTest(
         // Verify the 64KB header
         Header largeHeader = result.Value.Headers.First(h => h.Key == "large-header");
         await Assert.That(largeHeader.Value.Length).IsEqualTo(65_536);
-        await Assert.That(largeHeader.Value.ToArray()).IsEquivalentTo(largeHeaderValue);
+        await Assert.That(largeHeader.Value.ToArray()).IsEquivalentTo(largeHeaderValue, EqualityComparer<byte>.Default);
 
         // Verify the 128KB header
         Header veryLargeHeader = result.Value.Headers.First(h => h.Key == "very-large-header");
         await Assert.That(veryLargeHeader.Value.Length).IsEqualTo(131_072);
-        await Assert.That(veryLargeHeader.Value.ToArray()).IsEquivalentTo(veryLargeHeaderValue);
+        await Assert.That(veryLargeHeader.Value.ToArray()).IsEquivalentTo(veryLargeHeaderValue, EqualityComparer<byte>.Default);
 
         // Verify the normal header
         Header normalHeader = result.Value.Headers.First(h => h.Key == "normal-header");

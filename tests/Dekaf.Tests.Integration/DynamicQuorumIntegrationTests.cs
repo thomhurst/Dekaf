@@ -35,7 +35,7 @@ public sealed class DynamicQuorumIntegrationTests(DynamicQuorumKafkaContainer ka
         // Unregistration leaves the Raft voter set alone.
         IEnumerable<int> votersAfter = (await admin.DescribeMetadataQuorumAsync(cancellationToken)).CurrentVoters
             .Select(replica => replica.ReplicaId);
-        await Assert.That(votersAfter).IsEquivalentTo(votersBefore);
+        await Assert.That(votersAfter).IsEquivalentTo(votersBefore, EqualityComparer<int>.Default);
         // A running controller registers again once it sees its registration removed.
         await TestWait.WaitForConditionAsync(
             async () => await admin.DescribeClusterAsync(new DescribeClusterOptions(), cancellationToken),
@@ -74,7 +74,7 @@ public sealed class DynamicQuorumIntegrationTests(DynamicQuorumKafkaContainer ka
             quorum => quorum.Observers.Any(replica => replica.ReplicaId == 2 && replica.ReplicaDirectoryId is not null),
             description: "second controller joins as an observer");
         QuorumReplicaState observer = observed.Observers.Single(replica => replica.ReplicaId == 2);
-        await Assert.That(observed.CurrentVoters.Select(replica => replica.ReplicaId)).IsEquivalentTo([1]);
+        await Assert.That(observed.CurrentVoters.Select(replica => replica.ReplicaId)).IsEquivalentTo([1], EqualityComparer<int>.Default);
         Guid directoryId = observer.ReplicaDirectoryId!.Value;
 
         await admin.AddRaftVoterAsync(2, directoryId,

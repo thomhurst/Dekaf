@@ -255,7 +255,7 @@ public sealed class DecompressedBatchLimitTests(KafkaTestContainer kafka) : Kafk
             }
         }
 
-        await Assert.That(received).IsEquivalentTo(["before", "small"]);
+        await Assert.That(received).IsEquivalentTo(["before", "small"], StringComparer.Ordinal);
         await Assert.That(receivedBeforeError).IsEqualTo(1);
         await Assert.That(exception).IsNotNull();
         await Assert.That(exception!.Message).StartsWith($"The record batch at offsets 1 to 1 in {topic}-0 needs more than");

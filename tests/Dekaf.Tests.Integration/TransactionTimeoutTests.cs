@@ -102,12 +102,12 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : KafkaInt
         // Verify topic1 messages
         var t1Values = topic1Messages.Select(m => m.Value).OrderBy(v => v).ToList();
         string[] expectedT1 = ["t1-value-0", "t1-value-1", "t1-value-2"];
-        await Assert.That(t1Values).IsEquivalentTo(expectedT1);
+        await Assert.That(t1Values).IsEquivalentTo(expectedT1, StringComparer.Ordinal);
 
         // Verify topic2 messages
         var t2Values = topic2Messages.Select(m => m.Value).OrderBy(v => v).ToList();
         string[] expectedT2 = ["t2-value-0", "t2-value-1", "t2-value-2"];
-        await Assert.That(t2Values).IsEquivalentTo(expectedT2);
+        await Assert.That(t2Values).IsEquivalentTo(expectedT2, StringComparer.Ordinal);
     }
 
     [Test]
@@ -329,7 +329,7 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : KafkaInt
 
         var values = messages.Select(m => m.Value).OrderBy(v => v).ToList();
         string[] expectedValues = ["committed-value-1", "committed-value-2"];
-        await Assert.That(values).IsEquivalentTo(expectedValues);
+        await Assert.That(values).IsEquivalentTo(expectedValues, StringComparer.Ordinal);
 
         // Verify no aborted messages leaked through
         var keys = messages.Select(m => m.Key).ToList();
@@ -401,6 +401,6 @@ public sealed class TransactionTimeoutTests(KafkaTestContainer kafka) : KafkaInt
             .OrderBy(v => v)
             .ToList();
 
-        await Assert.That(receivedValues).IsEquivalentTo(expectedValues);
+        await Assert.That(receivedValues).IsEquivalentTo(expectedValues, StringComparer.Ordinal);
     }
 }

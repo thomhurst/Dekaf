@@ -20,7 +20,7 @@ public sealed class FencedBrokerDiscoveryIntegrationTests
         var options = new DescribeClusterOptions { IncludeFencedBrokers = true };
         ClusterDescriptionSnapshot initial = await admin.DescribeClusterAsync(options, cancellationToken);
         await Assert.That(initial.EndpointType).IsEqualTo(DescribeClusterEndpointType.Broker);
-        await Assert.That(initial.Nodes.Select(node => node.NodeId)).IsEquivalentTo([1, 2, 3]);
+        await Assert.That(initial.Nodes.Select(node => node.NodeId)).IsEquivalentTo([1, 2, 3], EqualityComparer<int>.Default);
         await Assert.That(initial.Nodes.All(node => node.IsFenced == false)).IsTrue();
 
         await kafka.StopBrokerAsync(3, cancellationToken);
@@ -38,7 +38,7 @@ public sealed class FencedBrokerDiscoveryIntegrationTests
         }
 
         ClusterDescriptionSnapshot ordinary = await admin.DescribeClusterAsync(new DescribeClusterOptions(), cancellationToken);
-        await Assert.That(ordinary.Nodes.Select(node => node.NodeId)).IsEquivalentTo([1, 2]);
+        await Assert.That(ordinary.Nodes.Select(node => node.NodeId)).IsEquivalentTo([1, 2], EqualityComparer<int>.Default);
         ClusterDescriptionSnapshot included = await admin.DescribeClusterAsync(options, cancellationToken);
         await Assert.That(included.Nodes.Single(node => node.NodeId == 3).IsFenced).IsTrue();
 

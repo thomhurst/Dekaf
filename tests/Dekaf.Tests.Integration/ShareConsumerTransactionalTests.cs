@@ -78,7 +78,7 @@ public class ShareConsumerTransactionalTests(KafkaTestContainer kafka) : KafkaIn
             await poll;
         }
 
-        await Assert.That(received.Order()).IsEquivalentTo(s_expectedValues);
+        await Assert.That(received.Order()).IsEquivalentTo(s_expectedValues, StringComparer.Ordinal);
     }
 
     private sealed class PreparingStringDeserializer : IDeserializer<string>, IAsyncDeserializerPreparer<string>

@@ -25,7 +25,7 @@ public sealed class ConsumerOffsetResetMetricsTests(KafkaTestContainer kafka) : 
         await ConsumeAsync(consumer, cts.Token);
         await ConsumeAsync(consumer, cts.Token);
 
-        await Assert.That(resets).IsEquivalentTo(["0:no_committed_offset:earliest", "1:no_committed_offset:earliest"]);
+        await Assert.That(resets).IsEquivalentTo(["0:no_committed_offset:earliest", "1:no_committed_offset:earliest"], StringComparer.Ordinal);
     }
 
     [Test]
@@ -46,7 +46,7 @@ public sealed class ConsumerOffsetResetMetricsTests(KafkaTestContainer kafka) : 
         ConsumeResult<string, string> first = await ConsumeAsync(consumer, cts.Token);
 
         await Assert.That(first.Offset).IsEqualTo(5);
-        await Assert.That(resets).IsEquivalentTo(["0:out_of_range:earliest"]);
+        await Assert.That(resets).IsEquivalentTo(["0:out_of_range:earliest"], StringComparer.Ordinal);
     }
 
     private async Task ProduceAsync(string topic, int partition, int count, CancellationToken cancellationToken)

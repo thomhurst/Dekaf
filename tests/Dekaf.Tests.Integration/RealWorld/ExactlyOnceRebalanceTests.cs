@@ -63,7 +63,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
         }
 
         List<string> output = await scenario.ReadCommittedOutputAsync();
-        await Assert.That(output).IsEquivalentTo([.. s_expectedOutput, .. s_expectedOutput]);
+        await Assert.That(output).IsEquivalentTo([.. s_expectedOutput, .. s_expectedOutput], StringComparer.Ordinal);
     }
 
     [Test]
@@ -87,7 +87,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
         }
 
         List<string> output = await scenario.ReadCommittedOutputAsync();
-        await Assert.That(output).IsEquivalentTo(s_expectedOutput);
+        await Assert.That(output).IsEquivalentTo(s_expectedOutput, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -125,7 +125,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
         }
 
         List<string> output = await scenario.ReadCommittedOutputAsync();
-        await Assert.That(output).IsEquivalentTo(s_expectedOutput);
+        await Assert.That(output).IsEquivalentTo(s_expectedOutput, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -154,7 +154,7 @@ public sealed class ExactlyOnceRebalanceTests(KafkaTestContainer kafka) : KafkaI
         }
 
         List<string> output = await scenario.ReadCommittedOutputAsync();
-        await Assert.That(output).IsEquivalentTo(s_expectedOutput);
+        await Assert.That(output).IsEquivalentTo(s_expectedOutput, StringComparer.Ordinal);
     }
 
     private async Task<Scenario> StartScenarioAsync()

@@ -399,7 +399,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         string result = deserializer.Deserialize(wire, CreateContext(topic));
 
         await Assert.That(result).IsEqualTo("payload|v2");
-        await Assert.That(calls).IsEquivalentTo(["Upgrade:MigrationV1->MigrationV2"]);
+        await Assert.That(calls).IsEquivalentTo(["Upgrade:MigrationV1->MigrationV2"], StringComparer.Ordinal);
 
         for (int index = 0; index < 32; index++)
         {
@@ -518,7 +518,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
         await Assert.That(calls).IsEquivalentTo([
             "Write:domain-xor",
             "Read:domain-xor"
-        ]);
+        ], StringComparer.Ordinal);
     }
 
     [Test]
@@ -622,7 +622,7 @@ public sealed class SchemaRegistryRuleIntegrationTests(KafkaWithSchemaRegistryCo
             "Write:domain-xor",
             "Write:domain-xor",
             "Write:domain-xor"
-        ]);
+        ], StringComparer.Ordinal);
     }
 
     [Test]

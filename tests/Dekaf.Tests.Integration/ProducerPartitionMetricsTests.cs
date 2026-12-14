@@ -95,7 +95,7 @@ public sealed class ProducerPartitionMetricsTests(RackAwareKafkaContainer kafka)
         ((KafkaProducer<string, string>)producer).RecordAccumulator.GetAndIncrementSequence(new TopicPartition(topic, 0), 3);
         await producer.ProduceAsync(Message(topic, partition: 0), cancellationToken);
 
-        await Assert.That(metrics.EpochBumpReasons).IsEquivalentTo(["out_of_order_sequence_number"]);
+        await Assert.That(metrics.EpochBumpReasons).IsEquivalentTo(["out_of_order_sequence_number"], StringComparer.Ordinal);
         await Assert.That(metrics.Collect()[Epoch]).IsEqualTo(initialEpoch + 1);
     }
 

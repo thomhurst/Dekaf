@@ -56,7 +56,7 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
             }
         }
 
-        await Assert.That(partition1Offsets).IsEquivalentTo([0L, 1L, 2L, 3L, 4L, 5L]);
+        await Assert.That(partition1Offsets).IsEquivalentTo([0L, 1L, 2L, 3L, 4L, 5L], EqualityComparer<long>.Default);
         await Assert.That(partition0Skips).IsGreaterThan(0);
     }
 
@@ -97,7 +97,7 @@ public sealed class ConsumeBatchSkipTests(KafkaTestContainer kafka) : KafkaInteg
             }
         }
 
-        await Assert.That(offsets).IsEquivalentTo([0L, 1L, 2L, 3L, 4L, 5L]);
+        await Assert.That(offsets).IsEquivalentTo([0L, 1L, 2L, 3L, 4L, 5L], EqualityComparer<long>.Default);
     }
 
     [Test]

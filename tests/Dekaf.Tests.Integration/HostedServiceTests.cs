@@ -292,7 +292,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
 
             ScaleOutProcessedMessage[] processed = tracker.Processed.ToArray();
             await Assert.That(processed.Select(message => message.Value))
-                .IsEquivalentTo(expectedValues);
+                .IsEquivalentTo(expectedValues, StringComparer.Ordinal);
             await Assert.That(processed.Select(message => message.ServiceId).Distinct().Count())
                 .IsEqualTo(2);
 
@@ -414,7 +414,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
                 TimeSpan.FromSeconds(30));
 
             await Assert.That(receivedMessages.Select(m => m.Value))
-                .IsEquivalentTo(inputs.Select(i => i.Value));
+                .IsEquivalentTo(inputs.Select(i => i.Value), StringComparer.Ordinal);
             await Assert.That(receivedMessages.Select(m => m.Partition).Distinct().Count())
                 .IsEqualTo(2);
 
@@ -618,7 +618,7 @@ public sealed class HostedServiceTests(KafkaTestContainer kafka) : KafkaIntegrat
             await service.DisposeAsync();
         }
 
-        await Assert.That(processed).IsEquivalentTo(["ok-1"]);
+        await Assert.That(processed).IsEquivalentTo(["ok-1"], StringComparer.Ordinal);
 
         // ok-1 was proven and committed on close; the unfinished hang-1 must come back.
         await using IKafkaConsumer<string, string> replacement = await Kafka.CreateConsumer<string, string>()

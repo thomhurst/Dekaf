@@ -97,7 +97,7 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
             await Assert.That(connect.Description!.ProtocolType).IsEqualTo("connect");
             await Assert.That(connect.Description.CoordinatorId).IsEqualTo(coordinator.NodeId);
             await Assert.That(connect.Description.Members.Select(static member => member.MemberId))
-                .IsEquivalentTo([joined.MemberId]);
+                .IsEquivalentTo([joined.MemberId], StringComparer.Ordinal);
             await Assert.That(connect.Description.Members.All(static member => member.Assignment is null)).IsTrue();
             GroupListing[] all = (await admin.ListGroupsAsync(cancellationToken: timeout.Token))
                 .Where(group => group.GroupId.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
@@ -106,7 +106,7 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
                 {
                     ("simple", "classic", ""), ("consumer", "consumer", "consumer"),
                     ("share", "share", "share"), ("streams", "streams", "streams"), ("connect", "classic", "connect")
-                });
+                }, EqualityComparer<(string, string?, string?)>.Default);
             IReadOnlyList<GroupListing> classic = await admin.ListGroupsAsync(new ListGroupsOptions
             {
                 Types = ["classic"],
@@ -117,13 +117,13 @@ public sealed class AdminGroupListingTests(KafkaTestContainer kafka) : KafkaInte
             await Assert.That(classic.All(static group => group.ProtocolType == "connect" && group.GroupType == "classic")).IsTrue();
             IReadOnlyList<GroupListing> consumers = await admin.ListConsumerGroupsAsync(cancellationToken: timeout.Token);
             await Assert.That(consumers.Where(group => group.GroupId.StartsWith(prefix, StringComparison.Ordinal))
-                .Select(group => group.GroupId[prefix.Length..])).IsEquivalentTo(["consumer", "simple"]);
+                .Select(group => group.GroupId[prefix.Length..])).IsEquivalentTo(["consumer", "simple"], StringComparer.Ordinal);
             IReadOnlyList<GroupListing> shares = await admin.ListShareGroupsAsync(cancellationToken: timeout.Token);
             await Assert.That(shares.Where(group => group.GroupId.StartsWith(prefix, StringComparison.Ordinal))
-                .Select(group => group.GroupId[prefix.Length..])).IsEquivalentTo(["share"]);
+                .Select(group => group.GroupId[prefix.Length..])).IsEquivalentTo(["share"], StringComparer.Ordinal);
             IReadOnlyList<GroupListing> streamGroups = await admin.ListStreamsGroupsAsync(cancellationToken: timeout.Token);
             await Assert.That(streamGroups.Where(group => group.GroupId.StartsWith(prefix, StringComparison.Ordinal))
-                .Select(group => group.GroupId[prefix.Length..])).IsEquivalentTo(["streams"]);
+                .Select(group => group.GroupId[prefix.Length..])).IsEquivalentTo(["streams"], StringComparer.Ordinal);
         }
         finally
         {

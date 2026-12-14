@@ -73,7 +73,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
 
         List<(string Key, long Value)> counts = await ReadAsync<long>(output, Serializers.Int64, records => records.Count == RecordCount);
         await Assert.That(counts).IsEquivalentTo(
-            Enumerable.Range(1, RecordCount).Select(static i => (string.Empty, (long)i)), TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            Enumerable.Range(1, RecordCount).Select(static i => (string.Empty, (long)i)), EqualityComparer<(string, long)>.Default, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await app.StopAsync();
     }
 
@@ -122,7 +122,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
 
         List<(string Key, string Value)> records = await ReadAsync(output, Serializers.String, static records => records.Count == 2);
         await Assert.That(records.Select(static r => r.Value))
-            .IsEquivalentTo(["first", "second"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            .IsEquivalentTo(["first", "second"], StringComparer.Ordinal, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await app.StopAsync();
     }
 
@@ -185,8 +185,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
 
         await using RunningApp app = Start(builder.Build());
         await Assert.That(await ReadTimestampsAsync(output, 3, app.Run)).IsEquivalentTo(
-            [("before", now), ("micros", micros), ("after", now)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(await ReadTimestampsAsync(deadLetters, 1, app.Run)).IsEquivalentTo([("bad", micros + 1)]);
+            [("before", now), ("micros", micros), ("after", now)], EqualityComparer<(string, long)>.Default, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(await ReadTimestampsAsync(deadLetters, 1, app.Run)).IsEquivalentTo([("bad", micros + 1)], EqualityComparer<(string, long)>.Default);
         await app.StopAsync();
     }
 
@@ -209,7 +209,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             foreach (string topic in new[] { output, changelog })
             {
                 await Assert.That((await ReadTimestampsAsync(topic, 3, first.Run)).Select(static r => r.TimestampMs))
-                    .IsEquivalentTo([now, micros, now], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+                    .IsEquivalentTo([now, micros, now], EqualityComparer<long>.Default, TUnit.Assertions.Enums.CollectionOrdering.Matching);
             }
 
             await first.StopAsync();
@@ -1109,7 +1109,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         }
 
         List<(string Key, string Value)> joinedValues = await ReadAsync<string>(joined, Serializers.String, values => values.Count >= 3);
-        await Assert.That(joinedValues.Select(static r => r.Value)).IsEquivalentTo(["Ada:o1", "Ada:o2", "Ada:o3"]);
+        await Assert.That(joinedValues.Select(static r => r.Value)).IsEquivalentTo(["Ada:o1", "Ada:o2", "Ada:o3"], StringComparer.Ordinal);
 
         // The record at 11s closes the window [0s, 10s), which then emits its final count once.
         List<(string Key, long Value)> closed = await ReadAsync<long>(windowed, Serializers.Int64, values => values.Count >= 1);
@@ -1151,7 +1151,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         List<(string Key, long Value)> counts = await ReadAsync<long>(output, Serializers.Int64, static records => records.Count == 4);
 
         await Assert.That(counts.Select(static r => r.Value))
-            .IsEquivalentTo([1L, 2L, 3L, 4L], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            .IsEquivalentTo([1L, 2L, 3L, 4L], EqualityComparer<long>.Default, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await second.StopAsync();
     }
 
@@ -1265,7 +1265,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         // The last record marks the end of the input, so an extra count for the tombstone would be read before it.
         List<(string Key, long Value)> counts = await ReadAsync<long>(output, Serializers.Int64, static records => records[^1].Key == "end");
         await Assert.That(counts).IsEquivalentTo(
-            [("k", 1L), ("k", 2L), ("end", 1L)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            [("k", 1L), ("k", 2L), ("end", 1L)], EqualityComparer<(string, long)>.Default, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await app.StopAsync();
     }
 
@@ -1311,7 +1311,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             await metrics.WaitForProcessedAsync(1, first.Run);
             await ProduceAsync(events, ("k", "e"), ("k", "e"), ("k", "clear"));
             List<(string Key, string Value)> before = await ReadAsync<string>(output, Serializers.String, records => records.Count >= 2);
-            await Assert.That(before.Select(static r => r.Value)).IsEquivalentTo(["Ada:1", "Ada:2"]);
+            await Assert.That(before.Select(static r => r.Value)).IsEquivalentTo(["Ada:1", "Ada:2"], StringComparer.Ordinal);
 
             // The customer, three events and two repartitioned counts come before the delete, which the table
             // must apply before the instance stops.
@@ -1384,7 +1384,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         await ProduceAsync(orders, ("k", "order2"));
         await skippedWhileRestoring.WaitAsync(s_timeout);
         List<(string Key, string Value)> after = await ReadAsync<string>(output, Serializers.String, records => records.Count >= 2);
-        await Assert.That(after.Select(static r => r.Value)).IsEquivalentTo(["order1:42", "order2:42"]);
+        await Assert.That(after.Select(static r => r.Value)).IsEquivalentTo(["order1:42", "order2:42"], StringComparer.Ordinal);
         await second.StopAsync();
     }
 
@@ -1769,8 +1769,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         List<(string Key, string Value)> committed = await ReadAsync(output, Serializers.String, records => records.Count == values.Length);
         await app.StopAsync();
 
-        await Assert.That(committed.Select(static record => record.Value)).IsEquivalentTo(values, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(processed).IsEquivalentTo(values, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(committed.Select(static record => record.Value)).IsEquivalentTo(values, StringComparer.Ordinal, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(processed).IsEquivalentTo(values, StringComparer.Ordinal, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(metrics.Total("dekaf.streams.commits.aborted")).IsEqualTo(0);
     }
 
@@ -1834,8 +1834,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         List<(string Key, string Value)> committed = await ReadAsync(output, Serializers.String, records => records.Count == values.Length);
         await second.StopAsync();
 
-        await Assert.That(committed.Select(static record => record.Value)).IsEquivalentTo(values, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(processed).IsEquivalentTo(values, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(committed.Select(static record => record.Value)).IsEquivalentTo(values, StringComparer.Ordinal, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(processed).IsEquivalentTo(values, StringComparer.Ordinal, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
@@ -1932,8 +1932,8 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
             await firstApp.StopAsync();
             await secondApp.StopAsync();
 
-            await Assert.That(committed.Select(static record => record.Value)).IsEquivalentTo(expected);
-            await Assert.That(first.Concat(second)).IsEquivalentTo(expected);
+            await Assert.That(committed.Select(static record => record.Value)).IsEquivalentTo(expected, StringComparer.Ordinal);
+            await Assert.That(first.Concat(second)).IsEquivalentTo(expected, StringComparer.Ordinal);
         }
         finally
         {
@@ -2045,17 +2045,17 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         // A task can only move in a new group epoch, so an unchanged one means that none moved and came back.
         Admin.StreamsGroupDescription whileStopped = (await admin.DescribeStreamsGroupsAsync([applicationId], cancellationToken: cancellationToken))[applicationId];
         await Assert.That(whileStopped.GroupEpoch).IsEqualTo(settled.GroupEpoch);
-        await Assert.That(ActiveTasksByInstance(whileStopped)).IsEquivalentTo(tasks);
+        await Assert.That(ActiveTasksByInstance(whileStopped)).IsEquivalentTo(tasks, EqualityComparer<KeyValuePair<string, string>>.Default);
 
         await using RunningApp afterRestart = StartRestarting();
         await ProduceRoundAsync();
         await ReadCountsAsync(3, allKeys);
         Admin.StreamsGroupDescription restarted = await WaitForSettledTasksAsync(admin, applicationId, members, Partitions);
-        await Assert.That(ActiveTasksByInstance(restarted)).IsEquivalentTo(tasks);
+        await Assert.That(ActiveTasksByInstance(restarted)).IsEquivalentTo(tasks, EqualityComparer<KeyValuePair<string, string>>.Default);
 
         await afterRestart.StopAsync();
         await other.StopAsync();
-        await Assert.That(processedByOther.Distinct()).IsEquivalentTo(otherKeys);
+        await Assert.That(processedByOther.Distinct()).IsEquivalentTo(otherKeys, StringComparer.Ordinal);
 
         // Both instances have stopped, so the marker is the last record. Every count before it appears once.
         await using (IKafkaProducer<string, long> producer = await Kafka.CreateProducer<string, long>()
@@ -2069,7 +2069,7 @@ public sealed class StreamsRuntimeIntegrationTests(KafkaTestContainer kafka) : K
         foreach (string key in allKeys)
         {
             await Assert.That(counts.Where(record => record.Key == key).Select(static record => record.Value))
-                .IsEquivalentTo(Enumerable.Range(1, 3 * RecordsPerRound).Select(static count => (long)count));
+                .IsEquivalentTo(Enumerable.Range(1, 3 * RecordsPerRound).Select(static count => (long)count), EqualityComparer<long>.Default);
         }
     }
 

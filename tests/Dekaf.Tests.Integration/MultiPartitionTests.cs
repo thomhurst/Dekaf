@@ -229,7 +229,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         await Assert.That(actual).Count().IsGreaterThanOrEqualTo(2);
         var partitions = actual.Select(m => m.Partition).Distinct().OrderBy(p => p).ToList();
         int[] expectedPartitions = [0, 2];
-        await Assert.That(partitions).IsEquivalentTo(expectedPartitions);
+        await Assert.That(partitions).IsEquivalentTo(expectedPartitions, EqualityComparer<int>.Default);
     }
 
     [Test]
@@ -306,7 +306,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         // Assert - should have received messages from all 3 partitions
         var partitions = seenPartitions.OrderBy(p => p).ToList();
         int[] expectedPartitions = [0, 1, 2];
-        await Assert.That(partitions).IsEquivalentTo(expectedPartitions);
+        await Assert.That(partitions).IsEquivalentTo(expectedPartitions, EqualityComparer<int>.Default);
         LogPhase("test complete (disposal next)", sw);
     }
 
@@ -524,7 +524,7 @@ public class MultiPartitionTests(KafkaTestContainer kafka) : KafkaIntegrationTes
         var actual = messages.Where(m => m.Key != "warmup").ToList();
         await Assert.That(actual).Count().IsGreaterThanOrEqualTo(10);
         var partitions = actual.Select(m => m.Partition).Distinct().OrderBy(p => p).ToList();
-        await Assert.That(partitions).IsEquivalentTo(Enumerable.Range(0, 10));
+        await Assert.That(partitions).IsEquivalentTo(Enumerable.Range(0, 10), EqualityComparer<int>.Default);
         LogPhase("test complete (disposal next)", sw);
     }
 

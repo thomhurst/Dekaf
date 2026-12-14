@@ -27,12 +27,12 @@ public sealed class StreamsGroupTopologyDescriptionIntegrationTests(TopologyDesc
         StreamsGroupTopologyDescriptionSubtopology subtopology = described.TopologyDescription!.Subtopologies.Single();
         await Assert.That(subtopology.SubtopologyId).IsEqualTo("0");
         await Assert.That(subtopology.Nodes.Select(static node => node.Name))
-            .IsEquivalentTo(["KSTREAM-SOURCE-0000000000", "KSTREAM-PROCESSOR-0000000001", "KSTREAM-SINK-0000000002"]);
+            .IsEquivalentTo(["KSTREAM-SOURCE-0000000000", "KSTREAM-PROCESSOR-0000000001", "KSTREAM-SINK-0000000002"], StringComparer.Ordinal);
         StreamsGroupTopologyNode source = subtopology.Nodes.Single(static node => node.NodeType == StreamsGroupTopologyNodeType.Source);
-        await Assert.That(source.SourceTopics).IsEquivalentTo([topic]);
-        await Assert.That(source.Successors).IsEquivalentTo(["KSTREAM-PROCESSOR-0000000001"]);
+        await Assert.That(source.SourceTopics).IsEquivalentTo([topic], StringComparer.Ordinal);
+        await Assert.That(source.Successors).IsEquivalentTo(["KSTREAM-PROCESSOR-0000000001"], StringComparer.Ordinal);
         StreamsGroupTopologyNode processor = subtopology.Nodes.Single(static node => node.NodeType == StreamsGroupTopologyNodeType.Processor);
-        await Assert.That(processor.Stores).IsEquivalentTo(["counts-store"]);
+        await Assert.That(processor.Stores).IsEquivalentTo(["counts-store"], StringComparer.Ordinal);
         StreamsGroupTopologyNode sink = subtopology.Nodes.Single(static node => node.NodeType == StreamsGroupTopologyNodeType.Sink);
         await Assert.That(sink.SinkTopic).IsEqualTo($"{topic}-output");
         await Assert.That(described.TopologyDescription.GlobalStores).IsEmpty();

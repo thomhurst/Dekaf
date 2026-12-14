@@ -113,7 +113,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         var secondAssignment = consumer2.Assignment.ToArray().Select(tp => tp.Partition).ToHashSet();
 
         // Assert - the second consumer should get the same partitions as the first
-        await Assert.That(secondAssignment).IsEquivalentTo(firstAssignment);
+        await Assert.That(secondAssignment).IsEquivalentTo(firstAssignment, EqualityComparer<int>.Default);
     }
 
     [Test]
@@ -661,7 +661,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         // Combined they should cover all 4 partitions
         var allPartitions = staticPartitions.Union(dynamicPartitions).OrderBy(p => p).ToList();
         int[] expectedPartitions = [0, 1, 2, 3];
-        await Assert.That(allPartitions).IsEquivalentTo(expectedPartitions);
+        await Assert.That(allPartitions).IsEquivalentTo(expectedPartitions, EqualityComparer<int>.Default);
     }
 
     [Test]
@@ -772,7 +772,7 @@ public sealed class StaticMembershipTests(KafkaTestContainer kafka) : KafkaInteg
         // Should still have all 3 partitions
         var assignment2 = consumer2.Assignment.ToArray().Select(tp => tp.Partition).OrderBy(p => p).ToList();
         int[] expectedPartitions = [0, 1, 2];
-        await Assert.That(assignment2).IsEquivalentTo(expectedPartitions);
+        await Assert.That(assignment2).IsEquivalentTo(expectedPartitions, EqualityComparer<int>.Default);
     }
 
     [Test]

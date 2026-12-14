@@ -128,7 +128,7 @@ public partial class HostedShareConsumerTests(KafkaTestContainer kafka) : KafkaI
         }
 
         await replacement.CommitAsync(timeout.Token);
-        await Assert.That(values).IsEquivalentTo(["value-0", "value-1", "value-2"]);
+        await Assert.That(values).IsEquivalentTo(["value-0", "value-1", "value-2"], StringComparer.Ordinal);
         await Assert.That(redelivered).IsTrue();
     }
 

@@ -54,8 +54,8 @@ public sealed class FanOutPatternTests(KafkaTestContainer kafka) : KafkaIntegrat
         var shippingValues = shippingMessages.Select(m => m.Value).OrderBy(v => v).ToList();
         var notificationValues = notificationMessages.Select(m => m.Value).OrderBy(v => v).ToList();
 
-        await Assert.That(billingValues).IsEquivalentTo(shippingValues);
-        await Assert.That(shippingValues).IsEquivalentTo(notificationValues);
+        await Assert.That(billingValues).IsEquivalentTo(shippingValues, StringComparer.Ordinal);
+        await Assert.That(shippingValues).IsEquivalentTo(notificationValues, StringComparer.Ordinal);
     }
 
     [Test]

@@ -256,9 +256,9 @@ public class CustomSerializerErrorTests(KafkaTestContainer kafka) : KafkaIntegra
         await Assert.That(failedRecord.TopicPartition).IsEqualTo(tp);
         await Assert.That(failedRecord.Offset).IsEqualTo(0L);
         await Assert.That(failedRecord.Timestamp).IsEqualTo(failedTimestamp);
-        await Assert.That(failedRecord.KeyData).IsEquivalentTo("key-bad"u8.ToArray());
+        await Assert.That(failedRecord.KeyData).IsEquivalentTo("key-bad"u8.ToArray(), EqualityComparer<byte>.Default);
         await Assert.That(failedRecord.ValueData)
-            .IsEquivalentTo(Encoding.UTF8.GetBytes(ThrowingValueDeserializer.TriggerValue));
+            .IsEquivalentTo(Encoding.UTF8.GetBytes(ThrowingValueDeserializer.TriggerValue), EqualityComparer<byte>.Default);
         await Assert.That(failedRecord.Headers[0].Key).IsEqualTo("trace-id");
         await Assert.That(failedRecord.Headers[1].IsValueNull).IsTrue();
         await Assert.That(failedRecord.InnerException).IsTypeOf<InvalidOperationException>();

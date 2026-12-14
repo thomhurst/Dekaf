@@ -81,7 +81,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
             List<string> committed = await ConsumeCommittedAsync(topic, RecordsPerTransaction * 2, cancellationToken)
                 .ConfigureAwait(false);
             await Assert.That(committed).IsEquivalentTo(
-                Enumerable.Range(0, RecordsPerTransaction * 2).Select(static offset => $"value-{offset}"));
+                Enumerable.Range(0, RecordsPerTransaction * 2).Select(static offset => $"value-{offset}"), StringComparer.Ordinal);
         }
         finally
         {
@@ -147,7 +147,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
                 .ConfigureAwait(false);
             await Assert.That(committed).IsEquivalentTo(
                 Enumerable.Range(RecordsPerTransaction, RecordsPerTransaction)
-                    .Select(static offset => $"value-{offset}"));
+                    .Select(static offset => $"value-{offset}"), StringComparer.Ordinal);
         }
         finally
         {
@@ -195,7 +195,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
             List<string> committed = await ConsumeCommittedAsync(topic, RecordsPerTransaction, cancellationToken)
                 .ConfigureAwait(false);
             await Assert.That(committed).IsEquivalentTo(
-                Enumerable.Range(0, RecordsPerTransaction).Select(static offset => $"value-{offset}"));
+                Enumerable.Range(0, RecordsPerTransaction).Select(static offset => $"value-{offset}"), StringComparer.Ordinal);
         }
         finally
         {
@@ -280,7 +280,7 @@ public sealed class TransactionCoordinatorCrashIntegrationTests(RackAwareKafkaCo
             List<string> records = await ConsumeCommittedAsync(topic, RecordsPerTransaction, cancellationToken)
                 .ConfigureAwait(false);
             await Assert.That(records).IsEquivalentTo(
-                Enumerable.Range(0, RecordsPerTransaction).Select(static offset => $"value-{offset}"));
+                Enumerable.Range(0, RecordsPerTransaction).Select(static offset => $"value-{offset}"), StringComparer.Ordinal);
         }
         finally
         {

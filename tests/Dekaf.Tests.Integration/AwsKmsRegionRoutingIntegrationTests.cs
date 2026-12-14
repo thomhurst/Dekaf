@@ -38,7 +38,7 @@ public sealed class AwsKmsRegionRoutingIntegrationTests
             };
             byte[] wrapped = await provider.WrapKeyAsync(material, reference, cancellationToken);
             byte[] unwrapped = await provider.UnwrapKeyAsync(wrapped, reference, cancellationToken);
-            await Assert.That(unwrapped).IsEquivalentTo(material);
+            await Assert.That(unwrapped).IsEquivalentTo(material, EqualityComparer<byte>.Default);
         }
 
         await Assert.That(endpoint.RequestCount).IsEqualTo(6);

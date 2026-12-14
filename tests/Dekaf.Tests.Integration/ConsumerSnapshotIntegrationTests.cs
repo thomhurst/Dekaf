@@ -42,9 +42,9 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
 
         await Assert.That(records).Count().IsEqualTo(4);
         await Assert.That(records.Where(record => record.Partition == 0).Select(record => record.Offset))
-            .IsEquivalentTo([3L, 4L]);
+            .IsEquivalentTo([3L, 4L], EqualityComparer<long>.Default);
         await Assert.That(records.Where(record => record.Partition == 1).Select(record => record.Offset))
-            .IsEquivalentTo([3L, 4L]);
+            .IsEquivalentTo([3L, 4L], EqualityComparer<long>.Default);
     }
 
     [Test]
@@ -66,7 +66,7 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         ConsumeResult<string, string>? appended = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), timeout.Token)
             .ConfigureAwait(false);
 
-        await Assert.That(new[] { first.Offset, second.Offset }).IsEquivalentTo([0L, 1L]);
+        await Assert.That(new[] { first.Offset, second.Offset }).IsEquivalentTo([0L, 1L], EqualityComparer<long>.Default);
         await Assert.That(appended).IsNotNull();
         await Assert.That(appended!.Value.Offset).IsEqualTo(2L);
     }
@@ -87,7 +87,7 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
         await Assert.That(first).IsNotNull();
         await Assert.That(first!.Value.Offset).IsEqualTo(0L);
         await Assert.That(remaining.Select(static record => record.Offset))
-            .IsEquivalentTo([1L, 2L, 3L, 4L]);
+            .IsEquivalentTo([1L, 2L, 3L, 4L], EqualityComparer<long>.Default);
     }
 
     [Test]
@@ -115,7 +115,7 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
             offsets.Add(result.Value.Offset);
         }
 
-        await Assert.That(offsets).IsEquivalentTo([1L, 2L, 3L, 4L, 5L]);
+        await Assert.That(offsets).IsEquivalentTo([1L, 2L, 3L, 4L, 5L], EqualityComparer<long>.Default);
     }
 
     [Test]
@@ -333,7 +333,7 @@ public sealed class ConsumerSnapshotIntegrationTests(KafkaTestContainer kafka)
             offsets.Add(snapshot.Current.Offset);
         }
 
-        await Assert.That(offsets).IsEquivalentTo([0L, 5L, 6L, 7L, 8L, 9L]);
+        await Assert.That(offsets).IsEquivalentTo([0L, 5L, 6L, 7L, 8L, 9L], EqualityComparer<long>.Default);
         await Assert.That(consumer.Positions.GetPosition(partition)).IsEqualTo(10L);
     }
 

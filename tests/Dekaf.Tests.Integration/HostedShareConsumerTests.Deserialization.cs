@@ -40,8 +40,8 @@ public partial class HostedShareConsumerTests
         await state.LastProcessed.Task.WaitAsync(timeout.Token);
         await host.StopAsync(timeout.Token);
 
-        await Assert.That(state.Ids.Distinct()).IsEquivalentTo([1, 3]);
-        await Assert.That(state.Errors.Select(error => error.GetType()).Distinct()).IsEquivalentTo([typeof(RecordDeserializationException)]);
+        await Assert.That(state.Ids.Distinct()).IsEquivalentTo([1, 3], EqualityComparer<int>.Default);
+        await Assert.That(state.Errors.Select(error => error.GetType()).Distinct()).IsEquivalentTo([typeof(RecordDeserializationException)], EqualityComparer<Type>.Default);
         await using IKafkaConsumer<string, string> deadLetters = await Kafka.CreateConsumer<string, string>()
             .WithBootstrapServers(KafkaContainer.BootstrapServers).WithGroupId($"dlq-reader-{Guid.NewGuid():N}")
             .WithAutoOffsetReset(AutoOffsetReset.Earliest).BuildAsync(timeout.Token);
@@ -76,7 +76,7 @@ public partial class HostedShareConsumerTests
             .Throws<RecordDeserializationException>();
 
         await Assert.That(failure!.Offset).IsEqualTo(1L);
-        await Assert.That(state.Ids).IsEquivalentTo([1]);
+        await Assert.That(state.Ids).IsEquivalentTo([1], EqualityComparer<int>.Default);
     }
 
     [Test]
@@ -117,7 +117,7 @@ public partial class HostedShareConsumerTests
             await consumer.CommitAsync(timeout.Token);
         }
 
-        await Assert.That(ids).IsEquivalentTo([1, 3]);
+        await Assert.That(ids).IsEquivalentTo([1, 3], EqualityComparer<int>.Default);
         await Assert.That(failure!.Origin).IsEqualTo(DeserializationExceptionOrigin.Value);
         await Assert.That(failure.Offset).IsEqualTo(1L);
         await Assert.That(failure.InnerException).IsNotNull();

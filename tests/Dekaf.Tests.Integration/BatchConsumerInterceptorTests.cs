@@ -145,7 +145,7 @@ public sealed class BatchConsumerInterceptorTests(KafkaTestContainer kafka) : Ka
         }
 
         await Assert.That(received.ToArray()).IsEquivalentTo(
-            Enumerable.Range(0, Count).Select(index => delivery == "raw" ? $"value-{index}" : $"changed-{index}"));
+            Enumerable.Range(0, Count).Select(index => delivery == "raw" ? $"value-{index}" : $"changed-{index}"), StringComparer.Ordinal);
         string[] expectedCalls = delivery == "raw" ? [] : Enumerable.Range(0, Count)
             .SelectMany(index => new[] { $"first:value-{index}", $"throw:changed-{index}", $"last:changed-{index}" }).ToArray();
         await Assert.That(calls.SequenceEqual(expectedCalls)).IsTrue();

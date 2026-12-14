@@ -214,7 +214,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Kafka
         }
 
         List<string> output = await ReadCommittedOutputAsync(sourceProducer, outputTopic, cts.Token);
-        await Assert.That(output).IsEquivalentTo(expected);
+        await Assert.That(output).IsEquivalentTo(expected, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -299,7 +299,7 @@ public sealed class ExactlyOnceProcessingTests(KafkaTestContainer kafka) : Kafka
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
         List<string> output = await ReadCommittedOutputAsync(markerProducer, outputTopic, cts.Token);
-        await Assert.That(output).IsEquivalentTo(["V0", "V1", "V2", "V3"]);
+        await Assert.That(output).IsEquivalentTo(["V0", "V1", "V2", "V3"], StringComparer.Ordinal);
     }
 
     private async Task<List<string>> ReadCommittedOutputAsync(

@@ -132,7 +132,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
         List<string> values = await ReadCommittedAsync(output, expected: 1, cancellationToken);
         await Assert.That(values.Count).IsEqualTo(1);
         await Assert.That(values[0]).IsEqualTo("value");
-        await Assert.That(outcomes).IsEquivalentTo([PartitionedTransactionOutcome.Committed]);
+        await Assert.That(outcomes).IsEquivalentTo([PartitionedTransactionOutcome.Committed], EqualityComparer<PartitionedTransactionOutcome>.Default);
     }
 
     private async Task<Exception?> RunTransformAsync(

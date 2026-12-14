@@ -102,7 +102,7 @@ public sealed class InterceptorTests(KafkaTestContainer kafka) : KafkaIntegratio
 
         await TestWait.WaitForConditionAsync(() => interceptor.Offsets.Count >= 3,
             TimeSpan.FromSeconds(10), description: "interceptor sees every acknowledgement");
-        await Assert.That(interceptor.Offsets).IsEquivalentTo([0L, 1L, 2L]);
+        await Assert.That(interceptor.Offsets).IsEquivalentTo([0L, 1L, 2L], EqualityComparer<long>.Default);
         await Assert.That(interceptor.SendCount).IsEqualTo(3);
         await Assert.That(interceptor.ErrorCount).IsEqualTo(0);
     }

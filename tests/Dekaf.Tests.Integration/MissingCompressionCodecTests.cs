@@ -178,7 +178,7 @@ public sealed class MissingCompressionCodecTests(KafkaTestContainer kafka) : Kaf
             }
         }
 
-        await Assert.That(received).IsEquivalentTo(["before", "after"]);
+        await Assert.That(received).IsEquivalentTo(["before", "after"], StringComparer.Ordinal);
         await Assert.That(receivedBeforeFirstError).IsEqualTo(1);
         await Assert.That(errors[0].Message).IsEqualTo(
             $"Records in {topic}-0 are compressed with Zstd, but no Zstd codec is registered. {ExpectedHint} "

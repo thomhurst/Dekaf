@@ -88,7 +88,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
             {
                 ["client_rack"] = "producer-rack",
                 ["transactional_id"] = clientId + "-transaction"
-            });
+            }, EqualityComparer<KeyValuePair<string, string>>.Default);
             Metric[] decoded = Decode(received);
             Metric application = decoded.Single(metric => metric.Name == ApplicationName);
             Metric builtin = decoded.Single(metric => metric.Name == BuiltinName);
@@ -153,7 +153,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
             {
                 ["client_rack"] = "share-rack",
                 ["group_id"] = clientId + "-group"
-            });
+            }, EqualityComparer<KeyValuePair<string, string>>.Default);
             Metric application = Decode(received).Single(metric => metric.Name == ApplicationName);
             NumberDataPoint point = application.Gauge.DataPoints.Single();
             await Assert.That(point.AsDouble).IsEqualTo(applicationValue);
@@ -257,7 +257,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
         }
 
         string?[] expected = ["value-0", "value-1"];
-        await Assert.That(values).IsEquivalentTo(expected);
+        await Assert.That(values).IsEquivalentTo(expected, StringComparer.Ordinal);
         foreach (string name in new[] { RecordsName, AcknowledgementsName })
         {
             ReceivedTelemetry received = await kafka.WaitForPayloadAsync(clientId, payload =>
@@ -342,7 +342,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
             ["client_rack"] = "consumer-rack",
             ["group_id"] = groupId,
             ["group_instance_id"] = clientId + "-instance"
-        });
+        }, EqualityComparer<KeyValuePair<string, string>>.Default);
         consumer.Subscribe(topic);
         ConsumeResult<string, string>? record = await consumer.ConsumeOneAsync(TimeSpan.FromSeconds(15), cancellationToken);
         await Assert.That(record).IsNotNull();
@@ -356,7 +356,7 @@ public sealed partial class ClientTelemetryReceiverIntegrationTests(TelemetryRec
             ["group_id"] = groupId,
             ["group_instance_id"] = clientId + "-instance",
             ["group_member_id"] = memberId!
-        });
+        }, EqualityComparer<KeyValuePair<string, string>>.Default);
         await consumer.CloseAsync(new ConsumerCloseOptions
         {
             GroupMembershipOperation = ConsumerGroupMembershipOperation.LeaveGroup

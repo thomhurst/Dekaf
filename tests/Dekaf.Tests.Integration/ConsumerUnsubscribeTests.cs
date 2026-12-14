@@ -86,7 +86,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
         await Assert.That(listenerA.AssignedCallCount).IsEqualTo(assignedCallsBeforeAssign);
         await Assert.That(loopA.ValuesFrom(topic, "after-assign")).IsEmpty();
         await Assert.That(memberA.Assignment.ToArray())
-            .IsEquivalentTo(new[] { new TopicPartition(manualTopic, 0) });
+            .IsEquivalentTo(new[] { new TopicPartition(manualTopic, 0) }, EqualityComparer<TopicPartition>.Default);
     }
 
     [Test]
@@ -354,7 +354,7 @@ public sealed class ConsumerUnsubscribeTests(KafkaTestContainer kafka) : KafkaIn
 
         await Assert.That(async () => await CountMembersAsync(admin, groupId))
             .Eventually(count => count.IsEqualTo(0), s_handOffBound);
-        await Assert.That(listener.RevokedSnapshot()).IsEquivalentTo([0, 1]);
+        await Assert.That(listener.RevokedSnapshot()).IsEquivalentTo([0, 1], EqualityComparer<int>.Default);
     }
 
     internal static async Task<int> CountMembersAsync(IAdminClient admin, string groupId)
