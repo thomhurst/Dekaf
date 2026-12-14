@@ -35,6 +35,28 @@ public sealed class HeaderRoutingDeserializerTests
     }
 
     [Test]
+    public async Task Deserialize_ReusedRouteBufferPreservesOriginalRoute()
+    {
+        byte[] buffer = "[cat]"u8.ToArray();
+        Memory<byte> routeValue = buffer.AsMemory(1, 3);
+        var router = new HeaderRoutingDeserializer<string>(
+            "event-type",
+            new PrefixDeserializer("fallback"),
+            new HeaderDeserializerRoute<string>(routeValue, new PrefixDeserializer("child")));
+
+        "dog"u8.CopyTo(routeValue.Span);
+
+        SerializationContext context = CreateContext();
+        context.Headers = Headers.Create("event-type", "cat");
+        string original = router.Deserialize("payload"u8.ToArray(), context);
+        context.Headers = Headers.Create("event-type", "dog");
+        string replacement = router.Deserialize("payload"u8.ToArray(), context);
+
+        await Assert.That(original).IsEqualTo("child:payload");
+        await Assert.That(replacement).IsEqualTo("fallback:payload");
+    }
+
+    [Test]
     [Arguments("created")]
     [Arguments("unknown")]
     public async Task Deserialize_ClearsCallerOwnedHeadersBeforeLeaf(string routeValue)
