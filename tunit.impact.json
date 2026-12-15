@@ -1,0 +1,57 @@
+{
+  "$schema": "https://tunit.dev/tunit.impact.v1.schema.json",
+  "version": 1,
+  "discoverServices": true,
+  "ignore": ["docs/**", ".agents/**", ".claude/**", "AGENTS.md"],
+  "components": {
+    "integration-categories": {
+      "files": ["tests/Dekaf.Tests.Integration/**/*.cs"],
+      "tests": ["tests/Dekaf.Tests.Unit/Dekaf.Tests.Unit.csproj"]
+    },
+    "broker-runner": {
+      "files": [
+        ".github/workflows/integration-groups.yml",
+        "scripts/run-integration-categories.sh",
+        "scripts/tests/run-integration-categories-tests.sh",
+        "scripts/prepull-kafka-images.sh"
+      ],
+      "tests": [
+        "tests/Dekaf.Tests.Integration/Dekaf.Tests.Integration.csproj",
+        "tests/Dekaf.Tests.Unit/Dekaf.Tests.Unit.csproj"
+      ]
+    },
+    "gssapi-package-client": {
+      "projects": ["samples/PackageSmoke/Dekaf.PackageSmoke.Gssapi/Dekaf.PackageSmoke.Gssapi.csproj"],
+      "files": ["scripts/Build-GssapiPackageSmoke.ps1"],
+      "tests": ["tests/Dekaf.Tests.Integration/Dekaf.Tests.Integration.csproj"]
+    },
+    "messaging": {
+      "projects": [
+        "src/Dekaf.Aspire.Hosting/Dekaf.Aspire.Hosting.csproj",
+        "tests/Dekaf.Tests.Aspire.Hosting.AppHost/Dekaf.Tests.Aspire.Hosting.AppHost.csproj"
+      ],
+      "files": ["aspire.config.json"],
+      "tests": ["tests/Dekaf.Tests.Aspire.Hosting/Dekaf.Tests.Aspire.Hosting.csproj"]
+    },
+    "schema-registry": {
+      "dependsOn": ["messaging"],
+      "tests": ["tests/Dekaf.Tests.Aspire.Hosting/Dekaf.Tests.Aspire.Hosting.csproj"]
+    },
+    "aspire-settings": {
+      "files": ["src/Dekaf.Aspire*/ConfigurationSchema.json"],
+      "tests": ["tests/Dekaf.Tests.Unit/Dekaf.Tests.Unit.csproj"]
+    },
+    "telemetry-receiver": {
+      "files": ["tools/Shared/TelemetryReceiver/**"],
+      "tests": [
+        "tests/Dekaf.Tests.Integration/Dekaf.Tests.Integration.csproj",
+        "tests/Dekaf.Tests.Unit/Dekaf.Tests.Unit.csproj",
+        "tools/Dekaf.StressTests.Tests/Dekaf.StressTests.Tests.csproj"
+      ]
+    },
+    "streams-topology-plugin": {
+      "files": ["tools/Shared/TopologyDescriptionPlugin/**"],
+      "tests": ["tests/Dekaf.Tests.Integration/Dekaf.Tests.Integration.csproj"]
+    }
+  }
+}

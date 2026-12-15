@@ -17,6 +17,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
     <PackageReference Include="TUnit" />
+    <PackageReference Include="TUnit.Impact" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>

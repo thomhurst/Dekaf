@@ -93,13 +93,12 @@ jobs:
   # skipped jobs as success, so branch protection keeps working.
   changes:
     name: Detect Changes
-    # Skip draft PRs before renting any runner; every other job depends on this one.
+    # Skip draft PRs before renting any runner. Every test job depends on this one.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.code }}
-      integration: ${{ github.event_name != 'pull_request' && 'true' || (steps.filter.outputs.code == 'true' && steps.integration.outputs.integration == 'true') }}
       docs: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.docs }}
       perf_tooling: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.perf_tooling }}
       review_helper: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.review_helper }}
@@ -109,7 +108,7 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         with:
-          # Positive allowlist: anything matching runs full CI. Docs, markdown,
+          # Positive allowlist: anything matching runs the build. Docs, markdown,
           # and agent config fall through and skip CI.
           filters: |
             code:
@@ -134,6 +133,8 @@ jobs:
               - '*.props'
               - '*.targets'
               - 'global.json'
+              - 'tunit.impact.json'
+              - 'aspire.config.json'
               - 'nuget.config'
               - '.editorconfig'
               - '.gitattributes'
@@ -165,40 +166,6 @@ jobs:
               - '.github/workflows/repository-artifact-policy.yml'
               - '.github/workflows/claude-code-review.yml'
               - '.github/workflows/ci.yml'
-
-      # Any changed file outside these exclusions runs the broker and NativeAOT integration lanes, so
-      # an unknown path runs them. Excluded src projects must stay outside the integration test
-      # project's references; .github/scripts/test_ci_paths.py checks that.
-      - name: Filter paths that cannot affect integration tests
-        id: integration
-        if: github.event_name == 'pull_request'
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
-        with:
-          predicate-quantifier: every
-          filters: |
-            integration:
-              - '**'
-              - '!**/*.md'
-              - '!docs/**'
-              - '!.agents/**'
-              - '!.claude/**'
-              - '!.github/scripts/**'
-              - '!.github/workflows/!(ci|integration-groups).yml'
-              - '!src/Dekaf.Aspire.Hosting/**'
-              - '!src/Dekaf.Compression.Brotli/**'
-              - '!src/Dekaf.SchemaRegistry.Kms.AliCloud/**'
-              - '!src/Dekaf.SchemaRegistry.Kms.Azure/**'
-              - '!src/Dekaf.SchemaRegistry.Kms.Gcp/**'
-              - '!src/Dekaf.SchemaRegistry.Kms.Vault/**'
-              - '!src/Dekaf.Streams.Extensions.Hosting/**'
-              - '!src/Dekaf.Streams.Testing/**'
-              - '!src/Dekaf.Testing/**'
-              - '!tests/Dekaf.DocTests/**'
-              - '!tests/Dekaf.Tests.Aot*/**'
-              - '!tests/Dekaf.Tests.Aspire.Hosting*/**'
-              - '!tests/Dekaf.Tests.Compatibility.*/**'
-              - '!tests/Dekaf.Tests.Unit/**'
-              - '!tools/Dekaf.*/**'
 
   doc-snippets:
     name: Documentation Snippets
@@ -241,6 +208,15 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      unit10: ${{ steps.impact.outputs.unit10 }}
+      unit11: ${{ steps.impact.outputs.unit11 }}
+      stress: ${{ steps.impact.outputs.stress }}
+      aspire: ${{ steps.impact.outputs.aspire }}
+      gssapi: ${{ steps.impact.outputs.gssapi }}
+      integration10: ${{ steps.impact.outputs.integration10 }}
+      integration11: ${{ steps.impact.outputs.integration11 }}
+      aot: ${{ steps.impact.outputs.aot }}
     permissions:
       contents: read  # Publishing lives in the gated publish job
 
@@ -315,6 +291,15 @@ jobs:
           NuGet__ShouldPublish: 'false'
         run: dotnet run --project tools/Dekaf.Pipeline
 
+      # Plan once with restored imports and full history, before creating untracked
+      # archives. Only an explicit false skips a lane. Forks and non-PR runs stay full.
+      - name: Select test projects with TUnit Impact
+        id: impact
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.DEKAF_FULL_TESTS != 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/impact.py "$BASE_SHA"
+
       - name: Verify native MTP test discovery
         run: >-
           dotnet test --project tests/Dekaf.Tests.Unit
@@ -335,7 +320,9 @@ jobs:
         shell: pwsh
         run: ./scripts/RunNetStandardPackageSmoke.ps1
 
+      # The package contract runs on both frameworks whenever integration is selected.
       - name: Build clean GSSAPI package consumers
+        if: steps.impact.outputs.gssapi != 'false'
         shell: pwsh
         run: ./scripts/Build-GssapiPackageSmoke.ps1
 
@@ -343,15 +330,27 @@ jobs:
       # test job downloads whole: an integration group no longer fetches and
       # unpacks the unit binaries and the other framework's copy. tar preserves
       # the apphost executable bit, and one file per artifact keeps uploads fast.
+      # The out-of-process analyzer is only used here. Keep the MTP hook DLL
+      # but leave the SDK tools out of artifacts downloaded by every shard.
       - name: Package test binaries
         run: |
-          tar -czf unit-net11.0.tar.gz tests/Dekaf.Tests.Unit/bin/Release/net11.0 tools/Dekaf.StressTests.Tests/bin/Release/net11.0
-          tar -czf unit-net10.0.tar.gz tests/Dekaf.Tests.Unit/bin/Release/net10.0
-          tar -czf integration-net11.0.tar.gz tests/Dekaf.Tests.Integration/bin/Release/net11.0
-          tar -czf integration-net10.0.tar.gz tests/Dekaf.Tests.Integration/bin/Release/net10.0
-          tar -czf gssapi-package-smoke.tar.gz artifacts/gssapi-package-smoke/net10.0 artifacts/gssapi-package-smoke/net11.0
+          if ${{ (steps.impact.outputs.unit11 != 'false' || steps.impact.outputs.stress != 'false') }}; then
+            hosts=()
+            if ${{ steps.impact.outputs.unit11 != 'false' }}; then hosts+=(tests/Dekaf.Tests.Unit/bin/Release/net11.0); fi
+            if ${{ steps.impact.outputs.stress != 'false' }}; then hosts+=(tools/Dekaf.StressTests.Tests/bin/Release/net11.0); fi
+            tar --exclude='*/TUnit.Impact' -czf unit-net11.0.tar.gz "${hosts[@]}"
+          fi
+          if ${{ steps.impact.outputs.unit10 != 'false' }}; then
+            tar --exclude='*/TUnit.Impact' -czf unit-net10.0.tar.gz tests/Dekaf.Tests.Unit/bin/Release/net10.0
+          fi
+          if ${{ steps.impact.outputs.gssapi != 'false' }}; then
+            tar --exclude='*/TUnit.Impact' -czf integration-net11.0.tar.gz tests/Dekaf.Tests.Integration/bin/Release/net11.0
+            tar --exclude='*/TUnit.Impact' -czf integration-net10.0.tar.gz tests/Dekaf.Tests.Integration/bin/Release/net10.0
+            tar -czf gssapi-package-smoke.tar.gz artifacts/gssapi-package-smoke/net10.0 artifacts/gssapi-package-smoke/net11.0
+          fi
 
       - name: Upload unit test binaries (net11.0)
+        if: (steps.impact.outputs.unit11 != 'false' || steps.impact.outputs.stress != 'false')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-binaries-unit-net11.0
@@ -360,6 +359,7 @@ jobs:
           retention-days: 3
 
       - name: Upload unit test binaries (net10.0)
+        if: steps.impact.outputs.unit10 != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-binaries-unit-net10.0
@@ -368,6 +368,7 @@ jobs:
           retention-days: 3
 
       - name: Upload integration test binaries (net11.0)
+        if: steps.impact.outputs.gssapi != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-binaries-integration-net11.0
@@ -376,6 +377,7 @@ jobs:
           retention-days: 3
 
       - name: Upload integration test binaries (net10.0)
+        if: steps.impact.outputs.gssapi != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-binaries-integration-net10.0
@@ -384,6 +386,7 @@ jobs:
           retention-days: 3
 
       - name: Upload GSSAPI package smoke consumers
+        if: steps.impact.outputs.gssapi != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: gssapi-package-smoke
@@ -404,7 +407,7 @@ jobs:
   gssapi-packages:
     name: GSSAPI NuGet consumers (.NET 10 and .NET 11)
     needs: [changes, build]
-    if: needs.changes.outputs.integration == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.build.outputs.gssapi != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -449,7 +452,7 @@ jobs:
   unit-net10:
     name: Unit Tests (net10.0)
     needs: [changes, build]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.build.outputs.unit10 != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -510,7 +513,7 @@ jobs:
   unit-net11:
     name: Unit Tests (net11.0)
     needs: [changes, build]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && (needs.build.outputs.unit11 != 'false' || needs.build.outputs.stress != 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -539,6 +542,7 @@ jobs:
             core.exportVariable('ACTIONS_RESULTS_URL', process.env['ACTIONS_RESULTS_URL']);
 
       - name: Run unit tests
+        if: needs.build.outputs.unit11 != 'false'
         env:
           NET_VERSION: net11.0
         run: |
@@ -547,6 +551,7 @@ jobs:
           "$exe" --hangdump --hangdump-timeout 5m --log-level Debug --fail-on-unobserved-task-exceptions
 
       - name: Run stress harness unit tests
+        if: needs.build.outputs.stress != 'false'
         env:
           NET_VERSION: net11.0
         run: |
@@ -580,8 +585,8 @@ jobs:
   # NuGet cache, so prebuilt binaries from the build job cannot run here.
   aspire-hosting:
     name: Aspire Hosting Tests (net10.0)
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: [changes, build]
+    if: needs.changes.outputs.code == 'true' && needs.build.outputs.aspire != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -624,8 +629,8 @@ jobs:
   # test project (ProjectReference pulls Dekaf in Debug).
   leak-gates-debug:
     name: Leak Gates (Debug counters)
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: [changes, build]
+    if: needs.changes.outputs.code == 'true' && needs.build.outputs.unit10 != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -683,7 +688,7 @@ jobs:
   integration:
     name: Integration (${{ matrix.framework }})
     needs: [changes, build]
-    if: needs.changes.outputs.integration == 'true' && github.event_name != 'release'
+    if: needs.changes.outputs.code == 'true' && needs.build.outputs.integration11 != 'false' && github.event_name != 'release'
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
@@ -698,7 +703,7 @@ jobs:
   eventhubs-integration:
     name: Event Hubs Emulator Integration
     needs: [changes, build]
-    if: needs.changes.outputs.integration == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.build.outputs.integration10 != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -764,7 +769,7 @@ jobs:
   redpanda-integration:
     name: Redpanda Integration
     needs: [changes, build]
-    if: needs.changes.outputs.integration == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.build.outputs.integration10 != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -862,8 +867,8 @@ jobs:
   # compute is the same as two matrix jobs but saves one runner slot + setup.
   aot-smoke:
     name: NativeAOT Smoke
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: [changes, build]
+    if: needs.changes.outputs.code == 'true' && needs.build.outputs.aot != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -950,8 +955,8 @@ jobs:
 
   aot-integration-publish:
     name: NativeAOT Integration Publish
-    needs: changes
-    if: needs.changes.outputs.integration == 'true'
+    needs: [changes, build]
+    if: needs.changes.outputs.code == 'true' && needs.build.outputs.integration11 != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -993,7 +998,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: native-aot-integration
-          path: artifacts/aot/integration/**
+          path: artifacts/aot/integration/
           if-no-files-found: error
           retention-days: 7
 
@@ -1001,8 +1006,8 @@ jobs:
   # NuGet release gate.
   aot-integration-smoke:
     name: Integration Tests AOT (smoke)
-    needs: [changes, aot-integration-publish]
-    if: needs.changes.outputs.integration == 'true' && github.event_name != 'release'
+    needs: [changes, build, aot-integration-publish]
+    if: needs.changes.outputs.code == 'true' && needs.build.outputs.integration11 != 'false' && github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

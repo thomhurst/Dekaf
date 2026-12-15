@@ -85,6 +85,7 @@
     <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="TUnit" />
+    <PackageReference Include="TUnit.Impact" PrivateAssets="all" />
     <PackageReference Include="Verify.TUnit" />
   </ItemGroup>
 
