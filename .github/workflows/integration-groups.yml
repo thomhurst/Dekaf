@@ -25,8 +25,8 @@ on:
         type: boolean
         default: true
 
-permissions:
-  contents: read
+# No `permissions` here: the job gets its caller's. ci.yml grants `pull-requests: write` only to the
+# pull request lane, where TUnit publishes its HTML reports; release lanes stay read-only.
 
 jobs:
   groups:
@@ -157,6 +157,7 @@ jobs:
       # stacks instead, by INTEGRATION_WATCHDOG_DEADLINE_EPOCH (first step).
       - name: Run integration tests
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KAFKA_TEST_IMAGE_TAG: ${{ inputs.kafka-tag }}
         run: bash scripts/run-integration-categories.sh ${{ inputs.framework }} "${{ matrix.categories[matrix.group] }}"
 
