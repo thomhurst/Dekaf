@@ -1887,6 +1887,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         // 100ms poll timeout, and this one-time registration handles shutdown cancellation.
         _anyResponseCompleted.RegisterShutdownToken(cancellationToken);
 
+        // A non-cancellable wait lets the single-reader channel reuse its waiter. Complete the
+        // writer once on shutdown instead of registering for cancellation on every empty read.
+        using CancellationTokenRegistration closeEvents = cancellationToken.Register(
+            static state => ((ChannelWriter<SendLoopEvent>)state!).TryComplete(), _eventChannel.Writer);
+        Timer? routingRefreshTimer = null;
+
         async ValueTask AwaitPendingSingleConnectionFireAndForgetSendAsync()
         {
             if (!hasPendingSingleConnectionFireAndForgetSend)
@@ -2784,31 +2790,30 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // indexed route remains retained, periodically recheck whether this broker
                     // still leads any partitions so an unused socket can become reapable.
                     _onIdleWaitStarted?.Invoke();
-                    if (Volatile.Read(ref _retainedConnectionIndexCount) > 0
-                        && _options.ConnectionsMaxIdleMs >= 0)
+                    bool refreshRouting = Volatile.Read(ref _retainedConnectionIndexCount) > 0
+                        && _options.ConnectionsMaxIdleMs >= 0;
+                    if (refreshRouting)
                     {
-                        using var routingRefreshCts = CancellationTokenSource.CreateLinkedTokenSource(
-                            cancellationToken);
-                        routingRefreshCts.CancelAfter(Math.Clamp(
-                            _options.ConnectionsMaxIdleMs / 2,
-                            1000,
-                            60000));
-                        try
-                        {
-                            if (!await eventReader.WaitToReadAsync(routingRefreshCts.Token)
-                                    .ConfigureAwait(false))
-                            {
-                                break;
-                            }
-                        }
-                        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                        {
-                            // Re-check the immutable broker-partition snapshot on the next pass.
-                        }
+                        // A callback racing disarm can only cause an extra poll. It never cancels
+                        // a later wait or touches a connection from the timer thread.
+                        routingRefreshTimer ??= new Timer(
+                            static state => ((ChannelWriter<SendLoopEvent>)state!).TryWrite(SendLoopEvent.Unmute()),
+                            _eventChannel.Writer,
+                            Timeout.Infinite,
+                            Timeout.Infinite);
+                        routingRefreshTimer.Change(
+                            Math.Clamp(_options.ConnectionsMaxIdleMs / 2, 1000, 60000),
+                            Timeout.Infinite);
                     }
-                    else if (!await eventReader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+
+                    if (!await eventReader.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
                     {
                         break;
+                    }
+
+                    if (refreshRouting)
+                    {
+                        routingRefreshTimer!.Change(Timeout.Infinite, Timeout.Infinite);
                     }
 
                     waveCoalesceArmed = true;
@@ -2862,8 +2867,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         // Note: if this wakes on a ResponseReady event, the freed in-flight slot
                         // is only visible after ProcessCompletedResponses runs at the top of the
                         // next iteration — not in this one.
-                        if (!await eventReader.WaitToReadAsync(cancellationToken)
-                            .ConfigureAwait(false))
+                        if (!await eventReader.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
                         {
                             break;
                         }
@@ -2916,6 +2920,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
         finally
         {
+            routingRefreshTimer?.Dispose();
             UnregisterInflightCompletionWake();
             EndTransactionEnrollmentLeasePass();
             EmitPartitionLimitedDiagnostic(Dekaf.MonotonicClock.GetMilliseconds());
@@ -8319,8 +8324,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     {
         LogDisposing(_brokerId);
 
-        // Complete the channel so no new events are accepted, then cancel the CTS so
-        // WaitToReadAsync is interrupted promptly. We use CancelAsync here (rather than
+        // Complete the channel so no new events are accepted, and WaitToReadAsync wakes.
+        // Cancel the CTS for other pending operations. We use CancelAsync here (rather than
         // synchronous Cancel) because CTS cancellation callbacks may perform I/O and we
         // are already in an async context that can await them without blocking a thread.
         _eventChannel.Writer.TryComplete();

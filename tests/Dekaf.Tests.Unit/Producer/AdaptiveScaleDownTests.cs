@@ -41,7 +41,8 @@ public sealed class AdaptiveScaleDownTests
         long? scaleCooldownMs = null,
         long? scaleDownSustainedMs = null,
         bool enableDeliveryDiagnostics = false,
-        int connectionsPerBroker = 1)
+        int connectionsPerBroker = 1,
+        int connectionsMaxIdleMs = ConnectionOptions.DefaultConnectionsMaxIdleMs)
     {
         return new()
         {
@@ -55,6 +56,7 @@ public sealed class AdaptiveScaleDownTests
             RequestTimeoutMs = 30_000,
             LingerMs = 0,
             ConnectionsPerBroker = connectionsPerBroker,
+            ConnectionsMaxIdleMs = connectionsMaxIdleMs,
             EnableAdaptiveConnections = true,
             MaxConnectionsPerBroker = Math.Max(4, connectionsPerBroker),
             EnableDeliveryDiagnostics = enableDeliveryDiagnostics,
@@ -384,6 +386,45 @@ public sealed class AdaptiveScaleDownTests
 
     [Test]
     [Timeout(30_000)]
+    public async Task IdleRoute_RefreshesRepeatedlyWithoutTrafficAndStopsOnShutdown(CancellationToken cancellationToken)
+    {
+        (ConnectionPool pool, _) = CreateIdleConnectionPool(connectionCount: 2);
+        await using ConnectionPool ownedPool = pool;
+        ProducerOptions options = CreateOptions(idempotent: false, connectionsPerBroker: 2, connectionsMaxIdleMs: 1000);
+        await using var accumulator = new RecordAccumulator(options);
+        using var idle = new Dekaf.Internal.AsyncAutoResetSignal();
+        await using BrokerSender sender = CreateSender(pool, options, accumulator, onAcknowledgement: null,
+            onIdleWaitStarted: idle.Signal);
+        idle.RegisterShutdownToken(cancellationToken);
+        await idle.WaitAsync(Timeout.Infinite);
+        pool.RegisterBroker(1, "localhost", 9092);
+        await pool.GetConnectionAsync(1, cancellationToken);
+        MetadataManager metadata = GetField<MetadataManager>(sender, "_metadataManager");
+        metadata.Metadata.Update(CreateMetadata(leaderId: 1));
+        typeof(BrokerSender).GetMethod("GetConnectionForPartition", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(sender, [new TopicPartition(Topic, 0)]);
+
+        // Start a timed idle wait, then allow a refresh with leadership unchanged.
+        GetField<Channel<BrokerSender.SendLoopEvent>>(sender, "_eventChannel").Writer
+            .TryWrite(BrokerSender.SendLoopEvent.Unmute());
+        await idle.WaitAsync(Timeout.Infinite);
+        await idle.WaitAsync(Timeout.Infinite);
+        await Assert.That(GetField<int>(sender, "_retainedConnectionIndexCount")).IsEqualTo(1);
+
+        metadata.Metadata.Update(CreateMetadata(leaderId: 2));
+        while (GetField<int>(sender, "_retainedConnectionIndexCount") != 0)
+        {
+            await idle.WaitAsync(Timeout.Infinite);
+        }
+
+        await Assert.That(GetField<int>(sender, "_retainedConnectionIndexCount")).IsEqualTo(0);
+
+        sender.RequestCancellation();
+        await GetField<Task>(sender, "_sendLoopTask").WaitAsync(cancellationToken);
+    }
+
+    [Test]
+    [Timeout(30_000)]
     public async Task MetadataWithoutBrokerPartitions_ReleasesRoutedSlot(
         CancellationToken cancellationToken)
     {
@@ -618,7 +659,8 @@ public sealed class AdaptiveScaleDownTests
         bool canPhysicallyShrinkConnections = true,
         TimeSpan? disposalDrainTimeout = null,
         BrokerUnackedByteBudget? unackedBudget = null,
-        Func<long>? getTimestamp = null)
+        Func<long>? getTimestamp = null,
+        Action? onIdleWaitStarted = null)
     {
         return new(
             brokerId: 1, pool,
@@ -640,7 +682,8 @@ public sealed class AdaptiveScaleDownTests
             canPhysicallyShrinkConnections: canPhysicallyShrinkConnections,
             unackedBudget: unackedBudget,
             disposalDrainTimeout: disposalDrainTimeout,
-            getTimestamp: getTimestamp);
+            getTimestamp: getTimestamp,
+            onIdleWaitStarted: onIdleWaitStarted);
     }
 
     private static IKafkaConnection?[] GetPinnedConnections(BrokerSender sender)
