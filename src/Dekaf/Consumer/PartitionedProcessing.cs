@@ -569,9 +569,14 @@ public sealed class PartitionProcessorContext<TKey, TValue>
         _lane.RecordUndelivered(in record);
     }
 
-    internal void RegisterDispatcher(AsyncAutoResetSignal signal, bool timed)
+    internal void RegisterDispatcher(AsyncAutoResetSignal signal)
     {
-        _lane.RegisterDispatcher(signal, timed);
+        _lane.RegisterDispatcher(signal);
+    }
+
+    internal void RegisterBatchFlushWake(AsyncAutoResetSignal signal)
+    {
+        _lane.RegisterBatchFlushWake(signal);
     }
 
     /// <summary>Signals <see cref="StopRequestedToken"/> so parked handlers leave during failure cleanup.</summary>
@@ -3928,17 +3933,17 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
     }
 
     /// <summary>
-    /// Registers <paramref name="signal"/> for seeks, drains and transaction barriers,
+    /// Registers <paramref name="signal"/> for seeks,
     /// so a dispatcher can react even without a pending channel read.
     /// </summary>
-    public void RegisterDispatcher(AsyncAutoResetSignal signal, bool timed)
+    public void RegisterDispatcher(AsyncAutoResetSignal signal)
     {
-        if (timed)
-        {
-            Interlocked.Exchange(ref _batchFlushWake, signal);
-        }
-
         Interlocked.Exchange(ref _dispatcherWake, signal);
+    }
+
+    public void RegisterBatchFlushWake(AsyncAutoResetSignal signal)
+    {
+        Interlocked.Exchange(ref _batchFlushWake, signal);
     }
 
     public bool HasCapacity => Volatile.Read(ref _bufferedCount) < _capacity;

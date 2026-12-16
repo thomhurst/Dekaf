@@ -132,7 +132,8 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         _budget = _context.DeferBufferRelease();
         _slots = _context.HandlerSlots;
         // A seek can mark the lane while this loop waits for a handler slot with no pending read.
-        _context.RegisterDispatcher(_signal, _waiting is not null);
+        _context.RegisterDispatcher(_signal);
+        bool flushWakeRegistered = false;
 
         try
         {
@@ -213,6 +214,18 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 }
 
                 int timeout = _waiting?.RemainingMilliseconds ?? Timeout.Infinite;
+                if (timeout != Timeout.Infinite && !flushWakeRegistered)
+                {
+                    // Full batches need only input and worker wakes. Publish before
+                    // rechecking so a concurrent drain or barrier cannot miss us.
+                    _context.RegisterBatchFlushWake(_signal);
+                    flushWakeRegistered = true;
+                    if (_context.ShouldFlushBatches)
+                    {
+                        continue;
+                    }
+                }
+
                 await _signal.WaitAsync(timeout).ConfigureAwait(false);
             }
         }
