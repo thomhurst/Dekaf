@@ -14,11 +14,13 @@ if (-not $Repo) {
     if ($LASTEXITCODE -ne 0 -or -not $Repo) { throw 'Cannot identify repository' }
 }
 $owner, $name = $Repo -split '/', 2
-$feedback = foreach ($endpoint in "pulls/$Pr/reviews", "pulls/$Pr/comments", "issues/$Pr/comments") {
+$feedback = @(foreach ($endpoint in "pulls/$Pr/reviews", "pulls/$Pr/comments", "issues/$Pr/comments") {
     $rows = gh api "repos/$Repo/$endpoint" --paginate --jq '.[] | {id,html_url,author:.user.login,state,commit_id,path,line,in_reply_to_id,created_at,updated_at,submitted_at,body}'
     if ($LASTEXITCODE -ne 0) { throw "Cannot read $endpoint" }
+    if ($endpoint -like "*/reviews") { $reviews = @($rows | ConvertFrom-Json) }
+    if ($endpoint -like "issues/*") { $lastComment = $rows | Select-Object -Last 1 | ConvertFrom-Json }
     $rows
-}
+})
 $query = 'query($owner:String!,$repo:String!,$pr:Int!,$endCursor:String){repository(owner:$owner,name:$repo){pullRequest(number:$pr){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated comments(first:1){nodes{databaseId}}}}}}}'
 $raw = gh api graphql -f query=$query -F owner=$owner -F repo=$name -F pr=$Pr --paginate --slurp
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read review threads' }
@@ -37,10 +39,19 @@ if ($LASTEXITCODE -ne 0 -or $view.state -ne 'OPEN' -or $view.headRefOid -notmatc
     throw 'Cannot verify open PR head'
 }
 $threadJson = ConvertTo-Json -InputObject $threads -Depth 8 -Compress
-$material = (@($Repo, $Pr, $view.headRefOid, $view.baseRefName, $threadJson) + @($feedback)) -join "`n"
-$digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($material)))
+function Get-FeedbackDigest($Rows) {
+    $material = (@($Repo, $Pr, $view.headRefOid, $view.baseRefName, $threadJson) + @($Rows)) -join "`n"
+    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($material)))
+}
+$digest = Get-FeedbackDigest $feedback
 if ($PassThru) {
-    return [pscustomobject]@{ View = $view; Snapshot = $digest; Threads = $threads }
+    # The last conversation comment can attest to everything preceding it.
+    # Keep it in the full snapshot so a later disposition covers it too.
+    $prior = if ($lastComment) { Get-FeedbackDigest @($feedback | Select-Object -SkipLast 1) }
+    return [pscustomobject]@{
+        View = $view; Snapshot = $digest; Threads = $threads; Reviews = $reviews
+        LastComment = $lastComment; SnapshotBeforeLastComment = $prior
+    }
 }
 $feedback
 $threadJson
