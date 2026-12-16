@@ -19,7 +19,25 @@ internal static class DekafMetrics
         DekafDiagnostics.Meter.CreateCounter<long>(
             "messaging.client.sent.messages",
             unit: "{message}",
-            description: "Number of messages published to Kafka.");
+            description: "Number of messages sent to Kafka, including broker rejections.");
+
+    internal static void RecordRejectedMessages(string topic, int recordCount)
+    {
+        if (!MessagesSent.Enabled)
+        {
+            return;
+        }
+
+        try
+        {
+            MessagesSent.Add(recordCount, DekafDiagnostics.MessagingSystemTag, DekafDiagnostics.SendOperationTag,
+                DekafDiagnostics.DestinationTag(topic));
+        }
+        catch
+        {
+            // A listener must never prevent the caller from receiving the delivery failure.
+        }
+    }
 
     internal static readonly Counter<long> BytesSent =
         DekafDiagnostics.Meter.CreateCounter<long>(

@@ -123,7 +123,7 @@ These are the spec-defined instruments from the [OTel messaging metrics conventi
 
 | Instrument | Type | Unit | Description |
 |------------|------|------|-------------|
-| `messaging.client.sent.messages` | Counter | `{message}` | Messages published (counted per delivered batch; includes fire-and-forget) |
+| `messaging.client.sent.messages` | Counter | `{message}` | Messages sent to Kafka, including broker rejections and fire-and-forget sends. Counted once per record at batch completion. Retries add no extra count. Local rejections before send are excluded. |
 | `messaging.client.operation.duration` | Histogram | `s` | Produce operation duration (successes and failures) |
 | `messaging.client.consumed.messages` | Counter | `{message}` | Messages received |
 

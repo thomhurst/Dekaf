@@ -384,6 +384,7 @@ public sealed class Kip126BatchSplittingTests
         sourceBatch.TrySetMemoryReleased();
         long originalCreatedTicks = sourceBatch.StopwatchCreatedTicks;
         sourceBatch.CountedRetries = 1;
+        sourceBatch.BrokerRejectionGeneration = sourceBatch.Generation;
 
         var accumulator = new RecordAccumulator(options, new CompressionCodecRegistry());
         MetadataManager metadataManager = AccumulatorTestHelpers.CreateMetadataManager(Topic, partitionCount: 1);
@@ -410,6 +411,7 @@ public sealed class Kip126BatchSplittingTests
             await Assert.That(drained.All(batch => batch.StopwatchCreatedTicks == originalCreatedTicks)).IsTrue();
             // A split does not hand the records a fresh ProducerOptions.Retries allowance.
             await Assert.That(drained.All(static batch => batch.CountedRetries == 1)).IsTrue();
+            await Assert.That(drained.All(static batch => batch.BrokerRejectionGeneration == batch.Generation)).IsTrue();
 
             long baseOffset = 100L;
             foreach (ReadyBatch batch in drained)
