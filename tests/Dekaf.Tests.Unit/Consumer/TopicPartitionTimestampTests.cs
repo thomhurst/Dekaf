@@ -38,6 +38,22 @@ public class TopicPartitionTimestampTests
     }
 
     [Test]
+    public async Task TopicPartitionTimestamp_FromDateTimeOffset_HonorsOffsetAndPreservesMilliseconds()
+    {
+        var tp = new TopicPartition("my-topic", 2);
+        var offsetTime = new DateTimeOffset(1970, 1, 1, 5, 30, 1, 234, TimeSpan.FromMinutes(330));
+        var utcTime = new DateTimeOffset(1970, 1, 1, 0, 0, 1, 234, TimeSpan.Zero);
+
+        var fromOffset = new TopicPartitionTimestamp(tp, offsetTime);
+        var fromUtc = new TopicPartitionTimestamp(tp, utcTime);
+
+        await Assert.That(fromOffset.TopicPartition).IsEqualTo(tp);
+        await Assert.That(fromUtc.TopicPartition).IsEqualTo(tp);
+        await Assert.That(fromOffset.Timestamp).IsEqualTo(1234L);
+        await Assert.That(fromUtc.Timestamp).IsEqualTo(1234L);
+    }
+
+    [Test]
     public async Task TopicPartitionTimestamp_TopicPartitionProperty_ReturnsCorrectValue()
     {
         var tpt = new TopicPartitionTimestamp("my-topic", 7, 123L);
