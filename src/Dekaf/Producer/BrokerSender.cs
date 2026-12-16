@@ -802,7 +802,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             while (insertIdx < queue.Count && queue[insertIdx].Batch.IsRetry)
             {
                 long queuedArrivalOrder = queue[insertIdx].Batch.SenderArrivalOrder;
-                if (arrivalOrder != 0 && queuedArrivalOrder != 0 && queuedArrivalOrder > arrivalOrder)
+                // Split children inherit the same arrival order. A rejected first child
+                // must return ahead of its still-queued siblings, even across sequence wrap.
+                if (arrivalOrder != 0 && queuedArrivalOrder != 0 && (queuedArrivalOrder > arrivalOrder
+                    || (queuedArrivalOrder == arrivalOrder && batchRef.Batch.IsSplitBatch
+                        && !RecordAccumulator.IsSequenceAtOrAfter(
+                            batchRef.Batch.RecordBatch.BaseSequence, queue[insertIdx].Batch.RecordBatch.BaseSequence))))
                 {
                     break;
                 }
@@ -1112,10 +1117,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     private readonly Action _inflightCompletionWake;
     private bool _inflightCompletionWakeRegistered;
 
-    // Mirrors _sequenceRestartHoldArmed for the enqueue paths (1 while armed). A held batch has no
-    // backoff to wake the loop, so while the hold lasts the loop waits on _anyResponseCompleted
-    // with only deadlines as timeouts (#4877); an enqueue signals it too, or a new batch for
-    // another partition would wait for the next response. One volatile read per enqueue.
+    // During a sequence restart or sequence-zero mute, a held batch can leave the loop
+    // waiting only for responses and deadlines (#4877). Signal on enqueue so another
+    // partition can use spare capacity. One volatile read per enqueue.
     private int _signalEnqueuesWhileHoldArmed;
 
     // Partitions whose oldest retry went back to carry-over in this coalescing pass (backoff, or
@@ -1301,6 +1305,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// Single waiter (send loop), multiple signalers (response callbacks on thread pool).
     /// </summary>
     private readonly AsyncAutoResetSignal _anyResponseCompleted = new();
+
+    internal bool HasResponseWaiterForTesting => _anyResponseCompleted.HasWaiterForTesting;
 
     /// <summary>
     /// Pre-allocated callback for response completion signaling.
@@ -2039,6 +2045,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 if (_getProducerState is not null)
                 {
                     RefreshIterationProducerState(carryOver);
+
+                    // Publish before draining the channel. A new mute with carry-over after a
+                    // send always gets another iteration before the response-only wait.
+                    int signalEnqueues = _sequenceRestartHoldArmed
+                        || (!_muteOnSend && Volatile.Read(ref _mutedPartitionCount) > 0) ? 1 : 0;
+                    if (_signalEnqueuesWhileHoldArmed != signalEnqueues)
+                    {
+                        Volatile.Write(ref _signalEnqueuesWhileHoldArmed, signalEnqueues);
+                    }
                 }
 
                 // ── 4b. Adaptive connection scaling ──
@@ -3161,8 +3176,13 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // Non-idempotent retries have no sequence numbers to reconcile requests that
             // were already written after the failed batch. Keep the partition muted until
             // that same-connection pipeline drains, then order the retry before new work.
-            if (!_isIdempotent && HasPendingResponseForPartition(batch.TopicPartition))
+            // Split children are retries too. They bypass the normal mute, so check
+            // the outstanding write before a successor can consume the retry mute.
+            if ((!_isIdempotent || (_getProducerState is not null && !_muteOnSend))
+                && HasResponseBlockingRetry(batch.TopicPartition))
             {
+                // Only a response can release this retry. An elapsed backoff would poll every millisecond.
+                batch.RetryNotBefore = 0;
                 _partitionsWithRequeuedRetry[batch.TopicPartition] = 0;
                 RequeueBatch(carryOver, batchRef, fromCarryOver);
                 return;
@@ -3863,9 +3883,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
     }
 
-    private bool HasPendingResponseForPartition(TopicPartition topicPartition)
+    private bool HasResponseBlockingRetry(TopicPartition topicPartition)
     {
-        return HasInflightForPartition(GetConnectionForPartition(topicPartition), topicPartition);
+        return HasInflightForPartition(GetConnectionForPartition(topicPartition), topicPartition, sequenceZeroOnly: _isIdempotent);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -4119,14 +4139,6 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         _sequenceRestartHoldArmed = retryKeepsPreviousStamp
             || _partitionsPendingUnderPreviousState.Count > 0
             || _previousStateBatchInflight;
-
-        // Published before this iteration drains the channel, so a batch enqueued after the
-        // drain wakes the wait that follows it.
-        int signalEnqueues = _sequenceRestartHoldArmed ? 1 : 0;
-        if (_signalEnqueuesWhileHoldArmed != signalEnqueues)
-        {
-            Volatile.Write(ref _signalEnqueuesWhileHoldArmed, signalEnqueues);
-        }
     }
 
     private void RegisterInflightCompletionWake()
@@ -5008,9 +5020,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         }
                         : KafkaException.FromErrorCode(partitionResponse.ErrorCode,
                             $"Produce failed: {partitionResponse.ErrorCode}");
-                    if (_muteOnSend)
+                    if (_muteOnSend || NeedsSequenceZeroAck(batch))
                     {
-                        UnmutePartition(batch.TopicPartition);
+                        UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
                     }
 
                     try
@@ -5028,18 +5040,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     continue;
                 }
 
-                // Only unmute on success when send-time muting is active.
-                // Deeper pipelines mute partitions only on error.
-                // Unconditionally unmuting on success would prematurely clear the mute set by a
-                // DIFFERENT failed batch for the same partition still pending retry. This allows
-                // newer carry-over batches to skip ahead of the older retry batch, violating
-                // per-partition FIFO ordering. CoalesceBatch already unmutes when processing the
-                // retry batch, which is the correct unmute point for multi-inflight.
-                // This matches Java Kafka's conservative muting: partitions stay muted until the
-                // retry batch is actually re-sent, not when a sibling batch succeeds.
+                // A pipelined sibling may own a retry mute. Release only a send-time
+                // mute, preserving it while another retry of this partition is queued.
                 if (_muteOnSend)
                 {
                     UnmutePartition(batch.TopicPartition);
+                }
+                else if (NeedsSequenceZeroAck(batch))
+                {
+                    UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
                 }
 
                 LogBatchCompleted(_brokerId, expectedTopic, expectedPartition, partitionResponse.BaseOffset);
@@ -6021,6 +6030,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // Bytes only: MaxBufferedRecords slots stay held until delivery or failure.
                     _accumulator.ReleaseBatchBytesAfterWrite(batch);
                     batch.AwaitingResponse = true;
+
+                    // Kafka can accept a nonzero sequence when the partition has no state for
+                    // this producer. If the first write is rejected, even the same TCP stream
+                    // can then append its successor before the retry. Fence only this partition.
+                    if (NeedsSequenceZeroAck(batch))
+                    {
+                        MutePartition(batch.TopicPartition);
+                    }
+
                     // EncodedSize is unavailable for some synthetic/test batches. DataSize
                     // is a conservative fallback and deliberately overestimates compression.
                     encodedBytes += Math.Max(batch.EncodedSize, batch.DataSize);
@@ -6111,7 +6129,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
 
                 // A request limit of one keeps its partition muted until the response.
-                // Deeper pipelines preserve order through same-connection wire ordering;
+                // Deeper pipelines fence sequence zero above and otherwise use wire ordering;
                 // retry errors install their own mute in HandleRetriableBatch.
                 MutePartitionsForSend(batches, count);
 
@@ -7087,9 +7105,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// <summary>
     /// Checks whether a specific partition has any in-flight batches on the given connection.
     /// Scans pending responses (at most _maxInFlight entries, typically 5) for the connection.
-    /// Only called during migration transitions — not on the hot path.
+    /// Called during migration transitions and retry coalescing.
     /// </summary>
-    private bool HasInflightForPartition(int connectionIndex, TopicPartition topicPartition)
+    private bool HasInflightForPartition(int connectionIndex, TopicPartition topicPartition, bool sequenceZeroOnly = false)
     {
         if ((uint)connectionIndex >= (uint)_pendingResponsesByConnection.Length)
         {
@@ -7105,7 +7123,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // Entries within Count can legally be null: batches with stale generations
                 // are nulled out before PendingResponse captures the array.
                 if (pr.IsSameIncarnation(j)
-                    && pr.GetBatch(j)!.TopicPartition == topicPartition)
+                    && pr.GetBatch(j)!.TopicPartition == topicPartition
+                    && (!sequenceZeroOnly || NeedsSequenceZeroAck(pr.GetBatch(j)!)))
                 {
                     return true;
                 }
@@ -7413,6 +7432,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             AtomicMax(ref _mutedPartitionHighWatermark, mutedPartitionCount);
             _accumulator.MutePartition(tp);
         }
+    }
+
+    private bool NeedsSequenceZeroAck(ReadyBatch batch)
+    {
+        return batch.RecordBatch.BaseSequence == 0 && _getProducerState is not null
+            && !_muteOnSend && !batch.IsLoopExitRedelivery;
     }
 
     private void MutePartitionsForSend(ReadyBatch[] batches, int count)
@@ -8868,6 +8893,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private bool HasMutedPartitionLoad(PartitionCarryOver carryOver, bool hasUnreadEvent)
     {
+        // A temporary sequence-zero mute does not indicate sustained connection pressure.
         if ((_isIdempotent && !_muteOnSend) || _mutedPartitions.IsEmpty)
         {
             return false;

@@ -48,6 +48,8 @@ internal sealed class AsyncAutoResetSignal : IValueTaskSource<bool>,
     private const int KindMask = 3;
     private const int GenerationIncrement = 4;
 
+    internal bool HasWaiterForTesting => (Volatile.Read(ref _state) & KindMask) == Waiting;
+
     /// <summary>
     /// <see cref="Stopwatch"/> timestamp at which the current wait times out, or
     /// <see cref="NoDeadline"/> for an infinite wait. The waiter writes it before it
