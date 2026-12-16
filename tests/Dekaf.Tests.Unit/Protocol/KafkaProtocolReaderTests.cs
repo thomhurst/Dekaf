@@ -329,6 +329,51 @@ public class KafkaProtocolReaderTests
     }
 
     [Test]
+    [MatrixDataSource]
+    public async Task ReadStringContent_ConsumesExactlyUtf8ByteCount([Matrix(false, true)] bool segmented)
+    {
+        KafkaProtocolReader reader = CreateStringContentReader(segmented);
+
+        string empty = reader.ReadStringContent(0);
+        long afterEmpty = reader.Consumed;
+        string text = reader.ReadStringContent("A€"u8.Length);
+        long afterText = reader.Consumed;
+        sbyte next = reader.ReadInt8();
+
+        await Assert.That(empty).IsEqualTo(string.Empty);
+        await Assert.That(afterEmpty).IsEqualTo(1);
+        await Assert.That(text).IsEqualTo("A€");
+        await Assert.That(afterText).IsEqualTo(5);
+        await Assert.That(next).IsEqualTo((sbyte)'!');
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public async Task ReadStringContent_InvalidLength_PreservesCursor(
+        [Matrix(false, true)] bool segmented,
+        [Matrix(-1, 6)] int length)
+    {
+        KafkaProtocolReader reader = CreateStringContentReader(segmented);
+
+        bool rejected = false;
+        try
+        {
+            _ = reader.ReadStringContent(length);
+        }
+        catch (MalformedProtocolDataException)
+        {
+            rejected = true;
+        }
+
+        long consumed = reader.Consumed;
+        sbyte next = reader.ReadInt8();
+
+        await Assert.That(rejected).IsTrue();
+        await Assert.That(consumed).IsEqualTo(1);
+        await Assert.That(next).IsEqualTo((sbyte)'A');
+    }
+
+    [Test]
     public async Task ReadCompactString_ReadsUtf8String()
     {
         byte[] data = new byte[] { 0x05, (byte)'t', (byte)'e', (byte)'s', (byte)'t' }; // length + 1 = 5
@@ -457,6 +502,17 @@ public class KafkaProtocolReaderTests
         _ = reader.ReadInt32();
 
         await Assert.That(reader.Remaining).IsEqualTo(2);
+    }
+
+    private static KafkaProtocolReader CreateStringContentReader(bool segmented)
+    {
+        // Split after the first byte of the three-byte euro sign.
+        byte[] data = "xA€!"u8.ToArray();
+        KafkaProtocolReader reader = segmented
+            ? new KafkaProtocolReader(SequenceTestHelpers.CreateMultiSegmentSequence(data, splitAt: 3))
+            : new KafkaProtocolReader(data);
+        _ = reader.ReadInt8();
+        return reader;
     }
 
     private static MalformedProtocolDataException ReadThrowsMalformed(
