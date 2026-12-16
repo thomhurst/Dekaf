@@ -336,7 +336,8 @@ public static class PartitionedConsumerExtensions
             options.MaxConcurrentHandlersPerPartition,
             options.MaxBufferedRecordsPerPartition,
             (records, token) => processor(handlerContext, records[0], token),
-            keyComparer, automaticCompletion: true);
+            keyComparer, automaticCompletion: true,
+            replayOnFailure: options.ErrorPolicy == PartitionWorkerErrorPolicy.Ignore);
 
         return dispatcher.RunAsync(cancellationToken);
     }
@@ -355,7 +356,8 @@ public static class PartitionedConsumerExtensions
             options.MaxConcurrentHandlersPerPartition,
             options.MaxBufferedRecordsPerPartition,
             (records, token) => processor(handlerContext, records, token),
-            keyComparer, automaticCompletion: true);
+            keyComparer, automaticCompletion: true,
+            replayOnFailure: options.ErrorPolicy == PartitionWorkerErrorPolicy.Ignore);
 
         return dispatcher.RunAsync(cancellationToken);
     }
@@ -433,6 +435,18 @@ public sealed class PartitionProcessorContext<TKey, TValue>
     internal PartitionProcessorContext(PartitionLane<TKey, TValue> lane)
     {
         _lane = lane;
+    }
+
+    internal KeyOrderedReplay? Replay
+    {
+        get
+        {
+            return _lane.Replay;
+        }
+        set
+        {
+            _lane.Replay = value;
+        }
     }
 
     /// <summary>
@@ -1158,7 +1172,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
     private readonly HashSet<TopicPartition> _pendingIgnoreRestarts = [];
     private readonly Dictionary<TopicPartition, int> _ignoreRestartFailures = [];
     // Completed records a failed lane never committed; its restarted lane's first commit covers them.
-    private readonly Dictionary<TopicPartition, long> _ignoreRestartRecords = [];
+    private readonly Dictionary<TopicPartition, (long Records, KeyOrderedReplay? Replay)> _ignoreRestartRecords = [];
     private readonly ConcurrentDictionary<Task, byte> _ignoreRestartTasks = [];
     private readonly List<TopicPartition> _partitionsToStop = [];
     private readonly List<PartitionLane<TKey, TValue>> _lanesToResume = [];
@@ -2128,7 +2142,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
         published = 0;
     }
 
-    private PartitionLane<TKey, TValue> StartLane(TopicPartition partition, long inheritedRecords = 0)
+    private PartitionLane<TKey, TValue> StartLane(TopicPartition partition, long inheritedRecords = 0, KeyOrderedReplay? replay = null)
     {
         var lane = new PartitionLane<TKey, TValue>(
             partition,
@@ -2141,6 +2155,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             _readGate);
 
         lane.InheritUncommittedRecords(inheritedRecords);
+        lane.Replay = replay;
         _lanes.Add(partition, lane);
         lane.Start(_processor);
         return lane;
@@ -2464,7 +2479,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             }
 
             _pendingIgnoreRestarts.Add(lane.TopicPartition);
-            _ignoreRestartRecords[lane.TopicPartition] = lane.UncommittedRecords;
+            _ignoreRestartRecords[lane.TopicPartition] = (lane.UncommittedRecords, lane.Replay);
             ScheduleIgnoreRestart(lane.TopicPartition, restartDelay);
         }
         else if (!_lanes.ContainsKey(lane.TopicPartition) && _pausedByRuntime.Remove(lane.TopicPartition))
@@ -2473,15 +2488,20 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
         }
     }
 
-    // Records left in the lane precede the record a backpressured route still holds.
+    // Dispatcher gaps precede the channel, which precedes a backpressured route.
     private static TopicPartitionOffset? GetFirstUndeliveredOffset(PartitionLane<TKey, TValue> lane)
     {
+        if (lane.Replay is { Gaps.Count: > 0 } replay)
+        {
+            return replay.Gaps.Peek().Start;
+        }
+
         return lane.FirstUndeliveredOffset ?? lane.HeldRecordOffset;
     }
 
     private void RestartLaneIfStillAssigned(TopicPartition partition)
     {
-        _ignoreRestartRecords.Remove(partition, out long inheritedRecords);
+        _ignoreRestartRecords.Remove(partition, out (long Records, KeyOrderedReplay? Replay) inherited);
         if (!_pendingIgnoreRestarts.Remove(partition)
             || _shutdownCancellation.IsCancellationRequested
             || !IsAssigned(partition, ReadAssignment())
@@ -2496,7 +2516,7 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
             _consumer.Partitions.Resume(partition);
         }
 
-        StartLane(partition, inheritedRecords);
+        StartLane(partition, inherited.Records, inherited.Replay);
     }
 
     private void ScheduleIgnoreRestart(TopicPartition partition, TimeSpan delay)
@@ -3776,6 +3796,11 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
     /// the processor received every queued record. Read only after the processor task completes.
     /// </summary>
     public TopicPartitionOffset? FirstUndeliveredOffset => _firstUndeliveredOffset;
+
+    internal KeyOrderedReplay? Replay
+    {
+        get; set;
+    }
 
     /// <summary>
     /// The record a backpressured route has enumerated for this lane but not yet queued, or null.
