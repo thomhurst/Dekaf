@@ -4902,6 +4902,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
                 else if (partitionResponse.ErrorCode != ErrorCode.None)
                 {
+                    // A retry can still succeed. Count these records only at terminal completion.
+                    batch.BrokerRejectionGeneration = pending.GetGeneration(j);
+
                     if (partitionResponse.ErrorCode == ErrorCode.MessageTooLarge
                         && batch.RecordCount > 1
                         && !batch.IsSendCompleted)

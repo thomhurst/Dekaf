@@ -88,7 +88,9 @@ public sealed class ReadyBatchDeliveryMetricsTests
     }
 
     [Test]
-    public async Task CompleteSend_EmitsRecordCountAndEncodedBytes_OncePerBatch()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CompleteSend_EmitsRecordCountAndEncodedBytes_OncePerBatch(bool previouslyRejected)
     {
         string topic = $"delivery-metrics-{Guid.NewGuid():N}";
         (MeterListener listener, SentCounters counters) = CreateSentCounterListener(topic);
@@ -96,6 +98,10 @@ public sealed class ReadyBatchDeliveryMetricsTests
 
         await using var pool = new ValueTaskSourcePool<RecordMetadata>();
         (ReadyBatch batch, Task<RecordMetadata> _) = CreateBatch(pool, topic, recordCount: 3, encodedSize: 4096);
+        if (previouslyRejected)
+        {
+            batch.BrokerRejectionGeneration = batch.Generation;
+        }
 
         batch.CompleteSend(baseOffset: 7, DateTimeOffset.UtcNow);
         // Second call must hit the completion guard — no double count.
@@ -103,6 +109,32 @@ public sealed class ReadyBatchDeliveryMetricsTests
 
         await Assert.That(counters.Messages).IsEqualTo(3);
         await Assert.That(counters.Bytes).IsEqualTo(4096);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Fail_CountsOnlyBrokerRejectedRecords_OnceWithoutDeliveredBytes(bool rejected)
+    {
+        string topic = $"failure-metrics-{Guid.NewGuid():N}";
+        (MeterListener listener, SentCounters counters) = CreateSentCounterListener(topic);
+        using MeterListener _ = listener;
+
+        await using var pool = new ValueTaskSourcePool<RecordMetadata>();
+        (ReadyBatch batch, Task<RecordMetadata> delivery) = CreateBatch(pool, topic, recordCount: 3, encodedSize: 512);
+        if (rejected)
+        {
+            batch.BrokerRejectionGeneration = batch.Generation;
+        }
+
+        var failure = new InvalidOperationException("delivery failed");
+        batch.Fail(failure);
+        batch.Fail(failure);
+
+        await Assert.That(async () => await delivery.WaitAsync(TimeSpan.FromSeconds(5)))
+            .Throws<InvalidOperationException>();
+        await Assert.That(counters.Messages).IsEqualTo(rejected ? 3L : 0L);
+        await Assert.That(counters.Bytes).IsEqualTo(0L);
     }
 
     [Test]

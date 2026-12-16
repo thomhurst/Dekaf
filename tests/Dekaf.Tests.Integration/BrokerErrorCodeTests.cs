@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Dekaf.Admin;
 using Dekaf.Consumer;
 using Dekaf.Errors;
@@ -299,6 +300,37 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
             .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
             .BuildAsync();
 
+        long attempted = 0;
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = static (instrument, meter) =>
+            {
+                if (instrument.Meter.Name == "Dekaf" && instrument.Name == "messaging.client.sent.messages")
+                {
+                    meter.EnableMeasurementEvents(instrument);
+                }
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+        {
+            foreach ((string key, object? tag) in tags)
+            {
+                if (key == "messaging.destination.name" && tag as string == topicName)
+                {
+                    Interlocked.Add(ref attempted, value);
+                }
+            }
+        });
+        listener.Start();
+
+        await producer.ProduceAsync(new ProducerMessage<string, string>
+        {
+            Topic = topicName,
+            Key = "key",
+            Value = "small"
+        }, CancellationToken.None);
+        await Assert.That(Interlocked.Read(ref attempted)).IsEqualTo(1L);
+
         // Create a message that clearly exceeds the topic's 512-byte max.message.bytes
         string oversizedValue = new string('X', 4096);
 
@@ -321,12 +353,9 @@ public sealed class BrokerErrorCodeTests(KafkaTestContainer kafka) : KafkaIntegr
         await Assert.That(caughtException).IsNotNull();
         await Assert.That(caughtException).IsAssignableTo<KafkaException>();
 
-        // Verify the error code is MessageTooLarge if it's a KafkaException with an error code
         var kafkaEx = (KafkaException)caughtException!;
-        if (kafkaEx.ErrorCode.HasValue)
-        {
-            await Assert.That(kafkaEx.ErrorCode.Value).IsEqualTo(Protocol.ErrorCode.MessageTooLarge);
-        }
+        await Assert.That(kafkaEx.ErrorCode).IsEqualTo(Protocol.ErrorCode.MessageTooLarge);
+        await Assert.That(Interlocked.Read(ref attempted)).IsEqualTo(2L);
     }
 
     [Test]

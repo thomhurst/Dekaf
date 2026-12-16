@@ -3468,6 +3468,11 @@ public sealed partial class RecordAccumulator : IAsyncDisposable
                 }
 
                 child.PreserveDeliveryTimeline(source);
+                if (source.BrokerRejectionGeneration == expectedGeneration)
+                {
+                    child.BrokerRejectionGeneration = child.Generation;
+                }
+
                 child.MarkAsSplitBatch(childMaxRecordSize, isRetry: !reenqueue);
                 if (_options.CompressionType == CompressionType.None)
                 {
@@ -14862,6 +14867,9 @@ internal sealed class ReadyBatch
             : _callbackIndexes![deliveryIndex - _callbackDenseCount];
     }
 
+    // A late response for a recycled batch must not mark its next use as a broker attempt.
+    internal int BrokerRejectionGeneration;
+
     internal bool IsSplitBatch
     {
         get; private set;
@@ -15961,6 +15969,7 @@ internal sealed class ReadyBatch
         InFlightLinked = false;
         InFlightExitClaimed = false;
         IsFailingAfterQueueRemoval = false;
+        BrokerRejectionGeneration = _generation;
         AwaitingResponse = false;
         // NOTE: _memoryReleased is NOT reset here — it stays complete while in pool,
         // so stale references calling TrySetMemoryReleased() return false (safe no-op).
@@ -16304,6 +16313,11 @@ internal sealed class ReadyBatch
         try
         {
             ProducerDebugCounters.RecordBatchFailed();
+
+            if (BrokerRejectionGeneration == Generation)
+            {
+                Diagnostics.DekafMetrics.RecordRejectedMessages(_topicPartition.Topic, _recordCount);
+            }
 
             // Records without a completion source (fire-and-forget and callback appends) have
             // no awaiter that will observe this failure, so count them here — otherwise
