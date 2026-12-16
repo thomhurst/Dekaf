@@ -434,6 +434,58 @@ public class ArrayEncodingTests
 
     #endregion
 
+    [Test]
+    [Arguments(false, true, 2, -1)]
+    [Arguments(false, false, 0, 0)]
+    [Arguments(false, false, 2, 2)]
+    [Arguments(true, true, 2, 0)]
+    [Arguments(true, false, 0, 1)]
+    [Arguments(true, false, 2, 3)]
+    public async Task NullableArray_Span_UsesExplicitNullFlag(bool compact, bool isNull, int length, int expectedPrefix)
+    {
+        const int Marker = 0x12345678;
+        ReadOnlySpan<int> values = [11, 22];
+        ReadOnlySpan<int> items = values[..length];
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        int calls = 0;
+
+        void WriteItem(ref KafkaProtocolWriter output, int value)
+        {
+            calls++;
+            output.WriteInt32(value);
+        }
+
+        if (compact)
+        {
+            writer.WriteCompactNullableArray(items, WriteItem, isNull);
+        }
+        else
+        {
+            writer.WriteNullableArray(items, WriteItem, isNull);
+        }
+
+        writer.WriteInt32(Marker);
+
+        var reader = new KafkaProtocolReader(buffer.WrittenMemory);
+        int prefix = compact ? reader.ReadUnsignedVarInt() : reader.ReadInt32();
+        int[] expected = isNull ? [] : items.ToArray();
+        int[] actual = new int[expected.Length];
+        for (int i = 0; i < actual.Length; i++)
+        {
+            actual[i] = reader.ReadInt32();
+        }
+
+        int next = reader.ReadInt32();
+        long remaining = reader.Remaining;
+
+        await Assert.That(prefix).IsEqualTo(expectedPrefix);
+        await Assert.That(calls).IsEqualTo(expected.Length);
+        await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
+        await Assert.That(next).IsEqualTo(Marker);
+        await Assert.That(remaining).IsEqualTo(0L);
+    }
+
     #region Nested Array Tests
 
     [Test]
