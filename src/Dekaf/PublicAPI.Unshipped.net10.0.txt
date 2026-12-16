@@ -1133,3 +1133,5 @@ Dekaf.Errors.ConsumeException.SkipOffset.get -> Dekaf.TopicPartitionOffset?
 static Dekaf.Protocol.Messages.AddOffsetsToTxnRequest.GetRequestHeaderVersion(short version) -> short
 static Dekaf.Protocol.Messages.AddOffsetsToTxnRequest.GetResponseHeaderVersion(short version) -> short
 static Dekaf.Protocol.Messages.AddOffsetsToTxnRequest.IsFlexibleVersion(short version) -> bool
+Dekaf.Consumer.PartitionedProcessingOptions.MaxHandlerBatchWait.get -> System.TimeSpan
+Dekaf.Consumer.PartitionedProcessingOptions.MaxHandlerBatchWait.init -> void

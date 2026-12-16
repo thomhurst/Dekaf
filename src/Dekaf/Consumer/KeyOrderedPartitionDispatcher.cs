@@ -20,7 +20,9 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     private readonly Stack<Worker> _freeWorkers;
     private readonly int _maxWorkers;
     private readonly int _batchSize;
+    private readonly BatchWaitQueue? _waiting;
     private readonly bool _automaticCompletion;
+    private readonly bool _singleLane;
     private readonly bool _replayOnFailure;
     // Completion callbacks hold no dispatcher lock and may resume its sole reader
     // inline, avoiding another thread-pool hop after an asynchronous user handler.
@@ -60,6 +62,8 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         Func<IReadOnlyList<ConsumeResult<TKey, TValue>>, CancellationToken, ValueTask> processor,
         IEqualityComparer<TKey>? keyComparer = null,
         bool automaticCompletion = false,
+        TimeSpan maxBatchWait = default,
+        bool partitionOrdered = false,
         bool replayOnFailure = false)
     {
         _context = context;
@@ -77,16 +81,22 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         // A batch size is an upper bound. Divide reusable storage across workers so
         // multiplying the two user limits cannot allocate quadratic record storage.
         _batchSize = Math.Min(maxBatchSize, Math.Max(1, maxBufferedRecords / _maxWorkers));
+        _singleLane = partitionOrdered || (_maxWorkers == 1 && _batchSize == 1);
+        if (_batchSize > 1 && maxBatchWait > TimeSpan.Zero)
+        {
+            _waiting = new BatchWaitQueue(maxBatchWait);
+        }
+
         if (UseCompactKeys)
         {
-            CustomUncachedPartitionMessageKeyComparer<TKey>? comparer = keyComparer is not null && (_maxWorkers != 1 || _batchSize != 1)
+            CustomUncachedPartitionMessageKeyComparer<TKey>? comparer = keyComparer is not null && !_singleLane
                 ? new CustomUncachedPartitionMessageKeyComparer<TKey>(keyComparer) : null;
             _lanes = new Dictionary<PartitionMessageKey<TKey>.Uncached, KeyLane>(initialCapacity, comparer);
         }
         else
         {
             IEqualityComparer<PartitionMessageKey<TKey>>? comparer = null;
-            if (_maxWorkers != 1 || _batchSize != 1)
+            if (!_singleLane)
             {
                 comparer = keyComparer is null
                     ? PartitionMessageKeyComparer<TKey>.Default
@@ -122,7 +132,8 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         _budget = _context.DeferBufferRelease();
         _slots = _context.HandlerSlots;
         // A seek can mark the lane while this loop waits for a handler slot with no pending read.
-        _context.WakeOnDiscard(_signal);
+        _context.RegisterDispatcher(_signal);
+        bool flushWakeRegistered = false;
 
         try
         {
@@ -139,7 +150,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                     {
                         if (_replay is null)
                         {
-                            Enqueue(record);
+                            Enqueue(in record);
                         }
                         else
                         {
@@ -155,8 +166,13 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                         }
 
                         _processingToken.ThrowIfCancellationRequested();
-                        DispatchReadyLanes();
-                        _failure?.Throw();
+                        // A busy dispatcher cannot start another batch. Check deadlines
+                        // after the next completion or before waiting for input.
+                        if (_activeWorkers < _maxWorkers)
+                        {
+                            DispatchReadyLanes();
+                            _failure?.Throw();
+                        }
                     }
 
                     if (_used < _maxBufferedRecords)
@@ -180,10 +196,37 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 // The finally block releases the records still buffered here.
                 if (_activeWorkers == 0 && !_inputPending && _context.IsDiscardingQueuedRecords)
                 {
+                    // Only forget an undispatched suffix. A later key may already have
+                    // produced output above the first gap, which must still force an abort.
+                    if (_head >= 0 && _records[_head].PreviousRecords == _completedRecordTotal)
+                    {
+                        _context.DiscardUndispatchedReads(_records[_head].PreviousOffset);
+                    }
+
                     return;
                 }
 
-                await _signal.WaitAsync(Timeout.Infinite).ConfigureAwait(false);
+                // A deadline or slot grant can run a synchronous handler at capacity.
+                // No channel read was armed, so resume input before sleeping again.
+                if (!_inputPending && !_inputCompleted && _used < _maxBufferedRecords)
+                {
+                    continue;
+                }
+
+                int timeout = _waiting?.RemainingMilliseconds ?? Timeout.Infinite;
+                if (timeout != Timeout.Infinite && !flushWakeRegistered)
+                {
+                    // Full batches need only input and worker wakes. Publish before
+                    // rechecking so a concurrent drain or barrier cannot miss us.
+                    _context.RegisterBatchFlushWake(_signal);
+                    flushWakeRegistered = true;
+                    if (_context.ShouldFlushBatches)
+                    {
+                        continue;
+                    }
+                }
+
+                await _signal.WaitAsync(timeout).ConfigureAwait(false);
             }
         }
         catch (Exception exception)
@@ -233,21 +276,33 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             }
 
             // Every worker has finished, so a record still owned here never reached a handler.
-            if (_failure is not null && _replayOnFailure)
+            // Failed workers remain linked but no longer own storage. Find the first
+            // undelivered record in read order before the lane drains its channel.
+            if (_singleLane && _failure is not null)
+            {
+                for (int index = _head; index >= 0; index = _records[index].NextPending)
+                {
+                    if (_records[index].OwnsStorage && !_records[index].Record.IsPartitionEof)
+                    {
+                        _context.RecordUndelivered(in _records[index].Record);
+                        break;
+                    }
+                }
+            }
+            else if (_failure is not null && _replayOnFailure)
             {
                 CaptureReplay();
             }
 
             int undispatched = 0;
-            for (int index = 0; index < _records.Length; index++)
+            for (int index = 0; _used != 0 && index < _records.Length; index++)
             {
                 if (_records[index].OwnsStorage)
                 {
                     undispatched++;
                     _records[index].Record.ReleaseStorage();
+                    _records[index] = default;
                 }
-
-                _records[index] = default;
             }
 
             _budget?.Release(undispatched);
@@ -328,7 +383,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 int before = _used;
                 try
                 {
-                    Enqueue(record);
+                    Enqueue(in record);
                 }
                 finally
                 {
@@ -357,7 +412,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
 
         _context.Replay = null;
         _replay = null;
-        Enqueue(record);
+        Enqueue(in record);
     }
 
     private void RestoreProgress(KeyOrderedReplay.Gap gap)
@@ -368,7 +423,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         _completedRecordTotal += gap.Successes;
     }
 
-    private void Enqueue(ConsumeResult<TKey, TValue> record)
+    private void Enqueue(in ConsumeResult<TKey, TValue> record)
     {
         if (_freeRecord < 0)
         {
@@ -396,19 +451,17 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         // Ownership transfers from the partition queue immediately, including if
         // a user key comparer throws while obtaining dictionary membership.
         int index = _freeRecord;
-        _freeRecord = _records[index].Next;
+        ref PendingRecord pending = ref _records[index];
+        _freeRecord = pending.Next;
         _used++;
-        _records[index] = new PendingRecord
-        {
-            Record = record,
-            OwnsStorage = true,
-            Next = -1,
-            PreviousPending = _tail,
-            NextPending = -1,
-            PreviousOffset = _lastReadOffset,
-            PreviousEpoch = _lastReadEpoch,
-            PreviousRecords = _readRecords
-        };
+        pending.Record = record;
+        pending.OwnsStorage = true;
+        pending.Next = -1;
+        pending.PreviousPending = _tail;
+        pending.NextPending = -1;
+        pending.PreviousOffset = _lastReadOffset;
+        pending.PreviousEpoch = _lastReadEpoch;
+        pending.PreviousRecords = _readRecords;
         if (_tail >= 0)
         {
             _records[_tail].NextPending = index;
@@ -425,9 +478,8 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             _lastReadEpoch = record.LeaderEpoch ?? -1;
             _readRecords++;
         }
-        // One sequential record handler needs no key comparison. Other shapes
-        // preserve wire-null identity and cache binary hashes through lane removal.
-        PartitionMessageKey<TKey> key = _maxWorkers == 1 && _batchSize == 1
+        // Partition batches and a single sequential record handler ignore keys.
+        PartitionMessageKey<TKey> key = _singleLane
             ? default
             : PartitionMessageKey<TKey>.From(record.Key, record.IsKeyNull);
         BinaryPartitionMessageKeyComparer<TKey>? binaryKeyComparer = _hasBinaryKeyComparer
@@ -506,7 +558,11 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         }
 
         lane.Tail = index;
-        if (!lane.Scheduled)
+        if (_waiting is not null)
+        {
+            _waiting.Append((TimedLane)lane, _batchSize, _readyLanes);
+        }
+        else if (!lane.Scheduled)
         {
             lane.Scheduled = true;
             _readyLanes.Enqueue(lane);
@@ -593,10 +649,12 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
 
     private void DispatchReadyLanes()
     {
+        _waiting?.ReleaseDue(_readyLanes, _inputCompleted || _context.ShouldFlushBatches);
         while (_failure is null
             && _activeWorkers < _maxWorkers
             && !_context.IsDiscardingQueuedRecords
-            && _readyLanes.Count != 0)
+            && _readyLanes.Count != 0
+            && (_waiting is null || !_context.IsCancelling))
         {
             _processingToken.ThrowIfCancellationRequested();
             if (_slots is not null && !TryTakeHandlerSlot(_slots))
@@ -614,6 +672,11 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 int index = lane.Head;
                 lane.Head = _records[index].Next;
                 worker.Add(in _records[index].Record, index);
+            }
+
+            if (_waiting is not null)
+            {
+                ((TimedLane)lane).Queued -= worker.Batch.Count;
             }
 
             _budget?.Release(worker.Batch.Count);
@@ -713,7 +776,9 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 _tail = pending.PreviousPending;
             }
 
-            pending = new PendingRecord { Next = _freeRecord };
+            // Enqueue overwrites all other metadata.
+            pending.Record = default;
+            pending.Next = _freeRecord;
             _freeRecord = slot;
             _used--;
         }
@@ -727,7 +792,14 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         worker.Lane = null;
         if (lane.Head >= 0)
         {
-            _readyLanes.Enqueue(lane);
+            if (_waiting is not null && ((TimedLane)lane).StillWaiting(_batchSize))
+            {
+                lane.Scheduled = false;
+            }
+            else
+            {
+                _readyLanes.Enqueue(lane);
+            }
         }
         else
         {
@@ -908,7 +980,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         internal bool OwnsStorage;
     }
 
-    private sealed class KeyLane
+    private class KeyLane
     {
         internal PartitionMessageKey<TKey> Key;
         // Active lanes retain PendingFetchData. A released compact lane reuses

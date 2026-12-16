@@ -47,8 +47,14 @@ public class PartitionedDispatchBenchmarks
             MaxConcurrentHandlersPerPartition = 1,
             MaxHandlerBatchSize = 16
         };
+        if (Scenario == DispatchScenario.KeyBatchesWithWait)
+        {
+            // Baselines without this option retain their immediate dispatch behavior.
+            typeof(PartitionedProcessingOptions).GetProperty("MaxHandlerBatchWait")?.SetValue(options, TimeSpan.FromSeconds(1));
+        }
+
         bool batches = Scenario is DispatchScenario.PartitionBatches
-            or DispatchScenario.KeyBatchesRepeated or DispatchScenario.KeyBatchesDistinct;
+            or DispatchScenario.KeyBatchesRepeated or DispatchScenario.KeyBatchesDistinct or DispatchScenario.KeyBatchesWithWait;
         MethodInfo factory = typeof(PartitionedConsumerExtensions).GetMethod(
             batches ? "CreateBatchProcessor" : "CreateRecordProcessor", BindingFlags.NonPublic | BindingFlags.Static)!
             .MakeGenericMethod(typeof(int), typeof(int));
@@ -82,11 +88,21 @@ public class PartitionedDispatchBenchmarks
 
         // Complete the input without starting PartitionLane's Task.Run wrapper. The actual
         // processor factories still own handler dispatch, storage release and commit tracking.
-        await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
+        if (Scenario != DispatchScenario.KeyBatchesWithWait)
+        {
+            await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
+        }
+
         ValueTask processing = _processor(new PartitionProcessorContext<int, int>(lane), CancellationToken.None);
+        if (Scenario == DispatchScenario.KeyBatchesWithWait)
+        {
+            await lane.StopAsync(PartitionStopPolicy.Drain, Timeout.InfiniteTimeSpan);
+        }
+
         bool suspended = !processing.IsCompleted && _handled != 0;
         _release?.TrySetResult();
-        if (SuspendFirstHandler && !processing.IsCompleted)
+        // A timed drain can resume on its queued wake before the handler signals completion.
+        if (SuspendFirstHandler && Scenario != DispatchScenario.KeyBatchesWithWait && !processing.IsCompleted)
         {
             throw new InvalidOperationException("The suspended dispatch did not resume inline.");
         }
@@ -147,7 +163,8 @@ public class PartitionedDispatchBenchmarks
         KeyRecordsRepeated,
         KeyRecordsDistinct,
         KeyBatchesRepeated,
-        KeyBatchesDistinct
+        KeyBatchesDistinct,
+        KeyBatchesWithWait
     }
 }
 

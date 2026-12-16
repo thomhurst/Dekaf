@@ -135,6 +135,96 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
         await Assert.That(outcomes).IsEquivalentTo([PartitionedTransactionOutcome.Committed], EqualityComparer<PartitionedTransactionOutcome>.Default);
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task TransactionalBatchWait_SeekDiscardsOrCommitFlushesPartialBatch(bool seek, CancellationToken cancellationToken)
+    {
+        string input = await KafkaContainer.CreateTestTopicAsync();
+        string groupId = $"partitioned-txn-seek-{Guid.NewGuid():N}";
+        await using IKafkaProducer<string, string> writer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync(cancellationToken);
+        await writer.ProduceAsync(input, "key", "partial", cancellationToken);
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithTransactionalId($"{groupId}-txn")
+            .WithAcks(Acks.All)
+            .BuildAsync(cancellationToken);
+        await producer.InitTransactionsAsync(cancellationToken);
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId(groupId)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .BuildAsync(cancellationToken);
+        consumer.Subscribe(input);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        var control = new PartitionedProcessingControl();
+        var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handled = new TaskCompletionSource<long[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transaction = new TaskCompletionSource<PartitionedTransactionOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Key lookup happens after the transactional read, before the partial batch can run.
+        var comparer = EqualityComparer<string>.Create(StringComparer.Ordinal.Equals, key =>
+        {
+            read.TrySetResult();
+            return StringComparer.Ordinal.GetHashCode(key);
+        });
+        Task run = consumer.RunPartitionedBatchesAsync((_, batch, _) =>
+        {
+            handled.TrySetResult(batch.Select(static record => record.Offset).ToArray());
+            return default;
+        }, new PartitionedProcessingOptions
+        {
+            Control = control,
+            Ordering = PartitionedProcessingOrder.Key,
+            MaxHandlerBatchSize = 2,
+            MaxHandlerBatchWait = TimeSpan.FromMinutes(2),
+            CommitPolicy = PartitionCommitPolicy.CommitCompletedInTransaction,
+            TransactionalProducer = PartitionedTransactionalProducer.Create(producer),
+            OnTransactionCompleted = outcome => transaction.TrySetResult(outcome),
+            CommitInterval = seek ? TimeSpan.FromMinutes(5) : TimeSpan.FromMilliseconds(100),
+            StopPolicy = PartitionStopPolicy.Drain
+        }, comparer, stop.Token).AsTask();
+
+        try
+        {
+            await read.Task.WaitAsync(timeout.Token);
+            if (seek)
+            {
+                await control.SeekAsync(new TopicPartitionOffset(input, 0, 1), timeout.Token);
+                await writer.ProduceAsync(input, "key", "first", timeout.Token);
+                await writer.ProduceAsync(input, "key", "second", timeout.Token);
+            }
+
+            long[] expected = seek ? [1, 2] : [0];
+            await Assert.That(await handled.Task.WaitAsync(timeout.Token)).IsEquivalentTo(expected);
+            if (!seek)
+            {
+                // Handler entry precedes offset commit. Let the periodic commit finish before shutdown.
+                await Assert.That(await transaction.Task.WaitAsync(timeout.Token)).IsEqualTo(PartitionedTransactionOutcome.Committed);
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            try
+            {
+                await run.WaitAsync(TimeSpan.FromSeconds(15), CancellationToken.None);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+            }
+        }
+
+        await Assert.That(await consumer.GetCommittedOffsetAsync(new TopicPartition(input, 0), timeout.Token)).IsEqualTo(seek ? 3L : 1L);
+    }
+
     private async Task<Exception?> RunTransformAsync(
         string input,
         string output,
