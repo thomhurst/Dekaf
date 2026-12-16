@@ -185,8 +185,10 @@ public static class PartitionedConsumerExtensions
         PartitionedProcessingOptions options,
         IEqualityComparer<TKey>? keyComparer)
     {
+        // One dispatcher lane preserves partition order while sharing the batch deadline logic.
         return options.Ordering == PartitionedProcessingOrder.Key
-            ? (context, cancellationToken) => RunKeyOrderedBatchesAsync(context, processor, options, keyComparer, cancellationToken)
+            || (options.MaxHandlerBatchWait > TimeSpan.Zero && options.MaxHandlerBatchSize > 1)
+            ? (context, cancellationToken) => RunDispatchedBatchesAsync(context, processor, options, keyComparer, cancellationToken)
             : (context, cancellationToken) => RunPartitionOrderedBatchesAsync(context, processor, options, cancellationToken);
     }
 
@@ -342,7 +344,7 @@ public static class PartitionedConsumerExtensions
         return dispatcher.RunAsync(cancellationToken);
     }
 
-    private static ValueTask RunKeyOrderedBatchesAsync<TKey, TValue>(
+    private static ValueTask RunDispatchedBatchesAsync<TKey, TValue>(
         PartitionProcessorContext<TKey, TValue> context,
         PartitionBatchProcessor<TKey, TValue> processor,
         PartitionedProcessingOptions options,
@@ -353,10 +355,13 @@ public static class PartitionedConsumerExtensions
         var dispatcher = new KeyOrderedPartitionDispatcher<TKey, TValue>(
             context,
             options.MaxHandlerBatchSize,
-            options.MaxConcurrentHandlersPerPartition,
+            options.Ordering == PartitionedProcessingOrder.Key ? options.MaxConcurrentHandlersPerPartition : 1,
             options.MaxBufferedRecordsPerPartition,
             (records, token) => processor(handlerContext, records, token),
-            keyComparer, automaticCompletion: true,
+            options.Ordering == PartitionedProcessingOrder.Key ? keyComparer : null,
+            automaticCompletion: true,
+            options.MaxHandlerBatchWait,
+            partitionOrdered: options.Ordering == PartitionedProcessingOrder.Partition,
             replayOnFailure: options.ErrorPolicy == PartitionWorkerErrorPolicy.Ignore);
 
         return dispatcher.RunAsync(cancellationToken);
@@ -548,11 +553,25 @@ public sealed class PartitionProcessorContext<TKey, TValue>
         return _lane.DeferBufferRelease();
     }
 
+    internal void DiscardUndispatchedReads(long previousOffset)
+    {
+        _lane.DiscardUndispatchedReads(previousOffset);
+    }
+
     internal bool IsDiscardingQueuedRecords => _lane.IsDiscardingQueuedRecords;
 
-    internal void WakeOnDiscard(AsyncAutoResetSignal signal)
+    internal bool ShouldFlushBatches => _lane.ShouldFlushBatches;
+
+    internal bool IsCancelling => _lane.IsCancelling;
+
+    internal void RecordUndelivered(in ConsumeResult<TKey, TValue> record)
     {
-        _lane.WakeOnDiscard(signal);
+        _lane.RecordUndelivered(in record);
+    }
+
+    internal void RegisterDispatcher(AsyncAutoResetSignal signal, bool timed)
+    {
+        _lane.RegisterDispatcher(signal, timed);
     }
 
     /// <summary>Signals <see cref="StopRequestedToken"/> so parked handlers leave during failure cleanup.</summary>
@@ -747,6 +766,18 @@ public sealed class PartitionedProcessingOptions
     } = 1;
 
     /// <summary>
+    /// Gets the maximum time to collect a batch from its first record, per key or partition.
+    /// Zero dispatches available records immediately. A full batch or a drain ends the wait early.
+    /// A transaction commit also ends the wait for records already read.
+    /// Partition order uses one worker, so a positive wait caps batches at <see cref="MaxBufferedRecordsPerPartition"/>.
+    /// The value must be nonnegative and at most 2,147,483,647 milliseconds.
+    /// </summary>
+    public TimeSpan MaxHandlerBatchWait
+    {
+        get; init;
+    }
+
+    /// <summary>
     /// Gets how the runtime applies backpressure when a partition lane is full.
     /// </summary>
     public PartitionBackpressureMode BackpressureMode
@@ -906,6 +937,11 @@ public sealed class PartitionedProcessingOptions
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxBufferedRecordsPerPartition, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxConcurrentHandlersPerPartition, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxHandlerBatchSize, 1);
+
+        if (MaxHandlerBatchWait < TimeSpan.Zero || MaxHandlerBatchWait.TotalMilliseconds > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(MaxHandlerBatchWait));
+        }
 
         if (MaxConcurrentHandlers < 1)
         {
@@ -3325,6 +3361,16 @@ internal sealed class PartitionedConsumerRuntime<TKey, TValue> : IPartitionedPro
     private async ValueTask<bool> WaitForCompletedReadsAsync(bool bounded, CancellationToken cancellationToken)
     {
         TransactionReadGate gate = _readGate!;
+        // The closed gate prevents partial batches from filling. Wake retained partitions
+        // once per barrier, including dispatchers with a read already pending.
+        if (_options.MaxHandlerBatchWait > TimeSpan.Zero)
+        {
+            foreach (PartitionLane<TKey, TValue> lane in _lanes.Values)
+            {
+                lane.WakeDispatcher();
+            }
+        }
+
         TimeSpan timeout = bounded ? _options.StopTimeout : Timeout.InfiniteTimeSpan;
         DateTimeOffset deadline = timeout == Timeout.InfiniteTimeSpan
             ? DateTimeOffset.MaxValue
@@ -3673,7 +3719,9 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
     // The first CancelAsync of _stopRequested; only that task tracks its callbacks.
     private Task? _stopRequest;
     // Set when StopAsync begins. Only a stop makes a handler's cancellation a clean exit.
-    private int _stopStarted;
+    private const int Draining = 1;
+    private const int Cancelling = 2;
+    private int _stopState;
     private readonly PartitionProcessorContext<TKey, TValue> _context;
     private readonly int _capacity;
     private readonly PartitionedProcessingLimits? _limits;
@@ -3703,7 +3751,8 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
     private readonly PartitionedProcessingMonitor? _monitor;
     private readonly OutstandingRecordTimeline? _timeline;
     private int _discardQueuedRecords;
-    private AsyncAutoResetSignal? _discardWake;
+    private AsyncAutoResetSignal? _dispatcherWake;
+    private AsyncAutoResetSignal? _batchFlushWake;
     private AsyncHandlerSlotWaiter? _discardSlotWaiter;
     // Transactional commits only: the gate the processor reads through, the last record it read,
     // and the first record queued to the lane, where an aborted transaction rewinds it.
@@ -3797,6 +3846,29 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
     /// </summary>
     public TopicPartitionOffset? FirstUndeliveredOffset => _firstUndeliveredOffset;
 
+    internal void RecordUndelivered(in ConsumeResult<TKey, TValue> record)
+    {
+        if (!record.IsPartitionEof)
+        {
+            _firstUndeliveredOffset ??= new TopicPartitionOffset(
+                TopicPartition.Topic, TopicPartition.Partition, record.Offset, record.LeaderEpoch ?? -1);
+        }
+    }
+
+    internal bool IsCancelling => Volatile.Read(ref _stopState) == Cancelling;
+
+    internal bool ShouldFlushBatches => Volatile.Read(ref _stopState) == Draining || _readGate is { IsOpen: false };
+
+    internal void WakeDispatcher()
+    {
+        // Signal resumes the dispatcher inline. A synchronous handler must never block
+        // the caller before it starts the drain or transaction barrier timeout.
+        if (Volatile.Read(ref _batchFlushWake) is { } signal)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(static state => ((AsyncAutoResetSignal)state!).Signal(), signal);
+        }
+    }
+
     internal KeyOrderedReplay? Replay
     {
         get; set;
@@ -3814,6 +3886,15 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
 
     public bool IsFull => Volatile.Read(ref _bufferedCount) >= _capacity;
 
+    // The dispatcher has finished all handlers and is discarding the remaining queue.
+    internal void DiscardUndispatchedReads(long previousOffset)
+    {
+        if (_readGate is not null)
+        {
+            Volatile.Write(ref _lastReadOffset, previousOffset);
+        }
+    }
+
     /// <summary>
     /// True once a seek stops this lane: its processor receives no further queued records.
     /// </summary>
@@ -3828,7 +3909,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
         // Full fence: a key-ordered dispatcher registers its wake signal and then reads this flag
         // before it waits, so either it sees the flag or this call sees and wakes its signal.
         Interlocked.Exchange(ref _discardQueuedRecords, 1);
-        Volatile.Read(ref _discardWake)?.Signal();
+        Volatile.Read(ref _dispatcherWake)?.Signal();
         Volatile.Read(ref _discardSlotWaiter)?.Interrupt();
     }
 
@@ -3847,12 +3928,17 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
     }
 
     /// <summary>
-    /// Wakes <paramref name="signal"/> when a seek marks this lane to discard its queued records,
-    /// so a dispatcher waiting with no pending read observes the flag.
+    /// Registers <paramref name="signal"/> for seeks, drains and transaction barriers,
+    /// so a dispatcher can react even without a pending channel read.
     /// </summary>
-    public void WakeOnDiscard(AsyncAutoResetSignal signal)
+    public void RegisterDispatcher(AsyncAutoResetSignal signal, bool timed)
     {
-        Interlocked.Exchange(ref _discardWake, signal);
+        if (timed)
+        {
+            Interlocked.Exchange(ref _batchFlushWake, signal);
+        }
+
+        Interlocked.Exchange(ref _dispatcherWake, signal);
     }
 
     public bool HasCapacity => Volatile.Read(ref _bufferedCount) < _capacity;
@@ -3884,7 +3970,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
                 }
             }
             // StopAsync sets the flag before it signals either stop token.
-            catch (OperationCanceledException) when (Volatile.Read(ref _stopStarted) != 0)
+            catch (OperationCanceledException) when (Volatile.Read(ref _stopState) != 0)
             {
             }
             catch (Exception ex)
@@ -3901,14 +3987,7 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
                 while (_channel.Reader.TryRead(out ConsumeResult<TKey, TValue> abandoned))
                 {
                     abandonedCount++;
-                    if (!abandoned.IsPartitionEof && _firstUndeliveredOffset is null)
-                    {
-                        _firstUndeliveredOffset = new TopicPartitionOffset(
-                            TopicPartition.Topic,
-                            TopicPartition.Partition,
-                            abandoned.Offset,
-                            abandoned.LeaderEpoch ?? -1);
-                    }
+                    RecordUndelivered(in abandoned);
 
                     abandoned.ReleaseStorage();
                 }
@@ -4405,8 +4484,21 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
         TimeSpan timeout,
         CancellationToken cancellationToken = default)
     {
+        // Publish the policy before completing the channel can wake a timed batch.
+        if (stopPolicy == PartitionStopPolicy.Cancel)
+        {
+            Volatile.Write(ref _stopState, Cancelling);
+        }
+        else
+        {
+            Interlocked.CompareExchange(ref _stopState, Draining, 0);
+        }
+
         CompleteWriter();
-        Volatile.Write(ref _stopStarted, 1);
+        if (stopPolicy == PartitionStopPolicy.Drain)
+        {
+            WakeDispatcher();
+        }
 
         // Callback completion and processor completion share one stop budget.
         // CancelAsync signals the token synchronously but runs callbacks asynchronously.

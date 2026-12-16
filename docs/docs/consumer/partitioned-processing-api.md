@@ -240,6 +240,22 @@ Batch handlers receive up to `MaxHandlerBatchSize` records. In key-ordered mode,
 each batch contains records for one key lane. Records in a handler or batch are
 marked processed only after the callback completes successfully.
 
+By default, handlers start as soon as records are available. Set
+`MaxHandlerBatchWait = TimeSpan.FromMilliseconds(5)` to wait up to five
+milliseconds from the first record of each batch. Each key waits independently
+in key order. In partition order, different keys can fill the same batch.
+The effective size limit ends the wait early. A busy handler or concurrency
+limit can still delay execution. Waiting records count toward buffer limits,
+so allow enough space for the batches you want to collect. With a positive
+wait, partition order uses one worker, so the batch cap is the smaller of
+`MaxHandlerBatchSize` and `MaxBufferedRecordsPerPartition`.
+
+A drain (including a draining revoke) releases partial batches immediately.
+A transaction commit releases partial batches across all partitions so handlers
+can finish records already read. Cancellation does not flush partial batches.
+A seek discards buffered records from the old position without waiting.
+Record handlers ignore this option.
+
 Key-ordered processing divides reusable batch storage across the configured
 workers. The effective worker count is the smaller of
 `MaxConcurrentHandlersPerPartition` and `MaxBufferedRecordsPerPartition`.

@@ -40,7 +40,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             KeyLane? lane = Unsafe.As<KeyLane>(_freeLanes);
             if (lane is null)
             {
-                return new KeyLane();
+                return CreateLane();
             }
 
             _freeLanes = lane.StorageOrNext;
@@ -49,7 +49,13 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         }
 
         Stack<KeyLane> lanes = Unsafe.As<Stack<KeyLane>>(_freeLanes!);
-        return lanes.Count != 0 ? lanes.Pop() : new KeyLane();
+        return lanes.Count != 0 ? lanes.Pop() : CreateLane();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private KeyLane CreateLane()
+    {
+        return _waiting is null ? new KeyLane() : new TimedLane();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
