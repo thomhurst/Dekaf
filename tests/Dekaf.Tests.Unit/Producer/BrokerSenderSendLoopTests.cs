@@ -3346,8 +3346,13 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
             await WaitUntilAsync(
                 () => accumulator.IsMuted(new TopicPartition("test-topic", 0)),
                 cancellationToken);
+
+            // Put the loop in its response-only wait before enqueueing. Enqueue alone
+            // cannot wake that wait while the test withholds the second response.
+            await WaitUntilAsync(() => sender.HasResponseWaiterForTesting, cancellationToken);
             thirdBatch = CreateTestBatch(valueTaskSourcePool, "test-topic", partition: 0);
             sender.Enqueue(thirdBatch);
+            sender.WakeForTransactionAbort();
 
             await WaitUntilAsync(() => thirdBatch.DiagTrace.Contains('O'), cancellationToken);
             await Assert.That(Volatile.Read(ref sendCount)).IsEqualTo(2);
