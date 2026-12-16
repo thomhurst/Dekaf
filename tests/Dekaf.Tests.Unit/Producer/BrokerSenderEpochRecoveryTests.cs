@@ -26,15 +26,16 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
     private static readonly TopicPartition s_partition1 = new(Topic, 1);
 
     [Test]
-    [Arguments(1)]
-    [Arguments(3)]
-    public async Task FirstSequenceRejected_SuccessorWaitsForRetryAcknowledgement(int connections, CancellationToken cancellationToken)
+    [Arguments(1, false)]
+    [Arguments(3, false)]
+    [Arguments(1, true)]
+    public async Task FirstSequenceRejected_SuccessorWaitsForRetryAcknowledgement(int connections, bool split, CancellationToken cancellationToken)
     {
-        TaskCompletionSource<ProduceResponse>[] responses = Enumerable.Range(0, 5).Select(_ => NewResponseSource()).ToArray();
+        TaskCompletionSource<ProduceResponse>[] responses = Enumerable.Range(0, split ? 7 : 5).Select(_ => NewResponseSource()).ToArray();
         (IConnectionPool pool, TestKafkaConnection connection) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>(responses));
         connection.CaptureProduceRequests = true;
         cancellationToken = GuardUnscriptedSends(cancellationToken);
-        ProducerOptions options = CreateOptions(maxInFlightRequestsPerConnection: 5, retryBackoffMs: 0, connections: connections);
+        ProducerOptions options = CreateOptions(maxInFlightRequestsPerConnection: 5, retryBackoffMs: 0, batchSize: 1_000, connections: connections);
         await using var accumulator = new RecordAccumulator(options);
         await using var sources = new ValueTaskSourcePool<RecordMetadata>();
         var state = new ProducerStateHolder(new ProducerIdAndEpoch(1234, 0));
@@ -43,35 +44,53 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
         // Queue a sibling on the same connection at each write, before the sender
         // drains again. Only the sibling may pass while sequence zero is pending.
         var sibling = new TopicPartition(Topic, connections);
-        (ReadyBatch head, Task<RecordMetadata> first) = CreateTrackedBatch(sources, 1234, 0);
+        Task<RecordMetadata>? first = null;
         (ReadyBatch tail, Task<RecordMetadata> second) = CreateTrackedBatch(sources, 1234, 0);
         (ReadyBatch Batch, Task<RecordMetadata> Delivery)[] others =
         [
             CreateTrackedBatch(sources, sibling, 1234, 0),
             CreateTrackedBatch(sources, sibling, 1234, 0)
         ];
+        int start = split ? 1 : 0;
         BrokerSender sender = null!;
         await using BrokerSender ownedSender = sender = CreateSender(pool, options, accumulator, static (_, _, _, _, _) =>
         {
         }, onPipelinedResponseAcquired: () =>
         {
-            if (connection.CapturedProduceRequestCount == 1)
+            if (connection.CapturedProduceRequestCount == start + 1)
             {
                 sender.Enqueue(tail);
                 sender.Enqueue(others[0].Batch);
             }
-            else if (connection.CapturedProduceRequestCount == 3)
+            else if (connection.CapturedProduceRequestCount == start + 3)
             {
                 sender.Enqueue(others[1].Batch);
             }
         }, bumpEpoch: LocalBump(accumulator, bumps, state), getProducerState: state.Read);
 
-        sender.Enqueue(head);
+        if (split)
+        {
+            sender.Enqueue(CreateSplittableBatch(options, 8, 1234, 0));
+            await WaitForSendsAsync(connection, 1, cancellationToken);
+            responses[0].SetResult(CreateErrorResponse(Topic, 0, ErrorCode.MessageTooLarge));
+        }
+        else
+        {
+            (ReadyBatch head, first) = CreateTrackedBatch(sources, 1234, 0);
+            sender.Enqueue(head);
+        }
+
+        int firstCount = 1;
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            int request = attempt * 2;
+            int request = start + attempt * 2;
             await WaitForSendsAsync(connection, request + 2, cancellationToken);
-            await Assert.That(StampsOf(connection, request)).IsEquivalentTo([(0, 1, 1234L, (short)0, 0)]);
+            if (split && attempt == 0)
+            {
+                firstCount = StampsOf(connection, request)[0].RecordCount;
+            }
+
+            await Assert.That(StampsOf(connection, request)).IsEquivalentTo([(0, firstCount, 1234L, (short)0, 0)]);
             await Assert.That(StampsOf(connection, request + 1)).IsEquivalentTo([(connections, 1, 1234L, (short)0, attempt)]);
             responses[request].SetResult(attempt == 0
                 ? CreateErrorResponse(Topic, 0, ErrorCode.NotEnoughReplicas)
@@ -81,10 +100,23 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             await WaitForSendsAsync(connection, request + 3, cancellationToken);
         }
 
-        await Assert.That(StampsOf(connection, 4)).IsEquivalentTo([(0, 1, 1234L, (short)0, 1)]);
-        responses[4].SetResult(CreateSuccessResponse(Topic, 0, baseOffset: 1));
-        await Assert.That((await first.WaitAsync(cancellationToken)).Offset).IsEqualTo(0L);
-        await Assert.That((await second.WaitAsync(cancellationToken)).Offset).IsEqualTo(1L);
+        if (split)
+        {
+            await Assert.That(StampsOf(connection, 5)).IsEquivalentTo([(0, 8 - firstCount, 1234L, (short)0, firstCount)]);
+            responses[5].SetResult(CreateSuccessResponse(Topic, 0, baseOffset: firstCount));
+            await WaitForSendsAsync(connection, 7, cancellationToken);
+        }
+
+        int last = responses.Length - 1;
+        int tailSequence = split ? 8 : 1;
+        await Assert.That(StampsOf(connection, last)).IsEquivalentTo([(0, 1, 1234L, (short)0, tailSequence)]);
+        responses[last].SetResult(CreateSuccessResponse(Topic, 0, baseOffset: tailSequence));
+        if (first is not null)
+        {
+            await Assert.That((await first.WaitAsync(cancellationToken)).Offset).IsEqualTo(0L);
+        }
+
+        await Assert.That((await second.WaitAsync(cancellationToken)).Offset).IsEqualTo((long)tailSequence);
         await Assert.That(bumps).IsEmpty();
     }
 
@@ -1518,11 +1550,14 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
             sender.Enqueue(batchX);
             await logger.WaitForCapacityWaitsAsync(1, cancellationToken);
 
-            // A is rejected too. Its retry and X go out in one request, A as (epoch 6, sequence 0).
+            // Model an established epoch 6 while the sender is parked. At sequence zero
+            // A would hold B out of coalescing, so the put-back race would never occur.
+            SeedEstablishedPartition(accumulator, s_partition0, state.Value);
+            // A is rejected too. Its retry and X go out in one request.
             responses[0].SetResult(CreateErrorResponse(Topic, 0, ErrorCode.OutOfOrderSequenceNumber));
             await WaitForSendsAsync(connection, 4, cancellationToken);
             await Assert.That(StampsOf(connection, request: 3)).IsEquivalentTo(
-                [(0, 1, 1234L, (short)6, 0), (1, 1, 1234L, (short)6, 0)]);
+                [(0, 1, 1234L, (short)6, 1), (1, 1, 1234L, (short)6, 0)]);
 
             // The pipeline is full again (Z, and A with X), so B's retry waits coalesced.
             await logger.WaitForCapacityWaitsAsync(2, cancellationToken);
@@ -1532,10 +1567,10 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
                 (0, ErrorCode.RequestTimedOut, -1L),
                 (1, ErrorCode.OutOfOrderSequenceNumber, -1L)));
 
-            // A goes first and keeps (epoch 6, sequence 0); X restarts partition 1 under epoch 7.
+            // A goes first and keeps (epoch 6, sequence 1); X restarts partition 1 under epoch 7.
             await WaitForSendsAsync(connection, 5, cancellationToken);
             await Assert.That(StampsOf(connection, request: 4)).IsEquivalentTo(
-                [(0, 1, 1234L, (short)6, 0), (1, 1, 1234L, (short)7, 0)]);
+                [(0, 1, 1234L, (short)6, 1), (1, 1, 1234L, (short)7, 0)]);
 
             // B restarts partition 0 under epoch 7 only once A is answered.
             responses[2].SetResult(CreateSuccessResponse(Topic, 2, baseOffset: 0));
@@ -2012,7 +2047,7 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
         var builder = new PartitionBatch(s_partition0, options);
         // Room for every record; the split itself uses the configured batch size.
         builder.SetSplitBatchSizeLimit(4_096);
-        builder.SetTransactionState(producerId, producerEpoch, isTransactional: true);
+        builder.SetTransactionState(producerId, producerEpoch, isTransactional: options.TransactionalId is not null);
         for (int i = 0; i < recordCount; i++)
         {
             byte[] value = new byte[120];

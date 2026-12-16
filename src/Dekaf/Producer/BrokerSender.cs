@@ -802,7 +802,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             while (insertIdx < queue.Count && queue[insertIdx].Batch.IsRetry)
             {
                 long queuedArrivalOrder = queue[insertIdx].Batch.SenderArrivalOrder;
-                if (arrivalOrder != 0 && queuedArrivalOrder != 0 && queuedArrivalOrder > arrivalOrder)
+                // Split children inherit the same arrival order. A rejected first child
+                // must return ahead of its still-queued siblings, even across sequence wrap.
+                if (arrivalOrder != 0 && queuedArrivalOrder != 0 && (queuedArrivalOrder > arrivalOrder
+                    || (queuedArrivalOrder == arrivalOrder && batchRef.Batch.IsSplitBatch
+                        && !RecordAccumulator.IsSequenceAtOrAfter(
+                            batchRef.Batch.RecordBatch.BaseSequence, queue[insertIdx].Batch.RecordBatch.BaseSequence))))
                 {
                     break;
                 }
@@ -3161,7 +3166,10 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             // Non-idempotent retries have no sequence numbers to reconcile requests that
             // were already written after the failed batch. Keep the partition muted until
             // that same-connection pipeline drains, then order the retry before new work.
-            if (!_isIdempotent && HasPendingResponseForPartition(batch.TopicPartition))
+            // Split children are retries too. They bypass the normal mute, so check
+            // the outstanding write before a successor can consume the retry mute.
+            if ((!_isIdempotent || (_getProducerState is not null && !_muteOnSend))
+                && HasResponseBlockingRetry(batch.TopicPartition))
             {
                 _partitionsWithRequeuedRetry[batch.TopicPartition] = 0;
                 RequeueBatch(carryOver, batchRef, fromCarryOver);
@@ -3863,9 +3871,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         }
     }
 
-    private bool HasPendingResponseForPartition(TopicPartition topicPartition)
+    private bool HasResponseBlockingRetry(TopicPartition topicPartition)
     {
-        return HasInflightForPartition(GetConnectionForPartition(topicPartition), topicPartition);
+        return HasInflightForPartition(GetConnectionForPartition(topicPartition), topicPartition, sequenceZeroOnly: _isIdempotent);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -7093,9 +7101,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// <summary>
     /// Checks whether a specific partition has any in-flight batches on the given connection.
     /// Scans pending responses (at most _maxInFlight entries, typically 5) for the connection.
-    /// Only called during migration transitions — not on the hot path.
+    /// Called during migration transitions and retry coalescing.
     /// </summary>
-    private bool HasInflightForPartition(int connectionIndex, TopicPartition topicPartition)
+    private bool HasInflightForPartition(int connectionIndex, TopicPartition topicPartition, bool sequenceZeroOnly = false)
     {
         if ((uint)connectionIndex >= (uint)_pendingResponsesByConnection.Length)
         {
@@ -7111,7 +7119,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 // Entries within Count can legally be null: batches with stale generations
                 // are nulled out before PendingResponse captures the array.
                 if (pr.IsSameIncarnation(j)
-                    && pr.GetBatch(j)!.TopicPartition == topicPartition)
+                    && pr.GetBatch(j)!.TopicPartition == topicPartition
+                    && (!sequenceZeroOnly || NeedsSequenceZeroAck(pr.GetBatch(j)!)))
                 {
                     return true;
                 }
