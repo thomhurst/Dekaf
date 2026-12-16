@@ -406,6 +406,37 @@ public class KafkaProtocolReaderTests
     }
 
     [Test]
+    [MatrixDataSource]
+    public async Task ReadRawBytes_ShortRead_PreservesUnreadBytesForRetry([Matrix(false, true)] bool segmented)
+    {
+        byte[] data = [0xFF, 0x12, 0x34, 0x56];
+        KafkaProtocolReader reader = segmented
+            ? new KafkaProtocolReader(SequenceTestHelpers.CreateMultiSegmentSequence(data, splitAt: 2))
+            : new KafkaProtocolReader(data);
+        reader.ReadInt8();
+
+        bool rejected = false;
+        try
+        {
+            reader.ReadRawBytes(new byte[4].AsSpan());
+        }
+        catch (InsufficientDataException)
+        {
+            rejected = true;
+        }
+
+        long afterFailure = reader.Remaining;
+        byte[] payload = new byte[3];
+        reader.ReadRawBytes(payload.AsSpan());
+        long afterRetry = reader.Remaining;
+
+        await Assert.That(rejected).IsTrue();
+        await Assert.That(afterFailure).IsEqualTo(3);
+        await Assert.That(payload).IsEquivalentTo(data[1..], CollectionOrdering.Matching);
+        await Assert.That(afterRetry).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ReadRawBytes_ClaimedLengthExceedsRemaining_ThrowsMalformedProtocolDataException()
     {
         byte[] data = Array.Empty<byte>();
