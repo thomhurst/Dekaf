@@ -297,3 +297,35 @@ function Get-ActionableReviewBodyReason {
 
     return $null
 }
+
+function Test-CodeRabbitDisposition($Review, $Checks, $Head, $Repository, $Pr) {
+    if ($Review.author.login -ne 'coderabbitai' -or $Review.state -ne 'COMMENTED' -or
+        $Head -notmatch '^[a-f0-9]{40}$') { return $false }
+
+    $completed = @($Checks | Where-Object {
+        $_.name -eq 'CodeRabbit' -and $_.status -eq 'COMPLETED' -and
+        $_.conclusion -in 'SUCCESS','NEUTRAL' -and
+        (Test-ReviewSubmittedBeforeInstant $Review $_.completedAt)
+    })
+    if ($completed.Count -ne 1) { return $false }
+
+    $feedback = & (Join-Path $PSScriptRoot 'Read-PrFeedback.ps1') -Pr $Pr -Repo $Repository -PassThru
+    if ($feedback.Threads | Where-Object { -not $_.isResolved }) { return $false }
+    $reply = $feedback.LastComment
+    if ($feedback.View.headRefOid -ne $Head -or $reply.author -ne $Repository.Split('/')[0] -or
+        -not (Test-ReviewSubmittedBeforeInstant $Review $reply.created_at)) { return $false }
+
+    # gh pr view leaves latestReviews.id and commit.oid empty. Match the REST
+    # review before using its numeric ID and reviewed commit.
+    $source = $feedback.Reviews | Where-Object { $_.author -eq 'coderabbitai[bot]' } | Select-Object -Last 1
+    if ($source.state -ne 'COMMENTED' -or $source.id -notmatch '^[1-9][0-9]*$' -or
+        $source.commit_id -notmatch '^[a-f0-9]{40}$' -or $source.commit_id -eq $Head -or
+        $source.body -cne $Review.body -or
+        (ConvertTo-UtcDateTimeOffset $source.submitted_at) -ne (ConvertTo-UtcDateTimeOffset $Review.submittedAt)) {
+        return $false
+    }
+
+    $snapshot = $feedback.SnapshotBeforeLastComment
+    return $snapshot -cmatch '^[A-F0-9]{64}$' -and
+        $reply.body -cmatch "\A<!-- issue-pr-loop -->\r?\n<!-- review-disposition: $($source.id) $Head $snapshot -->\r?\n\s*\S"
+}

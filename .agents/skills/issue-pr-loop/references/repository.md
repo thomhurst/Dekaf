@@ -56,6 +56,16 @@ Implement a non-blocking suggestion only when it is small and you already push a
 
 Resolve every review thread under the PR lock, whether a human or a bot opened it, as soon as it is dispositioned: the fix commit is in the remote PR head and the reply names it, or the reply pushes back on the finding with evidence. Do not wait for another review/CI cycle to resolve a dispositioned thread; that cycle still gates merging. Leave a thread open only while it has no disposition: the fix is not pushed, the item waits on the user, or the reviewer replied after your disposition. On each later review cycle, re-fetch every thread, resolved ones included; a reviewer reply newer than your disposition reopens it: run GraphQL `unresolveReviewThread` and handle it as reaffirmed feedback. Reply to addressed review-body findings and request re-review when an outstanding changes-requested review needs updating; do not dismiss reviews to bypass approval requirements. Use GraphQL `resolveReviewThread`, then re-fetch reviews, threads, checks, and head SHA.
 
+If the gate still flags an earlier CodeRabbit `COMMENTED` review after a successful or neutral CodeRabbit check on the current head, resolve the threads and read `scripts/Read-PrFeedback.ps1 -Pr <N>` again. After checking every finding, the repository owner can post one PR conversation comment starting with these lines. Use the numeric REST review ID, full head SHA and final feedback snapshot from that read.
+
+```text
+<!-- issue-pr-loop -->
+<!-- review-disposition: <review-id> <head-sha> <snapshot> -->
+Link the review and explain each fix or disagreement with evidence.
+```
+
+The comment must be last. A push, new comment or changed feedback requires fresh inspection and a new disposition. This records the owner's assessment and grants no approval.
+
 ## Draft review lifecycle
 
 Draft policy: [AGENTS.md](../../../../AGENTS.md) applies the skill's draft review lifecycle to every agent-created PR, inside or outside the loop. Before creating or promoting a PR from an existing worktree, re-read `AGENTS.md` and this skill from the shared checkout; branch copies can predate the current policy. This replaces draft-review.md's loop-only scope.

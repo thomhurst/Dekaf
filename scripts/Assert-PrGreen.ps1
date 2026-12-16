@@ -147,6 +147,9 @@ foreach ($review in $latestReviews) {
     $body = [string]$review.body
     $reason = Get-ActionableReviewBodyReason -Body $body
     if ($reason) {
+        if (Test-CodeRabbitDisposition -Review $review -Checks $checks -Head $head -Repository "$owner/$name" -Pr $Pr) {
+            continue
+        }
         $actionableReviews += "$($review.author.login): $reason"
     }
 }

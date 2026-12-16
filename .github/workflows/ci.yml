@@ -158,6 +158,8 @@ jobs:
               - 'Directory.Packages.props'
               - 'Directory.Build.*'
             review_helper:
+              - 'scripts/*Assert*PrGreen*.ps1'
+              - 'scripts/*PrFeedback.ps1'
               - '.github/scripts/pr-review-comment.sh'
               - '.github/scripts/pr_review_comment.py'
               - '.github/scripts/test_pr_review_comment.py'
@@ -1228,6 +1230,7 @@ jobs:
       - name: Test PR Merge Gate and Loop Survey
         shell: pwsh
         run: |
+          ./scripts/Test-PrFeedback.ps1
           ./scripts/Test-AssertPrGreenReviewHeuristics.ps1
           ./scripts/Test-AssertPrGreenReviewThreads.ps1
           ./scripts/Test-AssertPrGreenChecks.ps1
