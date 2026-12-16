@@ -86,6 +86,9 @@ Dekaf.Producer.IKafkaProducer<TKey, TValue>.ProduceAsync(string! topic, TKey? ke
 Dekaf.Producer.IKafkaProducer<TKey, TValue>.PurgeAsync(Dekaf.Producer.PurgeOptions options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Dekaf.Producer.IKafkaProducer<TKey, TValue>.RegisterMetricForSubscription(Dekaf.Telemetry.ApplicationTelemetryMetric! metric) -> void
 Dekaf.Producer.IKafkaProducer<TKey, TValue>.UnregisterMetricFromSubscription(string! name) -> void
+Dekaf.Producer.IProducerConfigurationInfo
+Dekaf.Producer.IProducerConfigurationInfo.BootstrapServers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Dekaf.Producer.IProducerConfigurationInfo.ClientId.get -> string?
 Dekaf.Producer.IProducerMetadata
 Dekaf.Producer.IProducerMetadata.GetPartitionsForAsync(string! topic, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Dekaf.Producer.ProducerPartitionMetadata!>!>
 Dekaf.Producer.ITopicProducer<TKey, TValue>

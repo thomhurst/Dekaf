@@ -28,6 +28,7 @@ namespace Dekaf.Producer;
 /// <typeparam name="TValue">Value type.</typeparam>
 public sealed partial class KafkaProducer<TKey, TValue> :
     IKafkaProducer<TKey, TValue>,
+    IProducerConfigurationInfo,
     IProducerMetadata,
     IKafkaClientInstanceIdentity,
     IKafkaClientStatusProvider,
@@ -152,6 +153,10 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             ClientRack: _options.ClientRack,
             TransactionalId: _options.TransactionalId);
     }
+
+    IReadOnlyList<string> IProducerConfigurationInfo.BootstrapServers => _options.BootstrapServers;
+
+    string? IProducerConfigurationInfo.ClientId => _connectionPool.ClientId;
 
     /// <inheritdoc />
     public Guid? ClientInstanceId => _telemetryManager.ClientInstanceId;

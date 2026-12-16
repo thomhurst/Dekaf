@@ -28,6 +28,7 @@ using Dekaf.Telemetry;
 [assembly: TypeForwardedTo(typeof(OffsetCommitMode))]
 
 [assembly: TypeForwardedTo(typeof(IKafkaProducer<,>))]
+[assembly: TypeForwardedTo(typeof(IProducerConfigurationInfo))]
 [assembly: TypeForwardedTo(typeof(IProducerMetadata))]
 [assembly: TypeForwardedTo(typeof(ITopicProducer<,>))]
 [assembly: TypeForwardedTo(typeof(ITransaction<,>))]
