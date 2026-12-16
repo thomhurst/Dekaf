@@ -8,6 +8,67 @@ namespace Dekaf.Tests.Integration;
 public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
     [Test]
+    public async Task FullLane_ResumeWakesIdlePrefetchForNewRecords()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        var partition = new TopicPartition(topic, 0);
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers).BuildAsync();
+        for (int i = 0; i < 3; i++)
+        {
+            await producer.ProduceAsync(topic, "key", "initial");
+        }
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithQueuedMinMessages(100)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .BuildAsync();
+        consumer.Assign(partition);
+
+        var concrete = (KafkaConsumer<string, string>)consumer;
+        TaskCompletionSource idle = NewSignal();
+        concrete.PrefetchIdleTimeoutForTest = () =>
+        {
+            if (!concrete.Paused.Contains(partition))
+            {
+                return 100;
+            }
+
+            // Only a resume can restart prefetch. No wall-clock assertion on the broker.
+            idle.TrySetResult();
+            return Timeout.Infinite;
+        };
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        var offsets = new List<long>();
+        Task run = consumer.RunPartitionedBatchesAsync(async (_, records, token) =>
+        {
+            long offset = records[0].Offset;
+            offsets.Add(offset);
+            if (offset == 0)
+            {
+                await idle.Task.WaitAsync(timeout.Token);
+                await producer.ProduceAsync(topic, "key", "after pause", token);
+            }
+
+            if (offset == 3)
+            {
+                await stop.CancelAsync();
+            }
+        }, new PartitionedProcessingOptions
+        {
+            MaxHandlerBatchSize = 1,
+            MaxBufferedRecordsPerPartition = 2
+        }, stop.Token).AsTask();
+
+        await Assert.That(async () => await run).Throws<OperationCanceledException>();
+        await Assert.That(offsets).IsEquivalentTo(new long[] { 0, 1, 2, 3 }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task AwaitCapacity_HandlerCommitsReachBrokerWhileFullOrDraining(bool shutdown)

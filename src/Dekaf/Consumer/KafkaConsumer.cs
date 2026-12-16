@@ -2523,6 +2523,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private readonly object _prefetchStartLock = new();
     private CancellationTokenSource? _prefetchCts;
     private Task? _prefetchTask;
+    private readonly AsyncAutoResetSignal _prefetchResumed = new();
+
+    internal Func<int>? PrefetchIdleTimeoutForTest
+    {
+        get; set;
+    }
+
     private long _prefetchedBytes;
     // Initial count 1: at startup, memory IS available (_prefetchedBytes = 0). Starting at 0
     // causes a deadlock if the prefetch loop fills memory before the consumer reads anything —
@@ -6794,6 +6801,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             }
 
             _prefetchCts = new CancellationTokenSource();
+            _prefetchResumed.RegisterShutdownToken(_prefetchCts.Token);
             _prefetchTask = PrefetchLoopAsync(_prefetchCts.Token);
         }
     }
@@ -6808,6 +6816,13 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     private bool IsSubscribed()
     {
         return _subscriptionSnapshot.Count != 0 || _topicPattern is not null;
+    }
+
+    // A resume can race the empty dispatch before the loop starts waiting. Keep one
+    // pending wake and retain the timeout for other reasons dispatch found no work.
+    internal ValueTask<bool> WaitForPrefetchResumeAsync()
+    {
+        return _prefetchResumed.WaitAsync(PrefetchIdleTimeoutForTest?.Invoke() ?? AllPartitionsPausedDelayMs);
     }
 
     private async Task PrefetchLoopAsync(CancellationToken cancellationToken)
@@ -6907,7 +6922,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
                     else if (decision.Action == PrefetchLoopAction.DelayNoWork)
                     {
                         ReportBrokerPrefetchBacklog(isBacklogged: false);
-                        await Task.Delay(AllPartitionsPausedDelayMs, cancellationToken).ConfigureAwait(false);
+                        await WaitForPrefetchResumeAsync().ConfigureAwait(false);
                     }
                     else
                     {
@@ -14140,6 +14155,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
 
         PublishPausedSnapshot();
         UpdateCachesForResumedPartitions(changedPartitions);
+        _prefetchResumed.Signal();
         WakePausedDirectFetch();
         _prefetchBuffer.SignalReader();
     }
@@ -20626,6 +20642,7 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _assignmentLock.Dispose();
         _initLock.Dispose();
         _topicIdentityLock.Dispose();
+        _prefetchResumed.Dispose();
         _prefetchMemoryAvailable.Dispose();
 
         if (_coordinator is not null)

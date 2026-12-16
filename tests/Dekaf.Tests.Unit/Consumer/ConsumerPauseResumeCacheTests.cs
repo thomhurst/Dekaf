@@ -65,6 +65,39 @@ public sealed class ConsumerPauseResumeCacheTests
         ?? throw new InvalidOperationException("_preferredReadReplicas field not found");
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Resume_WakesIdlePrefetchOnce(bool resumeBeforeWait)
+    {
+        var partition = new TopicPartition("topic-a", 0);
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using MetadataManager metadataManager = CreateMetadataManager(pool);
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(pool, metadataManager);
+        consumer.Assign(partition);
+        consumer.Pause(partition);
+        consumer.PrefetchIdleTimeoutForTest = static () => Timeout.Infinite;
+
+        if (resumeBeforeWait)
+        {
+            consumer.Resume(partition);
+        }
+
+        ValueTask<bool> wake = consumer.WaitForPrefetchResumeAsync();
+        if (!resumeBeforeWait)
+        {
+            await Assert.That(wake.IsCompleted).IsFalse();
+            consumer.Resume(partition);
+        }
+
+        await Assert.That(wake.IsCompletedSuccessfully).IsTrue();
+        await Assert.That(await wake).IsTrue();
+
+        consumer.Resume(partition);
+        consumer.PrefetchIdleTimeoutForTest = static () => 0;
+        await Assert.That(await consumer.WaitForPrefetchResumeAsync()).IsFalse();
+    }
+
+    [Test]
     public async Task PauseResume_WhenCachesAreEmpty_LeavesCachesEmpty()
     {
         var partition0 = new TopicPartition("topic-a", 0);
