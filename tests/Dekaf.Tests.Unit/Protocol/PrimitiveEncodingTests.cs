@@ -178,6 +178,44 @@ public class PrimitiveEncodingTests
     #region FLOAT64 Tests
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Float64_TruncatedInput_ThrowsWithoutConsumingBytes(bool segmented)
+    {
+        const byte Sentinel = 0xA5;
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        writer.WriteFloat64(Math.PI);
+        writer.WriteUInt8(Sentinel);
+
+        ReadOnlySequence<byte> input = segmented
+            ? SequenceTestHelpers.CreateMultiSegmentSequence(buffer.WrittenSpan.ToArray(), splitAt: 3)
+            : new ReadOnlySequence<byte>(buffer.WrittenMemory);
+        var truncated = new KafkaProtocolReader(input.Slice(0, 7));
+        bool threw = false;
+
+        try
+        {
+            truncated.ReadFloat64();
+        }
+        catch (InsufficientDataException)
+        {
+            threw = true;
+        }
+
+        long remaining = truncated.Remaining;
+
+        var complete = new KafkaProtocolReader(input);
+        double value = complete.ReadFloat64();
+        byte sentinel = complete.ReadUInt8();
+
+        await Assert.That(threw).IsTrue();
+        await Assert.That(remaining).IsEqualTo(7L);
+        await Assert.That(value).IsEqualTo(Math.PI);
+        await Assert.That(sentinel).IsEqualTo(Sentinel);
+    }
+
+    [Test]
     public async Task Float64_RoundTrip_Pi()
     {
         var buffer = new ArrayBufferWriter<byte>();
