@@ -270,6 +270,28 @@ public interface IKafkaProducer<TKey, TValue> : IInitializableKafkaClient, IAsyn
 }
 
 /// <summary>
+/// Optional capability exposing the non-secret settings a producer was built with.
+/// </summary>
+/// <remarks>
+/// Dekaf's built-in producer implements this interface. Use <c>producer is IProducerConfigurationInfo info</c>
+/// to inspect the configuration after builder callbacks have run.
+/// </remarks>
+public interface IProducerConfigurationInfo
+{
+    /// <summary>Gets the bootstrap servers the producer connects through.</summary>
+    IReadOnlyList<string> BootstrapServers
+    {
+        get;
+    }
+
+    /// <summary>Gets the client ID sent to brokers, or <see langword="null"/> when no ID is sent.</summary>
+    string? ClientId
+    {
+        get;
+    }
+}
+
+/// <summary>
 /// Optional producer capability for querying topic partition metadata.
 /// </summary>
 /// <remarks>

@@ -1,5 +1,6 @@
 using Dekaf.Admin;
 using Dekaf.Consumer;
+using Dekaf.Producer;
 
 namespace Dekaf.Tests.Unit.Builder;
 
@@ -77,10 +78,28 @@ public class ClientConfigurationInfoTests
     {
         await using KafkaClient client = Kafka.Connect("localhost:9092", builder => builder.WithClientId("shared-root"));
         await using IAdminClient admin = client.CreateAdminClient().Build();
+        await using IKafkaProducer<string, string> producer = client.CreateProducer<string, string>().Build();
         await using IKafkaConsumer<string, string> consumer = client.CreateConsumer<string, string>().Build();
 
         await Assert.That(((IAdminClientConfigurationInfo)admin).ClientId).IsEqualTo("shared-root");
+        await Assert.That(((IProducerConfigurationInfo)producer).ClientId).IsEqualTo("shared-root");
         await Assert.That(((IConsumerConfigurationInfo)consumer).ClientId).IsEqualTo("shared-root");
+    }
+
+    [Test]
+    public async Task Producer_ExposesBuiltConfiguration()
+    {
+        await using IKafkaProducer<string, string> producer = Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers("broker1:9092,broker2:9092")
+            .WithClientId("billing")
+            .Build();
+
+        var info = (IProducerConfigurationInfo)producer;
+
+        await Assert.That(info.BootstrapServers.Count).IsEqualTo(2);
+        await Assert.That(info.BootstrapServers[0]).IsEqualTo("broker1:9092");
+        await Assert.That(info.BootstrapServers[1]).IsEqualTo("broker2:9092");
+        await Assert.That(info.ClientId).IsEqualTo("billing");
     }
 
     [Test]
