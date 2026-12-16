@@ -5008,9 +5008,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                         }
                         : KafkaException.FromErrorCode(partitionResponse.ErrorCode,
                             $"Produce failed: {partitionResponse.ErrorCode}");
-                    if (_muteOnSend)
+                    if (_muteOnSend || NeedsSequenceZeroAck(batch))
                     {
-                        UnmutePartition(batch.TopicPartition);
+                        UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
                     }
 
                     try
@@ -5028,18 +5028,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     continue;
                 }
 
-                // Only unmute on success when send-time muting is active.
-                // Deeper pipelines mute partitions only on error.
-                // Unconditionally unmuting on success would prematurely clear the mute set by a
-                // DIFFERENT failed batch for the same partition still pending retry. This allows
-                // newer carry-over batches to skip ahead of the older retry batch, violating
-                // per-partition FIFO ordering. CoalesceBatch already unmutes when processing the
-                // retry batch, which is the correct unmute point for multi-inflight.
-                // This matches Java Kafka's conservative muting: partitions stay muted until the
-                // retry batch is actually re-sent, not when a sibling batch succeeds.
+                // A pipelined sibling may own a retry mute. Release only a send-time
+                // mute, preserving it while another retry of this partition is queued.
                 if (_muteOnSend)
                 {
                     UnmutePartition(batch.TopicPartition);
+                }
+                else if (NeedsSequenceZeroAck(batch))
+                {
+                    UnmuteUnlessRetryQueued(batch.TopicPartition, carryOver);
                 }
 
                 LogBatchCompleted(_brokerId, expectedTopic, expectedPartition, partitionResponse.BaseOffset);
@@ -6021,6 +6018,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                     // Bytes only: MaxBufferedRecords slots stay held until delivery or failure.
                     _accumulator.ReleaseBatchBytesAfterWrite(batch);
                     batch.AwaitingResponse = true;
+
+                    // Kafka can accept a nonzero sequence when the partition has no state for
+                    // this producer. If the first write is rejected, even the same TCP stream
+                    // can then append its successor before the retry. Fence only this partition.
+                    if (NeedsSequenceZeroAck(batch))
+                    {
+                        MutePartition(batch.TopicPartition);
+                    }
+
                     // EncodedSize is unavailable for some synthetic/test batches. DataSize
                     // is a conservative fallback and deliberately overestimates compression.
                     encodedBytes += Math.Max(batch.EncodedSize, batch.DataSize);
@@ -6111,7 +6117,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 }
 
                 // A request limit of one keeps its partition muted until the response.
-                // Deeper pipelines preserve order through same-connection wire ordering;
+                // Deeper pipelines fence sequence zero above and otherwise use wire ordering;
                 // retry errors install their own mute in HandleRetriableBatch.
                 MutePartitionsForSend(batches, count);
 
@@ -7413,6 +7419,12 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             AtomicMax(ref _mutedPartitionHighWatermark, mutedPartitionCount);
             _accumulator.MutePartition(tp);
         }
+    }
+
+    private bool NeedsSequenceZeroAck(ReadyBatch batch)
+    {
+        return batch.RecordBatch.BaseSequence == 0 && _getProducerState is not null
+            && !_muteOnSend && !batch.IsLoopExitRedelivery;
     }
 
     private void MutePartitionsForSend(ReadyBatch[] batches, int count)
