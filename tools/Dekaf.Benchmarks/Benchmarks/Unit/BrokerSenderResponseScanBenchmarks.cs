@@ -43,8 +43,7 @@ public class BrokerSenderResponseScanBenchmarks
     private BrokerSender _sender = null!;
     private BrokerSender _idleSender = null!;
     private readonly AsyncAutoResetSignal _idle = new();
-    private readonly Channel<BrokerSender.SendLoopEvent> _idleEvents =
-        Channel.CreateUnbounded<BrokerSender.SendLoopEvent>(new UnboundedChannelOptions { SingleReader = true });
+    private IdleChannel _idleEvents = null!;
     private RecordAccumulator _accumulator = null!;
     private MetadataManager _metadata = null!;
     private List<BrokerSender.PendingResponse> _pending = null!;
@@ -75,7 +74,7 @@ public class BrokerSenderResponseScanBenchmarks
         _metadata = new MetadataManager(pool, options.BootstrapServers);
         _accumulator = new RecordAccumulator(options);
 
-        BrokerSender CreateSender(Channel<BrokerSender.SendLoopEvent>? events, Action? onIdle)
+        BrokerSender CreateSender(Channel<BrokerSender.SendLoopEvent>? events)
         {
             return new(
                 brokerId: 1,
@@ -96,11 +95,10 @@ public class BrokerSenderResponseScanBenchmarks
                 rerouteBatch: null,
                 onAcknowledgement: null,
                 logger: null,
-                onIdleWaitStarted: onIdle,
                 eventChannel: events);
         }
 
-        _sender = CreateSender(null, null);
+        _sender = CreateSender(null);
 
         // Stop the send loop so it cannot scan, time out or claim the entries added below.
         const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -154,7 +152,8 @@ public class BrokerSenderResponseScanBenchmarks
             throw new InvalidOperationException("A response completion must publish exactly one event.");
         }
 
-        _idleSender = CreateSender(_idleEvents, _idle.Signal);
+        _idleEvents = new IdleChannel(_idle);
+        _idleSender = CreateSender(_idleEvents);
         await _idle.WaitAsync(Timeout.Infinite).ConfigureAwait(false);
 
         // One topic, one partition per batch, answered in request order. A topic array larger than
@@ -294,6 +293,44 @@ public class BrokerSenderResponseScanBenchmarks
         await _sender.DisposeAsync();
         await _accumulator.DisposeAsync();
         await _metadata.DisposeAsync();
+    }
+
+    // The sender's idle hook runs before WaitToReadAsync, so a fast writer could skip the wait.
+    // Observe the underlying channel on both revisions without wrapping its ValueTask.
+    private sealed class IdleChannel : Channel<BrokerSender.SendLoopEvent>
+    {
+        public IdleChannel(AsyncAutoResetSignal idle)
+        {
+            var channel = Channel.CreateUnbounded<BrokerSender.SendLoopEvent>(
+                new UnboundedChannelOptions { SingleReader = true });
+            Reader = new IdleReader(channel.Reader, idle);
+            Writer = channel.Writer;
+        }
+
+        private sealed class IdleReader(ChannelReader<BrokerSender.SendLoopEvent> reader, AsyncAutoResetSignal idle)
+            : ChannelReader<BrokerSender.SendLoopEvent>
+        {
+            public override bool TryPeek(out BrokerSender.SendLoopEvent item)
+            {
+                return reader.TryPeek(out item);
+            }
+
+            public override bool TryRead(out BrokerSender.SendLoopEvent item)
+            {
+                return reader.TryRead(out item);
+            }
+
+            public override ValueTask<bool> WaitToReadAsync(CancellationToken cancellationToken = default)
+            {
+                ValueTask<bool> wait = reader.WaitToReadAsync(cancellationToken);
+                if (!wait.IsCompleted)
+                {
+                    idle.Signal();
+                }
+
+                return wait;
+            }
+        }
     }
 
     private sealed class Pool : IConnectionPool
