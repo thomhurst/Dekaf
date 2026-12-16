@@ -21,6 +21,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     private readonly int _maxWorkers;
     private readonly int _batchSize;
     private readonly bool _automaticCompletion;
+    private readonly bool _replayOnFailure;
     // Completion callbacks hold no dispatcher lock and may resume its sole reader
     // inline, avoiding another thread-pool hop after an asynchronous user handler.
     private readonly AsyncAutoResetSignal _signal = new(inlineContinuations: true);
@@ -28,6 +29,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     private ConfiguredValueTaskAwaitable<bool>.ConfiguredValueTaskAwaiter _inputAwaiter;
     private Worker? _completedWorkers;
     private AutomaticPartitionProgress? _progress;
+    private KeyOrderedReplay? _replay;
     // Consumer-wide limits. Records stay counted in the buffer budget until a worker takes them.
     private PartitionedBufferBudget? _budget;
     private HandlerSlotLimiter? _slots;
@@ -57,7 +59,8 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         int maxBufferedRecords,
         Func<IReadOnlyList<ConsumeResult<TKey, TValue>>, CancellationToken, ValueTask> processor,
         IEqualityComparer<TKey>? keyComparer = null,
-        bool automaticCompletion = false)
+        bool automaticCompletion = false,
+        bool replayOnFailure = false)
     {
         _context = context;
         _processor = processor;
@@ -98,6 +101,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         _readyLanes = new Queue<KeyLane>(initialCapacity);
         _freeWorkers = new Stack<Worker>(Math.Min(_maxWorkers, initialCapacity));
         _automaticCompletion = automaticCompletion;
+        _replayOnFailure = replayOnFailure;
         _inputReadyCallback = InputReady;
     }
 
@@ -112,6 +116,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         if (_automaticCompletion)
         {
             _progress = _context.EnableAutomaticCompletion();
+            _replay = _context.Replay;
         }
 
         _budget = _context.DeferBufferRelease();
@@ -132,7 +137,15 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                 {
                     while (_used < _maxBufferedRecords && _context.TryReadMessage(out ConsumeResult<TKey, TValue> record))
                     {
-                        Enqueue(record);
+                        if (_replay is null)
+                        {
+                            Enqueue(record);
+                        }
+                        else
+                        {
+                            ReadReplay(record);
+                        }
+
                         // A continuously replenished input must not starve completed
                         // handlers or delay observing their failures until it empties.
                         if (Volatile.Read(ref _completedWorkers) is not null)
@@ -220,6 +233,11 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             }
 
             // Every worker has finished, so a record still owned here never reached a handler.
+            if (_failure is not null && _replayOnFailure)
+            {
+                CaptureReplay();
+            }
+
             int undispatched = 0;
             for (int index = 0; index < _records.Length; index++)
             {
@@ -259,6 +277,95 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         }
 
         _failure?.Throw();
+    }
+
+    // Walk backwards in delivery order, independent of storage slot reuse. Differences
+    // between prefix counts give the number of successes between unfinished records.
+    // Attach those successes to the gap ahead of them so an earlier commit cannot
+    // count them. Failed handlers were already called and never count as successes.
+    private void CaptureReplay()
+    {
+        long through = _lastReadOffset;
+        int epoch = _lastReadEpoch;
+        long records = _readRecords;
+        long successes = 0;
+        for (int index = _tail; index >= 0; index = _records[index].PreviousPending)
+        {
+            ref PendingRecord pending = ref _records[index];
+            if (pending.Record.IsPartitionEof)
+            {
+                continue;
+            }
+
+            successes += records - pending.PreviousRecords - 1;
+            records = pending.PreviousRecords;
+            if (!pending.OwnsStorage)
+            {
+                continue;
+            }
+
+            _replay ??= new KeyOrderedReplay(_lastReadOffset);
+            var start = new TopicPartitionOffset(_context.TopicPartition.Topic, _context.TopicPartition.Partition,
+                pending.Record.Offset, pending.Record.LeaderEpoch ?? -1);
+            _replay.Gaps.Push(new(start, through, epoch, successes));
+            _completedRecordTotal -= successes;
+            successes = 0;
+            through = pending.PreviousOffset;
+            epoch = pending.PreviousEpoch;
+        }
+
+        _context.Replay = _replay;
+    }
+
+    private void ReadReplay(ConsumeResult<TKey, TValue> record)
+    {
+        KeyOrderedReplay replay = _replay!;
+        while (replay.Gaps.Count != 0 && record.Offset >= replay.Gaps.Peek().Start.Offset && !record.IsPartitionEof)
+        {
+            KeyOrderedReplay.Gap gap = replay.Gaps.Peek();
+            if (record.Offset == gap.Start.Offset)
+            {
+                int before = _used;
+                try
+                {
+                    Enqueue(record);
+                }
+                finally
+                {
+                    // A comparer may throw after the record joins the pending list.
+                    // CaptureReplay will recreate that gap from the list exactly once.
+                    if (_used > before)
+                    {
+                        RestoreProgress(replay.Gaps.Pop());
+                    }
+                }
+
+                return;
+            }
+
+            // Compaction removed the missing record since the seek.
+            RestoreProgress(replay.Gaps.Pop());
+            PublishCommit();
+        }
+
+        if (record.Offset <= replay.Through || replay.Gaps.Count != 0)
+        {
+            record.ReleaseStorage();
+            _budget?.Release(1);
+            return;
+        }
+
+        _context.Replay = null;
+        _replay = null;
+        Enqueue(record);
+    }
+
+    private void RestoreProgress(KeyOrderedReplay.Gap gap)
+    {
+        _lastReadOffset = gap.Through;
+        _lastReadEpoch = gap.Epoch;
+        _readRecords += gap.Successes;
+        _completedRecordTotal += gap.Successes;
     }
 
     private void Enqueue(ConsumeResult<TKey, TValue> record)
@@ -570,7 +677,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             int slot = worker.Indices[index];
             ref PendingRecord pending = ref _records[slot];
             ConsumeResult<TKey, TValue> record = pending.Record;
-            pending.Record = default;
+            // On failure keep the EOF flag until CaptureReplay walks the unfinished list.
             pending.OwnsStorage = false;
             record.ReleaseStorage();
             if (!succeeded)
@@ -880,4 +987,16 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             Batch.Add(in record);
         }
     }
+}
+
+// Only allocated on failure. Success runs can be arbitrarily long, but there is
+// at most one entry per undispatched record. No payload survives the restart.
+internal sealed class KeyOrderedReplay(long through)
+{
+    internal readonly record struct Gap(TopicPartitionOffset Start, long Through, int Epoch, long Successes);
+    internal Stack<Gap> Gaps
+    {
+        get;
+    } = [];
+    internal long Through => through;
 }

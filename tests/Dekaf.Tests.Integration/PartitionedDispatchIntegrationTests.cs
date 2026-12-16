@@ -126,6 +126,83 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
             .IsEqualTo(Count);
     }
 
+    [Test]
+    public async Task Ignore_ReplaysBusyKeyWithoutRepeatingCompletedKey()
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        await using IKafkaProducer<int, int> producer = await Kafka.CreateProducer<int, int>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync();
+        for (int index = 0; index < 4; index++)
+        {
+            await producer.ProduceAsync(new ProducerMessage<int, int>
+            {
+                Topic = topic,
+                Partition = 0,
+                Key = index == 2 ? 1 : 0,
+                Value = index
+            });
+        }
+
+        await using IKafkaConsumer<int, int> consumer = await Kafka.CreateConsumer<int, int>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithGroupId($"partitioned-ignore-{Guid.NewGuid():N}")
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithOffsetCommitMode(OffsetCommitMode.Manual)
+            .BuildAsync();
+        consumer.Subscribe(topic);
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        TaskCompletionSource otherKey = NewSignal();
+        TaskCompletionSource last = NewSignal();
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<long>();
+        Task run = consumer.RunPartitionedAsync(async (_, record, token) =>
+        {
+            seen.Enqueue(record.Offset);
+            switch (record.Offset)
+            {
+                case 0:
+                    await otherKey.Task.WaitAsync(token);
+                    throw new InvalidOperationException("ignored failure");
+                case 2:
+                    otherKey.TrySetResult();
+                    break;
+                case 3:
+                    last.TrySetResult();
+                    break;
+            }
+        }, new PartitionedProcessingOptions
+        {
+            Ordering = PartitionedProcessingOrder.Key,
+            MaxConcurrentHandlersPerPartition = 2,
+            MaxBufferedRecordsPerPartition = 8,
+            ErrorPolicy = PartitionWorkerErrorPolicy.Ignore,
+            CommitPolicy = PartitionCommitPolicy.CommitCompletedOnRevoke,
+            StopPolicy = PartitionStopPolicy.Drain
+        }, stop.Token).AsTask();
+
+        try
+        {
+            await Task.WhenAny(last.Task, run).WaitAsync(deadline.Token);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            try
+            {
+                await run.WaitAsync(TimeSpan.FromSeconds(15));
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+            }
+        }
+
+        await Assert.That(seen.ToArray()).IsEquivalentTo(new long[] { 0, 2, 1, 3 });
+        await Assert.That(await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), deadline.Token))
+            .IsEqualTo(4);
+    }
+
     private static TaskCompletionSource NewSignal()
     {
         return new(TaskCreationOptions.RunContinuationsAsynchronously);
