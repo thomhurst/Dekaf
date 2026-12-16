@@ -946,6 +946,49 @@ public class MetadataManagerTests
     }
 
     [Test]
+    [Arguments("absent", false)]
+    [Arguments("empty", false)]
+    [Arguments("unavailable", false)]
+    [Arguments("orders", true)]
+    public async Task TryGetCachedTopicMetadata_OnlyAcceptsUsableTopics_WithoutBrokerRequests(
+        string topicName, bool expected)
+    {
+        IConnectionPool pool = Substitute.For<IConnectionPool>();
+        await using var manager = new MetadataManager(
+            pool, ["localhost:9092"], new MetadataOptions { EnableBackgroundRefresh = false });
+        var partition = new PartitionMetadata
+        {
+            PartitionIndex = 0,
+            LeaderId = 1,
+            ErrorCode = ErrorCode.None,
+            ReplicaNodes = [1],
+            IsrNodes = [1]
+        };
+        manager.Metadata.Update(new MetadataResponse
+        {
+            Brokers = [new BrokerMetadata { NodeId = 1, Host = "localhost", Port = 9092 }],
+            Topics =
+            [
+                new TopicMetadata { Name = "empty", ErrorCode = ErrorCode.None, Partitions = [] },
+                new TopicMetadata { Name = "unavailable", ErrorCode = ErrorCode.LeaderNotAvailable, Partitions = [partition] },
+                new TopicMetadata { Name = "orders", ErrorCode = ErrorCode.None, Partitions = [partition] }
+            ]
+        });
+        pool.ClearReceivedCalls();
+
+        bool found = manager.TryGetCachedTopicMetadata(topicName, out TopicInfo? topic);
+
+        await Assert.That(pool.ReceivedCalls()).IsEmpty();
+        await Assert.That(found).IsEqualTo(expected);
+        if (expected)
+        {
+            await Assert.That(topic).IsNotNull();
+            await Assert.That(topic!.Name).IsEqualTo(topicName);
+            await Assert.That(topic.PartitionCount).IsEqualTo(1);
+        }
+    }
+
+    [Test]
     public async Task GetTopicMetadataAsync_TransportFailuresThenRecovery_ReturnsTheTopic(
         CancellationToken cancellationToken)
     {
