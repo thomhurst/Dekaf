@@ -26,6 +26,53 @@ public sealed class BrokerSenderEpochRecoveryTests : ScriptedProduceResponseFixt
     private static readonly TopicPartition s_partition1 = new(Topic, 1);
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SequenceZeroPending_SiblingEnqueuedAfterDrainWakesSender(bool retry, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource<ProduceResponse>[] responses = [NewResponseSource(), NewResponseSource(), NewResponseSource()];
+        (IConnectionPool pool, TestKafkaConnection connection) = CreateMockConnection(new Queue<TaskCompletionSource<ProduceResponse>>(responses));
+        connection.CaptureProduceRequests = true;
+        cancellationToken = GuardUnscriptedSends(cancellationToken);
+        ProducerOptions options = CreateOptions(maxInFlightRequestsPerConnection: 5);
+        await using var accumulator = new RecordAccumulator(options);
+        await using var sources = new ValueTaskSourcePool<RecordMetadata>();
+        var state = new ProducerStateHolder(new ProducerIdAndEpoch(1234, 0));
+        accumulator.PublishProducerState(state.Value);
+        await using BrokerSender sender = CreateSender(pool, options, accumulator, static (_, _, _, _, _) =>
+        {
+        }, getProducerState: state.Read);
+
+        (ReadyBatch head, Task<RecordMetadata> first) = CreateTrackedBatch(sources, 1234, 0);
+        (ReadyBatch tail, Task<RecordMetadata> second) = CreateTrackedBatch(sources, 1234, 0);
+        (ReadyBatch sibling, Task<RecordMetadata> other) = CreateTrackedBatch(sources, s_partition1, 1234, 0);
+        sender.Enqueue(head);
+        await WaitForSendsAsync(connection, 1, cancellationToken);
+        if (retry)
+        {
+            tail.IsRetry = true;
+            tail.RetryNotBefore = 1;
+        }
+
+        sender.Enqueue(tail);
+
+        // Wait for the response waiter to register after draining the muted tail.
+        await WaitUntilAsync(() => sender.HasResponseWaiterForTesting, cancellationToken);
+        await Assert.That(tail.RetryNotBefore).IsEqualTo(0L);
+
+        sender.Enqueue(sibling);
+        await WaitForSendsAsync(connection, 2, cancellationToken);
+        await Assert.That(StampsOf(connection, 1)).IsEquivalentTo([(1, 1, 1234L, (short)0, 0)]);
+        responses[1].SetResult(CreateSuccessResponse(Topic, 1, baseOffset: 0));
+        await other.WaitAsync(cancellationToken);
+        responses[0].SetResult(CreateSuccessResponse(Topic, 0, baseOffset: 0));
+        await WaitForSendsAsync(connection, 3, cancellationToken);
+        await Assert.That(StampsOf(connection, 2)).IsEquivalentTo([(0, 1, 1234L, (short)0, 1)]);
+        responses[2].SetResult(CreateSuccessResponse(Topic, 0, baseOffset: 1));
+        await Task.WhenAll(first, second).WaitAsync(cancellationToken);
+    }
+
+    [Test]
     [Arguments(1, false)]
     [Arguments(3, false)]
     [Arguments(1, true)]

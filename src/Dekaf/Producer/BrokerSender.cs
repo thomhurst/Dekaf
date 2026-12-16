@@ -1117,10 +1117,9 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     private readonly Action _inflightCompletionWake;
     private bool _inflightCompletionWakeRegistered;
 
-    // Mirrors _sequenceRestartHoldArmed for the enqueue paths (1 while armed). A held batch has no
-    // backoff to wake the loop, so while the hold lasts the loop waits on _anyResponseCompleted
-    // with only deadlines as timeouts (#4877); an enqueue signals it too, or a new batch for
-    // another partition would wait for the next response. One volatile read per enqueue.
+    // During a sequence restart or sequence-zero mute, a held batch can leave the loop
+    // waiting only for responses and deadlines (#4877). Signal on enqueue so another
+    // partition can use spare capacity. One volatile read per enqueue.
     private int _signalEnqueuesWhileHoldArmed;
 
     // Partitions whose oldest retry went back to carry-over in this coalescing pass (backoff, or
@@ -1306,6 +1305,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
     /// Single waiter (send loop), multiple signalers (response callbacks on thread pool).
     /// </summary>
     private readonly AsyncAutoResetSignal _anyResponseCompleted = new();
+
+    internal bool HasResponseWaiterForTesting => _anyResponseCompleted.HasWaiterForTesting;
 
     /// <summary>
     /// Pre-allocated callback for response completion signaling.
@@ -2044,6 +2045,15 @@ internal sealed partial class BrokerSender : IAsyncDisposable
                 if (_getProducerState is not null)
                 {
                     RefreshIterationProducerState(carryOver);
+
+                    // Publish before draining the channel. A new mute with carry-over after a
+                    // send always gets another iteration before the response-only wait.
+                    int signalEnqueues = _sequenceRestartHoldArmed
+                        || (!_muteOnSend && Volatile.Read(ref _mutedPartitionCount) > 0) ? 1 : 0;
+                    if (_signalEnqueuesWhileHoldArmed != signalEnqueues)
+                    {
+                        Volatile.Write(ref _signalEnqueuesWhileHoldArmed, signalEnqueues);
+                    }
                 }
 
                 // ── 4b. Adaptive connection scaling ──
@@ -3171,6 +3181,8 @@ internal sealed partial class BrokerSender : IAsyncDisposable
             if ((!_isIdempotent || (_getProducerState is not null && !_muteOnSend))
                 && HasResponseBlockingRetry(batch.TopicPartition))
             {
+                // Only a response can release this retry. An elapsed backoff would poll every millisecond.
+                batch.RetryNotBefore = 0;
                 _partitionsWithRequeuedRetry[batch.TopicPartition] = 0;
                 RequeueBatch(carryOver, batchRef, fromCarryOver);
                 return;
@@ -4127,14 +4139,6 @@ internal sealed partial class BrokerSender : IAsyncDisposable
         _sequenceRestartHoldArmed = retryKeepsPreviousStamp
             || _partitionsPendingUnderPreviousState.Count > 0
             || _previousStateBatchInflight;
-
-        // Published before this iteration drains the channel, so a batch enqueued after the
-        // drain wakes the wait that follows it.
-        int signalEnqueues = _sequenceRestartHoldArmed ? 1 : 0;
-        if (_signalEnqueuesWhileHoldArmed != signalEnqueues)
-        {
-            Volatile.Write(ref _signalEnqueuesWhileHoldArmed, signalEnqueues);
-        }
     }
 
     private void RegisterInflightCompletionWake()
@@ -8889,6 +8893,7 @@ internal sealed partial class BrokerSender : IAsyncDisposable
 
     private bool HasMutedPartitionLoad(PartitionCarryOver carryOver, bool hasUnreadEvent)
     {
+        // A temporary sequence-zero mute does not indicate sustained connection pressure.
         if ((_isIdempotent && !_muteOnSend) || _mutedPartitions.IsEmpty)
         {
             return false;
