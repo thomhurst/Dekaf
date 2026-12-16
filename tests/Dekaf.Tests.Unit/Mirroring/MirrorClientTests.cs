@@ -12,19 +12,33 @@ public sealed class MirrorClientTests
     public async Task RemoteConsumerOffsets_ReturnsLatestCheckpointOfTheGroup()
     {
         var source = new FakeTopicSource();
-        source.AddCheckpoint(new MirrorCheckpoint("app", new TopicPartition("us-west.orders", 0), 10, 8, "m1"));
-        source.AddCheckpoint(new MirrorCheckpoint("other", new TopicPartition("us-west.orders", 0), 90, 88, ""));
-        source.AddCheckpoint(new MirrorCheckpoint("app", new TopicPartition("us-west.orders", 0), 20, 18, "m2"));
-        source.AddCheckpoint(new MirrorCheckpoint("app", new TopicPartition("us-west.orders", 1), 5, -1, ""));
+        var first = new TopicPartition("us-west.orders", 0);
+        var second = new TopicPartition("us-west.orders", 2);
+        var untranslated = new TopicPartition("us-west.orders", 1);
+        source.AddCheckpoint(new MirrorCheckpoint("app", first, 10, 8, "m1"));
+        source.AddCheckpoint(new MirrorCheckpoint("other", first, 90, 88, ""));
+        source.AddCheckpoint(new MirrorCheckpoint("app", first, 20, 18, "m2"));
+        source.AddCheckpoint(new MirrorCheckpoint("app", second, 30, 27, "m3"));
+        source.AddCheckpoint(new MirrorCheckpoint("app", untranslated, 5, -1, ""));
         source.Topics["us-west.checkpoints.internal"].Add(new MirrorTopicRecord(0, 99, Key: [1], Value: null));
         IMirrorClient client = source.CreateClient();
 
         IReadOnlyDictionary<TopicPartition, TopicPartitionOffset> offsets = await client.RemoteConsumerOffsetsAsync("app", "us-west");
 
-        await Assert.That(offsets.Count).IsEqualTo(1);
-        TopicPartitionOffset offset = offsets[new TopicPartition("us-west.orders", 0)];
-        await Assert.That(offset.Offset).IsEqualTo(18);
-        await Assert.That(offset.Metadata).IsEqualTo("m2");
+        await Assert.That(offsets.Count).IsEqualTo(2);
+        await Assert.That(offsets.ContainsKey(untranslated)).IsFalse();
+
+        TopicPartitionOffset firstOffset = offsets[first];
+        await Assert.That(firstOffset.Topic).IsEqualTo(first.Topic);
+        await Assert.That(firstOffset.Partition).IsEqualTo(first.Partition);
+        await Assert.That(firstOffset.Offset).IsEqualTo(18);
+        await Assert.That(firstOffset.Metadata).IsEqualTo("m2");
+
+        TopicPartitionOffset secondOffset = offsets[second];
+        await Assert.That(secondOffset.Topic).IsEqualTo(second.Topic);
+        await Assert.That(secondOffset.Partition).IsEqualTo(second.Partition);
+        await Assert.That(secondOffset.Offset).IsEqualTo(27);
+        await Assert.That(secondOffset.Metadata).IsEqualTo("m3");
     }
 
     [Test]
