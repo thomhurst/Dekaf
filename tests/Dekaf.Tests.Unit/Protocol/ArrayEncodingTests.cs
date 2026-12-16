@@ -1,5 +1,6 @@
 using System.Buffers;
 using Dekaf.Protocol;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Unit.Protocol;
 
@@ -148,6 +149,40 @@ public class ArrayEncodingTests
             0x00, 0x00, 0x00, 0x03  // element 3
         };
         await Assert.That(buffer.WrittenSpan.ToArray()).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task WriteCompactArray_WithState_EmptySliceSkipsCallback()
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        int[] items = [11, 22];
+        ReadOnlySpan<int> slice = items.AsSpan(1, 0);
+
+        writer.WriteCompactArray(slice,
+            static (ref KafkaProtocolWriter w, int item, int offset) => throw new InvalidOperationException("Empty slices have no items to write."),
+            7);
+
+        await Assert.That(buffer.WrittenSpan.ToArray()).IsEquivalentTo(new byte[] { 0x01 });
+    }
+
+    [Test]
+    [Arguments(126)]
+    [Arguments(127)]
+    public async Task WriteCompactArray_WithState_WritesSliceAtVarIntBoundary(int count)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        int[] items = Enumerable.Range(0, count + 2).ToArray();
+        ReadOnlySpan<int> slice = items.AsSpan(1, count);
+
+        writer.WriteCompactArray(slice,
+            static (ref KafkaProtocolWriter w, int item, int offset) => w.WriteUInt8((byte)(item + offset)),
+            7);
+
+        byte[] prefix = count == 126 ? [0x7F] : [0x80, 0x01];
+        byte[] expected = [.. prefix, .. Enumerable.Range(8, count).Select(static value => (byte)value)];
+        await Assert.That(buffer.WrittenSpan.ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
     }
 
     [Test]
