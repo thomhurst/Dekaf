@@ -409,6 +409,9 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.code == 'true' && needs.build.outputs.gssapi != 'false'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # TUnit publishes its HTML report to the pull request
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -430,6 +433,8 @@ jobs:
         with:
           name: gssapi-package-smoke
       - name: Run authenticated package round trips
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tar -xzf integration-net11.0.tar.gz
           tar -xzf integration-net10.0.tar.gz
@@ -454,6 +459,9 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.code == 'true' && needs.build.outputs.unit10 != 'false'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # TUnit publishes its HTML report to the pull request
     timeout-minutes: 15
 
     steps:
@@ -483,6 +491,7 @@ jobs:
 
       - name: Run unit tests
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NET_VERSION: net10.0
         run: |
           exe=tests/Dekaf.Tests.Unit/bin/Release/net10.0/Dekaf.Tests.Unit
@@ -515,6 +524,9 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.code == 'true' && (needs.build.outputs.unit11 != 'false' || needs.build.outputs.stress != 'false')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # TUnit publishes its HTML report to the pull request
     timeout-minutes: 15
 
     steps:
@@ -544,6 +556,7 @@ jobs:
       - name: Run unit tests
         if: needs.build.outputs.unit11 != 'false'
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NET_VERSION: net11.0
         run: |
           exe=tests/Dekaf.Tests.Unit/bin/Release/net11.0/Dekaf.Tests.Unit
@@ -553,6 +566,7 @@ jobs:
       - name: Run stress harness unit tests
         if: needs.build.outputs.stress != 'false'
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NET_VERSION: net11.0
         run: |
           exe=tools/Dekaf.StressTests.Tests/bin/Release/net11.0/Dekaf.StressTests.Tests
@@ -588,6 +602,9 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.code == 'true' && needs.build.outputs.aspire != 'false'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # TUnit publishes its HTML report to the pull request
     timeout-minutes: 20
 
     steps:
@@ -608,6 +625,8 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-
 
       - name: Run Aspire hosting tests
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           dotnet test --project tests/Dekaf.Tests.Aspire.Hosting --configuration Release
           --hangdump --hangdump-timeout 10m --log-level Debug
@@ -632,6 +651,9 @@ jobs:
     needs: [changes, build]
     if: needs.changes.outputs.code == 'true' && needs.build.outputs.unit10 != 'false'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # TUnit publishes its HTML report to the pull request
     timeout-minutes: 20
 
     steps:
@@ -655,6 +677,8 @@ jobs:
         run: dotnet build tests/Dekaf.Tests.Unit --configuration Debug
 
       - name: Run leak gates with debug counters
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           ./tests/Dekaf.Tests.Unit/bin/Debug/net10.0/Dekaf.Tests.Unit
           --hangdump --hangdump-timeout 10m
@@ -693,6 +717,9 @@ jobs:
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
         framework: ${{ fromJSON(github.event_name == 'pull_request' && '["net11.0"]' || '["net10.0", "net11.0"]') }}
+    permissions:
+      contents: read
+      pull-requests: write # TUnit publishes its HTML report to the pull request
     uses: ./.github/workflows/integration-groups.yml
     with:
       framework: ${{ matrix.framework }}
@@ -708,6 +735,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+      pull-requests: write # TUnit publishes its HTML report to the pull request
 
     steps:
       - name: Checkout
@@ -744,6 +772,8 @@ jobs:
             "testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0"
 
       - name: Run Event Hubs emulator integration tests
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/run-integration-categories.sh net10.0 "EventHubs"
 
       - name: Upload Test Results
@@ -774,6 +804,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+      pull-requests: write # TUnit publishes its HTML report to the pull request
 
     steps:
       - name: Checkout
@@ -809,6 +840,8 @@ jobs:
             "testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0"
 
       - name: Run Redpanda integration tests
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/run-integration-categories.sh net10.0 "Redpanda"
 
       - name: Upload Test Results
@@ -1009,6 +1042,9 @@ jobs:
     needs: [changes, build, aot-integration-publish]
     if: needs.changes.outputs.code == 'true' && needs.build.outputs.integration11 != 'false' && github.event_name != 'release'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # TUnit publishes its HTML report to the pull request
     timeout-minutes: 25
     env:
       KAFKA_TEST_IMAGE_TAG: '4.4.0'
@@ -1072,6 +1108,8 @@ jobs:
       # stacks instead. INTEGRATION_WATCHDOG_DEADLINE_EPOCH (first step) leaves
       # time for them and the uploads before the job timeout.
       - name: Run NativeAOT integration smoke tests
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/run-integration-categories.sh aot "Producer,Consumer,Messaging,Serialization"
 
       - name: Upload Test Results

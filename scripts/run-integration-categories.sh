@@ -210,6 +210,10 @@ print(covered)' \
   fi
   if [ "${3:-}" = "--list-tests" ]; then
     args+=(--list-tests --no-ansi)
+  else
+    # Every category runs the same assembly, so the default report name would make each
+    # category replace the previous one's report on the pull request.
+    args+=(--report-html-filename "TestResults/$category/Dekaf.Tests.Integration-$tfm-$category-report.html")
   fi
   if [ "$tfm" = "aot" ] && [ "${3:-}" != "--list-tests" ]; then
     run_with_watchdog "TestResults/$category" "$exe" "${args[@]}"
