@@ -17,6 +17,48 @@ public sealed class ProducerPartitionMetadataTests
     private const string Topic = "orders";
 
     [Test]
+    public void GetPartitionsForAsync_WithoutMetadata_ThrowsNotSupportedException()
+    {
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>>();
+
+        Assert.Throws<NotSupportedException>(() => _ = producer.GetPartitionsForAsync(Topic));
+    }
+
+    [Test]
+    public async Task GetPartitionsForAsync_CustomMetadata_ForwardsTopicAndTokenOnce()
+    {
+        using var cancellation = new CancellationTokenSource();
+        IKafkaProducer<string, string> producer = Substitute.For<IKafkaProducer<string, string>, IProducerMetadata>();
+        var metadata = (IProducerMetadata)producer;
+        IReadOnlyList<ProducerPartitionMetadata> expected =
+        [
+            new()
+            {
+                TopicPartition = new TopicPartition(Topic, 3),
+                ReplicaIds = [7],
+                InSyncReplicaIds = [7],
+                OfflineReplicaIds = []
+            }
+        ];
+        metadata.GetPartitionsForAsync(Topic, cancellation.Token).Returns(expected);
+
+        IReadOnlyList<ProducerPartitionMetadata> actual = await producer.GetPartitionsForAsync(Topic, cancellation.Token);
+
+        await metadata.Received(1).GetPartitionsForAsync(Topic, cancellation.Token);
+        await Assert.That(actual).IsSameReferenceAs(expected);
+    }
+
+    [Test]
+    public async Task GetPartitionsForAsync_NullProducer_ThrowsArgumentNullException()
+    {
+        IKafkaProducer<string, string> producer = null!;
+
+        ArgumentNullException error = Assert.Throws<ArgumentNullException>(() => _ = producer.GetPartitionsForAsync(Topic));
+
+        await Assert.That(error.ParamName).IsEqualTo("producer");
+    }
+
+    [Test]
     public async Task GetPartitionsForAsync_CachedMetadata_ReturnsImmutableSnapshot()
     {
         await using KafkaProducer<string, string> producer = CreateProducer(initialized: true);
