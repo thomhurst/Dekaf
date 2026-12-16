@@ -49,4 +49,58 @@ public sealed class AvroValueWriterTests
         await Assert.That(buffer[0]).IsEqualTo(Guard);
         await Assert.That(buffer[^1]).IsEqualTo(Guard);
     }
+
+    [Test]
+    public async Task TryWriteSingle_AfterPrefix_RequiresTheFullEncoding()
+    {
+        byte[] expected = [1, 0x00, 0x00, 0xC0, 0xBF];
+        byte[] destination = new byte[expected.Length];
+        var writer = new AvroValueWriter(destination);
+        writer.WriteBoolean(true);
+        bool success = writer.TryWriteSingle(-1.5f);
+        bool complete = writer.IsComplete;
+        int written = writer.WrittenCount;
+
+        byte[] shortBuffer = new byte[expected.Length - 1];
+        Array.Fill(shortBuffer, (byte)0xA5);
+        var shortWriter = new AvroValueWriter(shortBuffer);
+        shortWriter.WriteBoolean(true);
+        bool shortSuccess = shortWriter.TryWriteSingle(-1.5f);
+        bool shortComplete = shortWriter.IsComplete;
+
+        await Assert.That(success).IsTrue();
+        await Assert.That(complete).IsTrue();
+        await Assert.That(written).IsEqualTo(expected.Length);
+        await Assert.That(destination.AsSpan().SequenceEqual(expected)).IsTrue();
+        await Assert.That(shortSuccess).IsFalse();
+        await Assert.That(shortComplete).IsFalse();
+        await Assert.That(shortBuffer.AsSpan().SequenceEqual<byte>([1, 0xA5, 0xA5, 0xA5])).IsTrue();
+    }
+
+    [Test]
+    public async Task TryWriteDouble_AfterPrefix_RequiresTheFullEncoding()
+    {
+        byte[] expected = [1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0xBF];
+        byte[] destination = new byte[expected.Length];
+        var writer = new AvroValueWriter(destination);
+        writer.WriteBoolean(true);
+        bool success = writer.TryWriteDouble(-1.5d);
+        bool complete = writer.IsComplete;
+        int written = writer.WrittenCount;
+
+        byte[] shortBuffer = new byte[expected.Length - 1];
+        Array.Fill(shortBuffer, (byte)0xA5);
+        var shortWriter = new AvroValueWriter(shortBuffer);
+        shortWriter.WriteBoolean(true);
+        bool shortSuccess = shortWriter.TryWriteDouble(-1.5d);
+        bool shortComplete = shortWriter.IsComplete;
+
+        await Assert.That(success).IsTrue();
+        await Assert.That(complete).IsTrue();
+        await Assert.That(written).IsEqualTo(expected.Length);
+        await Assert.That(destination.AsSpan().SequenceEqual(expected)).IsTrue();
+        await Assert.That(shortSuccess).IsFalse();
+        await Assert.That(shortComplete).IsFalse();
+        await Assert.That(shortBuffer.AsSpan().SequenceEqual<byte>([1, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5])).IsTrue();
+    }
 }
