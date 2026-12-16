@@ -4,6 +4,7 @@ using System.Threading.Channels;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Engines;
 using Dekaf.Compression;
+using Dekaf.Internal;
 using Dekaf.Metadata;
 using Dekaf.Networking;
 using Dekaf.Producer;
@@ -40,6 +41,9 @@ public class BrokerSenderResponseScanBenchmarks
     private readonly BrokerSender.PartitionCarryOver _carryOver = new();
     private readonly Dictionary<BrokerSender.ProduceResponseKey, ProduceResponsePartitionData> _responseLookup = new();
     private BrokerSender _sender = null!;
+    private BrokerSender _idleSender = null!;
+    private readonly AsyncAutoResetSignal _idle = new();
+    private IdleChannel _idleEvents = null!;
     private RecordAccumulator _accumulator = null!;
     private MetadataManager _metadata = null!;
     private List<BrokerSender.PendingResponse> _pending = null!;
@@ -69,25 +73,32 @@ public class BrokerSenderResponseScanBenchmarks
         var pool = new Pool();
         _metadata = new MetadataManager(pool, options.BootstrapServers);
         _accumulator = new RecordAccumulator(options);
-        _sender = new BrokerSender(
-            brokerId: 1,
-            pool,
-            _metadata,
-            _accumulator,
-            options,
-            new CompressionCodecRegistry(),
-            new PartitionInflightTracker(),
-            getProduceApiVersion: static () => 9,
-            setProduceApiVersion: static _ =>
-            {
-            },
-            isTransactional: static () => false,
-            tryEnsurePartitionsInTransaction: null,
-            bumpEpoch: null,
-            getProducerState: null,
-            rerouteBatch: null,
-            onAcknowledgement: null,
-            logger: null);
+
+        BrokerSender CreateSender(Channel<BrokerSender.SendLoopEvent>? events)
+        {
+            return new(
+                brokerId: 1,
+                pool,
+                _metadata,
+                _accumulator,
+                options,
+                new CompressionCodecRegistry(),
+                new PartitionInflightTracker(),
+                getProduceApiVersion: static () => 9,
+                setProduceApiVersion: static _ =>
+                {
+                },
+                isTransactional: static () => false,
+                tryEnsurePartitionsInTransaction: null,
+                bumpEpoch: null,
+                getProducerState: null,
+                rerouteBatch: null,
+                onAcknowledgement: null,
+                logger: null,
+                eventChannel: events);
+        }
+
+        _sender = CreateSender(null);
 
         // Stop the send loop so it cannot scan, time out or claim the entries added below.
         const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -140,6 +151,10 @@ public class BrokerSenderResponseScanBenchmarks
         {
             throw new InvalidOperationException("A response completion must publish exactly one event.");
         }
+
+        _idleEvents = new IdleChannel(_idle);
+        _idleSender = CreateSender(_idleEvents);
+        await _idle.WaitAsync(Timeout.Infinite).ConfigureAwait(false);
 
         // One topic, one partition per batch, answered in request order. A topic array larger than
         // the response pool's limit keeps this response out of the pool, so it is reused unchanged.
@@ -257,13 +272,65 @@ public class BrokerSenderResponseScanBenchmarks
         return true;
     }
 
+    /// <summary>Wake a live sender and wait for it to return to its empty channel.</summary>
+    [Benchmark]
+    public ValueTask<bool> IdleSenderRoundTrip()
+    {
+        if (!_idleEvents.Writer.TryWrite(BrokerSender.SendLoopEvent.Unmute()))
+        {
+            throw new InvalidOperationException("The idle sender exited.");
+        }
+
+        return _idle.WaitAsync(Timeout.Infinite);
+    }
+
     [GlobalCleanup]
     public async Task Cleanup()
     {
+        await _idleSender.DisposeAsync().ConfigureAwait(false);
+        _idle.Dispose();
         _pending.Clear();
         await _sender.DisposeAsync();
         await _accumulator.DisposeAsync();
         await _metadata.DisposeAsync();
+    }
+
+    // The sender's idle hook runs before WaitToReadAsync, so a fast writer could skip the wait.
+    // Observe the underlying channel on both revisions without wrapping its ValueTask.
+    private sealed class IdleChannel : Channel<BrokerSender.SendLoopEvent>
+    {
+        public IdleChannel(AsyncAutoResetSignal idle)
+        {
+            var channel = Channel.CreateUnbounded<BrokerSender.SendLoopEvent>(
+                new UnboundedChannelOptions { SingleReader = true });
+            Reader = new IdleReader(channel.Reader, idle);
+            Writer = channel.Writer;
+        }
+
+        private sealed class IdleReader(ChannelReader<BrokerSender.SendLoopEvent> reader, AsyncAutoResetSignal idle)
+            : ChannelReader<BrokerSender.SendLoopEvent>
+        {
+            public override bool TryPeek(out BrokerSender.SendLoopEvent item)
+            {
+                return reader.TryPeek(out item);
+            }
+
+            public override bool TryRead(out BrokerSender.SendLoopEvent item)
+            {
+                return reader.TryRead(out item);
+            }
+
+            public override ValueTask<bool> WaitToReadAsync(CancellationToken cancellationToken = default)
+            {
+                ValueTask<bool> wait = reader.WaitToReadAsync(cancellationToken);
+                if (!wait.IsCompleted)
+                {
+                    idle.Signal();
+                }
+
+                return wait;
+            }
+        }
     }
 
     private sealed class Pool : IConnectionPool
