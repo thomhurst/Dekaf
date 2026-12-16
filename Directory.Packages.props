@@ -26,7 +26,7 @@
     <PackageVersion Include="Confluent.SchemaRegistry.Serdes.Protobuf" Version="2.16.0" />
     <PackageVersion Include="Dekaf" Version="$(DekafPackageVersion)" />
     <PackageVersion Include="Dekaf.Abstractions" Version="$(DekafPackageVersion)" />
-    <PackageVersion Include="GitVersion.MsBuild" Version="7.0.1" />
+    <PackageVersion Include="GitVersion.MsBuild" Version="7.0.2" />
     <PackageVersion Include="Google.Cloud.Kms.V1" Version="3.28.0" />
     <PackageVersion Include="Google.Protobuf" Version="3.37.0" />
     <PackageVersion Include="Grpc.Core.Api" Version="2.85.0" />
@@ -62,7 +62,7 @@
     <PackageVersion Include="TUnit" Version="1.95.0" />
     <PackageVersion Include="TUnit.Impact" Version="1.95.0-beta" />
     <PackageVersion Include="TUnit.Logging.Microsoft" Version="1.95.0" />
-    <PackageVersion Include="Verify.TUnit" Version="33.9.0" />
+    <PackageVersion Include="Verify.TUnit" Version="33.9.2" />
     <PackageVersion Include="ZstdSharp.Port" Version="0.9.1" />
     <PackageVersion Include="ZoneTree" Version="2.2.4" />
   </ItemGroup>
