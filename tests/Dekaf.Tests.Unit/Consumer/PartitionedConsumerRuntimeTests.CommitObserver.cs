@@ -537,6 +537,69 @@ public sealed partial class PartitionedConsumerRuntimeTests
         await Assert.That(completed.CompletedRecordCount).IsEqualTo(failAgain ? 3L : 4L);
     }
 
+    [Test]
+    public async Task KeyOrderedIgnore_FailedBatchThenReplayFailure_CountsOnlySuccessfulRecords()
+    {
+        var partition = new TopicPartition("topic-a", 0);
+        var consumer = new TestConsumer();
+        consumer.SetAssignment(partition);
+        var observer = new RecordingCommitObserver(consumer);
+        var seen = new ConcurrentQueue<(long Offset, int BatchIndex)>();
+        TaskCompletionSource otherKey = NewCompletionSource();
+        TaskCompletionSource replayed = NewCompletionSource();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Task run = consumer.RunPartitionedBatchesAsync(
+            async (_, messages, token) =>
+            {
+                for (int i = 0; i < messages.Count; i++)
+                {
+                    seen.Enqueue((messages[i].Offset, i));
+                }
+
+                switch (messages[0].Offset)
+                {
+                    case 0:
+                        // Hold key a until all its followers are queued, forcing [1, 2] into one batch.
+                        await otherKey.Task.WaitAsync(token);
+                        break;
+                    case 1:
+                        throw new InvalidOperationException("ignored batch failure");
+                    case 3:
+                        throw new InvalidOperationException("ignored replay failure");
+                    case 5:
+                        replayed.TrySetResult();
+                        break;
+                    case 8:
+                        otherKey.TrySetResult();
+                        break;
+                }
+            },
+            new PartitionedProcessingOptions
+            {
+                ErrorPolicy = PartitionWorkerErrorPolicy.Ignore,
+                IgnoreRestartBackoff = TimeSpan.FromMilliseconds(1),
+                IgnoreRestartBackoffMax = TimeSpan.FromMilliseconds(1),
+                CommitPolicy = PartitionCommitPolicy.CommitCompletedOnRevoke,
+                CommitObserver = observer,
+                Ordering = PartitionedProcessingOrder.Key,
+                MaxConcurrentHandlersPerPartition = 2,
+                MaxBufferedRecordsPerPartition = 8,
+                MaxHandlerBatchSize = 2
+            }, cts.Token).AsTask();
+
+        consumer.Enqueue(CreateResult(partition, 0, key: "a"), CreateResult(partition, 1, key: "a"),
+            CreateResult(partition, 2, key: "a"), CreateResult(partition, 3, key: "a"),
+            CreateResult(partition, 5, key: "a"), CreateResult(partition, 8, key: "b"));
+        await replayed.Task.WaitAsync(cts.Token);
+        await StopRuntimeAsync(cts, run);
+
+        ObservedCommitCompletion completed = await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Assert.That(seen.ToArray()).IsEquivalentTo(new (long, int)[] { (0, 0), (8, 0), (1, 0), (2, 1), (3, 0), (5, 0) });
+        await Assert.That(completed.Offsets).IsEquivalentTo(new[] { new TopicPartitionOffset("topic-a", 0, 9) });
+        // Only 0, 8 and 5 completed successfully.
+        await Assert.That(completed.CompletedRecordCount).IsEqualTo(3L);
+    }
+
     private static PartitionedProcessingOptions IgnoreRestartOptions(RecordingCommitObserver observer)
     {
         return new()
