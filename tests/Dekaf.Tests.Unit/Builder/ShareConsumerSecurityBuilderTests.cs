@@ -49,9 +49,11 @@ public sealed class ShareConsumerSecurityBuilderTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task WithSaslScram512_ProviderReplacesPreviousSource(bool useToken)
+    [Arguments(SaslMechanism.ScramSha256, true)]
+    [Arguments(SaslMechanism.ScramSha256, false)]
+    [Arguments(SaslMechanism.ScramSha512, true)]
+    [Arguments(SaslMechanism.ScramSha512, false)]
+    public async Task WithSaslScram_ProviderReplacesPreviousSource(SaslMechanism mechanism, bool useToken)
     {
         Func<CancellationToken, ValueTask<SaslCredentials>> provider = ProvideCredentials;
 
@@ -59,9 +61,11 @@ public sealed class ShareConsumerSecurityBuilderTests
             ? CreateBuilder().WithSaslScram512DelegationToken("token-id", "token-hmac")
             : CreateBuilder().WithSaslPlain("old-user", "old-password");
 
-        ShareConsumerOptions options = builder.WithSaslScram512(provider).BuildOptions();
+        ShareConsumerOptions options = (mechanism == SaslMechanism.ScramSha256
+            ? builder.WithSaslScram256(provider)
+            : builder.WithSaslScram512(provider)).BuildOptions();
 
-        await Assert.That(options.SaslMechanism).IsEqualTo(SaslMechanism.ScramSha512);
+        await Assert.That(options.SaslMechanism).IsEqualTo(mechanism);
         await Assert.That((Delegate?)options.SaslCredentialProvider).IsSameReferenceAs(provider);
         await Assert.That(options.SaslUsername).IsNull();
         await Assert.That(options.SaslPassword).IsNull();
@@ -69,17 +73,21 @@ public sealed class ShareConsumerSecurityBuilderTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task WithSaslScram512_StaticCredentialsReplacePreviousSource(bool useToken)
+    [Arguments(SaslMechanism.ScramSha256, true)]
+    [Arguments(SaslMechanism.ScramSha256, false)]
+    [Arguments(SaslMechanism.ScramSha512, true)]
+    [Arguments(SaslMechanism.ScramSha512, false)]
+    public async Task WithSaslScram_StaticCredentialsReplacePreviousSource(SaslMechanism mechanism, bool useToken)
     {
         ShareConsumerBuilder<string, string> builder = useToken
             ? CreateBuilder().WithSaslScram512DelegationToken("token-id", "token-hmac")
             : CreateBuilder().WithSaslPlain(ProvideCredentials);
 
-        ShareConsumerOptions options = builder.WithSaslScram512("user", "password").BuildOptions();
+        ShareConsumerOptions options = (mechanism == SaslMechanism.ScramSha256
+            ? builder.WithSaslScram256("user", "password")
+            : builder.WithSaslScram512("user", "password")).BuildOptions();
 
-        await Assert.That(options.SaslMechanism).IsEqualTo(SaslMechanism.ScramSha512);
+        await Assert.That(options.SaslMechanism).IsEqualTo(mechanism);
         await Assert.That((Delegate?)options.SaslCredentialProvider).IsNull();
         await Assert.That(options.SaslUsername).IsEqualTo("user");
         await Assert.That(options.SaslPassword).IsEqualTo("password");
