@@ -205,6 +205,47 @@ public class StringBytesEncodingTests
     }
 
     [Test]
+    [Arguments(false, true, 3, -1)]
+    [Arguments(false, false, 0, 0)]
+    [Arguments(false, false, 127, 127)]
+    [Arguments(true, true, 3, 0)]
+    [Arguments(true, false, 0, 1)]
+    [Arguments(true, false, 127, 128)]
+    public async Task NullableBytes_UsesExplicitNullFlag(bool compact, bool isNull, int length, int expectedPrefix)
+    {
+        const byte Marker = 0xFE;
+        byte[] data = new byte[length];
+        for (int i = 0; i < data.Length; i++)
+        {
+            data[i] = (byte)i;
+        }
+
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        if (compact)
+        {
+            writer.WriteCompactNullableBytes(data, isNull);
+        }
+        else
+        {
+            writer.WriteNullableBytes(data, isNull);
+        }
+
+        writer.WriteUInt8(Marker);
+
+        var reader = new KafkaProtocolReader(buffer.WrittenMemory);
+        int prefix = compact ? reader.ReadUnsignedVarInt() : reader.ReadInt32();
+        byte[] payload = reader.ReadRawBytes(isNull ? 0 : length);
+        byte next = reader.ReadUInt8();
+        long remaining = reader.Remaining;
+
+        await Assert.That(prefix).IsEqualTo(expectedPrefix);
+        await Assert.That(payload.AsSpan().SequenceEqual(isNull ? [] : data)).IsTrue();
+        await Assert.That(next).IsEqualTo(Marker);
+        await Assert.That(remaining).IsEqualTo(0L);
+    }
+
+    [Test]
     public async Task NullableBytes_Null_EncodedAsMinusOne()
     {
         var buffer = new ArrayBufferWriter<byte>();
