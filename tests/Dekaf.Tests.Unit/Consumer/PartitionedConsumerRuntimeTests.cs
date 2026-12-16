@@ -67,6 +67,58 @@ public sealed partial class PartitionedConsumerRuntimeTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task StoreOffsets_LegacyConsumerArrayOrSpan_ValidatesBeforeMutation(bool useSpan)
+    {
+        var consumer = new TestConsumer();
+        TopicPartitionOffset[] offsets = [new("topic-a", 0, 10), new("", 1, 20)];
+
+        await Assert.That(() => StoreArrayOrSpan(consumer, offsets, useSpan)).Throws<ArgumentException>();
+        await Assert.That(consumer.StoredOffsets).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task StoreOffsets_LegacyConsumerArrayOrSpan_ForwardsDuplicatePartitionInOrderWithEpochs(bool useSpan)
+    {
+        var consumer = new TestConsumer();
+        var first = new TopicPartitionOffset("topic-a", 0, 20, 3);
+        var second = new TopicPartitionOffset("topic-a", 0, 10, 4);
+
+        StoreArrayOrSpan(consumer, [first, second], useSpan);
+
+        await Assert.That(consumer.StoredOffsets.Count).IsEqualTo(2);
+        await Assert.That(consumer.StoredOffsets[0]).IsEqualTo(first);
+        await Assert.That(consumer.StoredOffsets[1]).IsEqualTo(second);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task StoreOffsets_LegacyConsumerArrayOrSpan_EmptyInputStoresNothing(bool useSpan)
+    {
+        var consumer = new TestConsumer();
+
+        StoreArrayOrSpan(consumer, [], useSpan);
+
+        await Assert.That(consumer.StoredOffsets).IsEmpty();
+    }
+
+    private static void StoreArrayOrSpan(IKafkaConsumer<string, string> consumer, TopicPartitionOffset[] offsets, bool useSpan)
+    {
+        if (useSpan)
+        {
+            consumer.StoreOffsets((ReadOnlySpan<TopicPartitionOffset>)offsets);
+        }
+        else
+        {
+            consumer.StoreOffsets(offsets);
+        }
+    }
+
+    [Test]
     public async Task GetCommittedOffsetsAsync_LegacyConsumer_ThrowsNotSupportedException()
     {
         IKafkaConsumer<string, string> consumer = new TestConsumer();
