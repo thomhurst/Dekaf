@@ -326,9 +326,15 @@ public ref struct AvroValueReader
     }
 
     /// <summary>Gets a geometrically expanded generated-array capacity bounded by the item-count limit.</summary>
+    /// <exception cref="InvalidDataException">The required capacity exceeds the collection item limit.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int GetExpandedCollectionCapacity(int currentCapacity, int requiredCapacity)
     {
+        if (requiredCapacity > MaxCollectionItemCount)
+        {
+            ThrowCollectionLimit();
+        }
+
         int expanded = Math.Max(4, currentCapacity * 2);
         return Math.Max(requiredCapacity, Math.Min(MaxCollectionItemCount, expanded));
     }
