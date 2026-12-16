@@ -429,6 +429,11 @@ public sealed class KafkaClientBuilderTests
             .Throws<InvalidOperationException>();
         await Assert.That(() => client.CreateShareConsumer<string, string>().WithGssapiConfig(new GssapiConfig()))
             .Throws<InvalidOperationException>();
+        await Assert.That(() => client.CreateShareConsumer<string, string>().WithSaslScram256("user", "pass"))
+            .Throws<InvalidOperationException>();
+        await Assert.That(() => client.CreateShareConsumer<string, string>()
+            .WithSaslScram256(static _ => ValueTask.FromResult(new SaslCredentials("user", "password"))))
+            .Throws<InvalidOperationException>();
         await Assert.That(() => client.CreateShareConsumer<string, string>().WithSaslScram512("user", "pass"))
             .Throws<InvalidOperationException>();
         await Assert.That(() => client.CreateShareConsumer<string, string>()
