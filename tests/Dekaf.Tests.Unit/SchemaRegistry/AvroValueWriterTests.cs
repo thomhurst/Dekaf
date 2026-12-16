@@ -6,6 +6,71 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 public sealed class AvroValueWriterTests
 {
     [Test]
+    [Arguments(0)]
+    [Arguments(1_048_576)]
+    public async Task BlockCount_AtCollectionBoundaries_WritesAvroLong(int count)
+    {
+        using var stream = new MemoryStream();
+        var encoder = new BinaryEncoder(stream);
+        encoder.WriteLong(count);
+        encoder.Flush();
+        byte[] expected = stream.ToArray();
+
+        byte[] destination = new byte[expected.Length];
+        var writer = new AvroValueWriter(destination);
+        writer.WriteBlockCount(count);
+        int written = writer.WrittenCount;
+
+        byte[] tryDestination = new byte[expected.Length];
+        var tryWriter = new AvroValueWriter(tryDestination);
+        bool success = tryWriter.TryWriteBlockCount(count);
+        int tryWritten = tryWriter.WrittenCount;
+
+        await Assert.That(written).IsEqualTo(expected.Length);
+        await Assert.That(destination.AsSpan().SequenceEqual(expected)).IsTrue();
+        await Assert.That(success).IsTrue();
+        await Assert.That(tryWritten).IsEqualTo(expected.Length);
+        await Assert.That(tryDestination.AsSpan().SequenceEqual(expected)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(-1)]
+    [Arguments(1_048_577)]
+    public async Task BlockCount_OutsideCollectionBoundaries_ThrowsBeforeWriting(int count)
+    {
+        byte[] expected = [0xA5, 0xA5, 0xA5, 0xA5];
+        byte[] destination = [.. expected];
+
+        await Assert.That(() => new AvroValueWriter(destination).WriteBlockCount(count))
+            .ThrowsExactly<InvalidDataException>();
+        await Assert.That(destination.AsSpan().SequenceEqual(expected)).IsTrue();
+
+        await Assert.That(() => new AvroValueWriter(destination).TryWriteBlockCount(count))
+            .ThrowsExactly<InvalidDataException>();
+        await Assert.That(destination.AsSpan().SequenceEqual(expected)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1_048_576)]
+    public async Task TryWriteBlockCount_ValidCountWithEmptyDestination_ReturnsFalse(int count)
+    {
+        var writer = new AvroValueWriter(Span<byte>.Empty);
+        bool success = writer.TryWriteBlockCount(count);
+
+        await Assert.That(success).IsFalse();
+    }
+
+    [Test]
+    [Arguments(-1)]
+    [Arguments(1_048_577)]
+    public async Task TryWriteBlockCount_InvalidCountWithEmptyDestination_Throws(int count)
+    {
+        await Assert.That(() => new AvroValueWriter(Span<byte>.Empty).TryWriteBlockCount(count))
+            .ThrowsExactly<InvalidDataException>();
+    }
+
+    [Test]
     [Arguments(63L)]
     [Arguments(64L)]
     [Arguments(-64L)]
