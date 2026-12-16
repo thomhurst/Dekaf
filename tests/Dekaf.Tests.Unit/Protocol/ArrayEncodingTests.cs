@@ -29,6 +29,48 @@ public class ArrayEncodingTests
     }
 
     [Test]
+    public async Task Array_EmptyQueue_WritesZeroCountWithoutCallingWriter()
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        IReadOnlyCollection<int> items = new Queue<int>();
+        int calls = 0;
+
+        writer.WriteArray(items, (ref KafkaProtocolWriter w, int value) => calls++);
+
+        await Assert.That(calls).IsEqualTo(0);
+        await Assert.That(buffer.WrittenSpan.ToArray())
+            .IsEquivalentTo(new byte[] { 0x00, 0x00, 0x00, 0x00 }, CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Array_QueueWithDuplicates_WritesEachItemInFifoOrder()
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new KafkaProtocolWriter(buffer);
+        IReadOnlyCollection<int> items = new Queue<int>([42, -1, 42, 7]);
+        var calls = new List<int>();
+
+        writer.WriteArray(items, (ref KafkaProtocolWriter w, int value) =>
+        {
+            calls.Add(value);
+            w.WriteInt32(value);
+        });
+
+        byte[] expected =
+        [
+            0x00, 0x00, 0x00, 0x04, // count
+            0x00, 0x00, 0x00, 0x2A,
+            0xFF, 0xFF, 0xFF, 0xFF,
+            0x00, 0x00, 0x00, 0x2A,
+            0x00, 0x00, 0x00, 0x07
+        ];
+
+        await Assert.That(calls).IsEquivalentTo(new[] { 42, -1, 42, 7 }, CollectionOrdering.Matching);
+        await Assert.That(buffer.WrittenSpan.ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task Array_SingleElement_EncodedCorrectly()
     {
         var buffer = new ArrayBufferWriter<byte>();
