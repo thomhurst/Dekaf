@@ -1343,8 +1343,11 @@ public sealed class Headers : IReadOnlyList<Header>
     }
 
     /// <summary>
-    /// Gets all headers as a list.
+    /// Returns a live, read-only view of the headers. Later changes to this collection are visible through the list.
     /// </summary>
+    /// <remarks>
+    /// Use <c>headers.ToArray()</c> to snapshot the entries. This does not copy the underlying header value bytes.
+    /// </remarks>
     public IReadOnlyList<Header> ToList()
     {
         return this;

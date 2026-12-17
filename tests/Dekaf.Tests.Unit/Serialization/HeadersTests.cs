@@ -928,6 +928,24 @@ public class HeadersTests
     #region ToList Tests
 
     [Test]
+    public async Task ToList_CollectionChanges_ReflectsAppendAndClear()
+    {
+        var headers = new Headers();
+        headers.Add("first", "one");
+        IReadOnlyList<Header> list = headers.ToList();
+
+        headers.Add("second", "two");
+
+        await Assert.That(list.Count).IsEqualTo(2);
+        await Assert.That(list[0].Key).IsEqualTo("first");
+        await Assert.That(list[1].Key).IsEqualTo("second");
+
+        headers.Clear();
+
+        await Assert.That(list.Count).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ToList_ReturnsReadOnlyList()
     {
         var headers = new Headers();
