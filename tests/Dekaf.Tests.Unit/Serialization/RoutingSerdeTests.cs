@@ -109,6 +109,39 @@ public sealed class RoutingSerdeTests
     }
 
     [Test]
+    [Arguments("beta", false)]
+    [Arguments("unknown", true)]
+    public async Task HeaderDeserializer_PreparesOnlyLastHeaderSelection(string lastValue, bool useFallback)
+    {
+        var alpha = new PreparingDeserializer<EventBase>(s_alpha);
+        var beta = new PreparingDeserializer<EventBase>(s_beta);
+        EventBase fallbackValue = new AlphaEvent();
+        var fallback = new PreparingDeserializer<EventBase>(fallbackValue);
+        var router = new HeaderRoutingDeserializer<EventBase>(
+            "event-type",
+            fallback,
+            new HeaderDeserializerRoute<EventBase>("alpha"u8.ToArray(), alpha),
+            new HeaderDeserializerRoute<EventBase>("beta"u8.ToArray(), beta));
+        var preparer = (IAsyncDeserializerPreparer<EventBase>)router;
+        SerializationContext context = Context();
+        context.Headers = Headers.Create("event-type", "alpha").Add("event-type", lastValue);
+        ReadOnlyMemory<byte> data = ReadOnlyMemory<byte>.Empty;
+
+        bool preparedBefore = preparer.TryDeserialize(data, context, out _);
+        await Assert.That(preparedBefore).IsFalse();
+        await preparer.PrepareAsync(data, context, CancellationToken.None);
+
+        await Assert.That(alpha.PrepareCount).IsEqualTo(0);
+        await Assert.That(beta.PrepareCount).IsEqualTo(useFallback ? 0 : 1);
+        await Assert.That(fallback.PrepareCount).IsEqualTo(useFallback ? 1 : 0);
+
+        bool preparedAfter = preparer.TryDeserialize(data, context, out EventBase result);
+        await Assert.That(preparedAfter).IsTrue();
+        await Assert.That(result).IsSameReferenceAs(useFallback ? fallbackValue : s_beta);
+        await Assert.That(router.Deserialize(data, context)).IsSameReferenceAs(result);
+    }
+
+    [Test]
     public async Task NestedHeaderDeserializer_PropagatesIndexedPreparation()
     {
         var child = new PreparingDeserializer<EventBase>(s_alpha);
