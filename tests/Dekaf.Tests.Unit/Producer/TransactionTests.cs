@@ -1314,15 +1314,35 @@ public sealed class TransactionTests
     }
 
     [Test]
-    public async Task PreparedTransactionState_ToStringAndParse_RoundTrips()
+    [Arguments(0L, (short)0, "0:0")]
+    [Arguments(42L, (short)7, "42:7")]
+    [Arguments(long.MaxValue, short.MaxValue, "9223372036854775807:32767")]
+    public async Task PreparedTransactionState_ToStringAndParse_RoundTrips(long producerId, short producerEpoch, string checkpoint)
     {
-        var state = new PreparedTransactionState(42, 7);
-        string text = state.ToString();
-        var parsed = PreparedTransactionState.Parse(text);
+        var state = new PreparedTransactionState(producerId, producerEpoch);
 
-        await Assert.That(text).IsEqualTo("42:7");
+        await Assert.That(state.ToString()).IsEqualTo(checkpoint);
+        var parsed = PreparedTransactionState.Parse(checkpoint);
         await Assert.That(parsed).IsEqualTo(state);
         await Assert.That(parsed.HasTransaction).IsTrue();
+        await Assert.That(PreparedTransactionState.TryParse(checkpoint, out PreparedTransactionState result)).IsTrue();
+        await Assert.That(result).IsEqualTo(state);
+    }
+
+    [Test]
+    [Arguments("42")]
+    [Arguments(":7")]
+    [Arguments("42:")]
+    [Arguments(":")]
+    [Arguments("42:7:1")]
+    [Arguments("-1:7")]
+    [Arguments("42:-1")]
+    [Arguments("9223372036854775808:7")]
+    [Arguments("42:32768")]
+    public async Task PreparedTransactionState_InvalidCheckpoint_RejectsInput(string checkpoint)
+    {
+        await Assert.That(PreparedTransactionState.TryParse(checkpoint, out _)).IsFalse();
+        await Assert.That(() => PreparedTransactionState.Parse(checkpoint)).Throws<FormatException>();
     }
 
     [Test]
