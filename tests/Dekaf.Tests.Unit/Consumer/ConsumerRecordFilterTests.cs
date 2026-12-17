@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text;
 using Dekaf.Consumer;
+using Dekaf.Errors;
 using Dekaf.Protocol.Records;
 using Dekaf.Serialization;
 
@@ -295,6 +296,56 @@ public sealed class ConsumerRecordFilterTests
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("created:payload");
+    }
+
+    [Test]
+    [Arguments("created", true)]
+    [Arguments("unknown", false)]
+    [Timeout(30_000)]
+    public async Task ConsumeOneAsync_HeaderRouterRetriesFailedDecoderBeforeAdvancing(
+        string headerValue, bool matchesRoute, CancellationToken testTimeout)
+    {
+        PendingFetchData CreateFetch()
+        {
+            var header = new Header("event-type", Encoding.UTF8.GetBytes(headerValue));
+            return CreatePendingFetchData(
+                CreateRecord(7, "key", "payload", header),
+                CreateRecord(8, "key", "next", header));
+        }
+
+        var child = new CountingStringDeserializer(failOnce: matchesRoute);
+        var fallback = new CountingStringDeserializer(failOnce: !matchesRoute);
+        CountingStringDeserializer selected = matchesRoute ? child : fallback;
+        CountingStringDeserializer unselected = matchesRoute ? fallback : child;
+        var router = new HeaderRoutingDeserializer<string>(
+            "event-type",
+            fallback,
+            new HeaderDeserializerRoute<string>("created"u8.ToArray(), child));
+        PendingFetchData fetch = CreateFetch();
+        TopicPartition partition = fetch.TopicPartition;
+        await using KafkaConsumer<string, string> consumer = CreateConsumer(fetch, null, Serializers.String, router);
+
+        RecordDeserializationException? failure = await Assert.That(async () =>
+                await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout))
+            .Throws<RecordDeserializationException>();
+
+        await Assert.That(failure!.Offset).IsEqualTo(7L);
+        await Assert.That(selected.Count).IsEqualTo(1);
+        await Assert.That(unselected.Count).IsEqualTo(0);
+        await Assert.That(GetFetchPositions(consumer)[partition]).IsEqualTo(7L);
+        await Assert.That(GetPendingFetches(consumer)).IsEmpty();
+
+        // Simulate the broker returning the records from the rewound fetch position.
+        EnqueuePendingFetch(consumer, CreateFetch());
+        ConsumeResult<string, string>? retry = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
+        await Assert.That(retry!.Value.Offset).IsEqualTo(7L);
+        await Assert.That(retry.Value.Value).IsEqualTo("payload");
+        await Assert.That(selected.Count).IsEqualTo(2);
+
+        ConsumeResult<string, string>? next = await consumer.ConsumeOneAsync(Timeout.InfiniteTimeSpan, testTimeout);
+        await Assert.That(next!.Value.Offset).IsEqualTo(8L);
+        await Assert.That(next.Value.Value).IsEqualTo("next");
+        await Assert.That(unselected.Count).IsEqualTo(0);
     }
 
     [Test]
@@ -750,7 +801,7 @@ public sealed class ConsumerRecordFilterTests
         }
     }
 
-    private sealed class CountingStringDeserializer : IDeserializer<string>
+    private sealed class CountingStringDeserializer(bool failOnce = false) : IDeserializer<string>
     {
         public int Count
         {
@@ -760,6 +811,11 @@ public sealed class ConsumerRecordFilterTests
         public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
         {
             Count++;
+            if (failOnce && Count == 1)
+            {
+                throw new InvalidOperationException("Decoder failed on first attempt.");
+            }
+
             return Encoding.UTF8.GetString(data.Span);
         }
     }
