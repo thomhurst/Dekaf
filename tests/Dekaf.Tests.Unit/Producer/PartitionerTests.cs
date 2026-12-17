@@ -34,6 +34,24 @@ public class DefaultPartitionerTests
     private const string Topic = "test-topic";
 
     [Test]
+    [Arguments(0, 0, "stickyBatchSize")]
+    [Arguments(-1, 0, "stickyBatchSize")]
+    [Arguments(1, -1, "availabilityTimeoutMs")]
+    public async Task Constructor_InvalidBoundary_ThrowsForParameter(
+        int stickyBatchSize, int availabilityTimeoutMs, string parameterName)
+    {
+        await Assert.That(() => new DefaultPartitioner(stickyBatchSize, availabilityTimeoutMs: availabilityTimeoutMs))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName(parameterName);
+    }
+
+    [Test]
+    public async Task Constructor_OneByteBatchAndZeroTimeout_Succeeds()
+    {
+        await Assert.That(() => new DefaultPartitioner(stickyBatchSize: 1, availabilityTimeoutMs: 0))
+            .ThrowsNothing();
+    }
+
+    [Test]
     public async Task BuiltInPartitioners_PreserveLegacyConstructorSignatures()
     {
         Type[] parameterTypes = new[] { typeof(int), typeof(bool), typeof(int), typeof(bool) };
@@ -699,6 +717,24 @@ public class DefaultPartitionerTests
 
 public class StickyPartitionerTests
 {
+    [Test]
+    [Arguments(0, 0, "stickyBatchSize")]
+    [Arguments(-1, 0, "stickyBatchSize")]
+    [Arguments(1, -1, "availabilityTimeoutMs")]
+    public async Task Constructor_InvalidBoundary_ThrowsForParameter(
+        int stickyBatchSize, int availabilityTimeoutMs, string parameterName)
+    {
+        await Assert.That(() => new StickyPartitioner(stickyBatchSize, availabilityTimeoutMs: availabilityTimeoutMs))
+            .Throws<ArgumentOutOfRangeException>().WithParameterName(parameterName);
+    }
+
+    [Test]
+    public async Task Constructor_OneByteBatchAndZeroTimeout_Succeeds()
+    {
+        await Assert.That(() => new StickyPartitioner(stickyBatchSize: 1, availabilityTimeoutMs: 0))
+            .ThrowsNothing();
+    }
+
     [Test]
     public async Task RackAwarePartitioning_SelectsLocalLeader()
     {
