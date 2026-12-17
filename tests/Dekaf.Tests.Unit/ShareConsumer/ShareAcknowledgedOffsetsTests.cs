@@ -406,6 +406,19 @@ public sealed class ShareAcknowledgedOffsetsTests
     }
 
     [Test]
+    public async Task CopyTo_DestinationOneElementShort_ThrowsWithoutWriting()
+    {
+        var offsets = new ShareAcknowledgedOffsets(
+        [
+            new AcknowledgementBatchData(10, 11, [(byte)AcknowledgeType.Accept])
+        ]);
+        long[] destination = [-1];
+
+        await Assert.That(() => offsets.CopyTo(destination)).Throws<ArgumentException>();
+        await Assert.That(destination[0]).IsEqualTo(-1);
+    }
+
+    [Test]
     public async Task OffsetView_RejectsInvalidIndexAndShortDestination()
     {
         var offsets = new ShareAcknowledgedOffsets(
