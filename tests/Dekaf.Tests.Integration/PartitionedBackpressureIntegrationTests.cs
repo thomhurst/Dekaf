@@ -64,7 +64,18 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
             MaxBufferedRecordsPerPartition = 2
         }, stop.Token).AsTask();
 
-        await Assert.That(async () => await run).Throws<OperationCanceledException>();
+        // Cancellation can end the batch stream normally or interrupt a pending read.
+        try
+        {
+            await run.WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested && !timeout.IsCancellationRequested)
+        {
+            await Assert.That(run.IsCanceled).IsTrue();
+        }
+
+        timeout.Token.ThrowIfCancellationRequested();
+        await Assert.That(stop.IsCancellationRequested).IsTrue();
         await Assert.That(offsets).IsEquivalentTo(new long[] { 0, 1, 2, 3 }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
