@@ -57,8 +57,12 @@ held.
 ## Route deserialization by header
 
 `HeaderRoutingDeserializer<T>` chooses a child deserializer from the last header with the
-configured name. Missing, null, unknown values use the fallback. Route values and child
-deserializers are copied and indexed at construction; warmed dispatch allocates `0 B`.
+configured name. If that header is missing or its value is null or unknown, the router uses
+the fallback.
+
+At construction, the router copies and indexes the route value bytes. It reuses the child
+and fallback deserializer instances you supply, wrapping them in adapters when needed.
+Two routers that use the same deserializer share its state. Warmed dispatch allocates `0 B`.
 
 ```csharp
 var eventDeserializer = new HeaderRoutingDeserializer<IEvent>(
