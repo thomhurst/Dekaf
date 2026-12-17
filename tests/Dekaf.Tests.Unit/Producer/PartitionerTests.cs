@@ -1020,6 +1020,18 @@ public class LibrdkafkaPartitionerTests
     }
 
     [Test]
+    public async Task Murmur2Partitioner_NullAndEmptyKeys_MapToSinglePartition()
+    {
+        var partitioner = new Murmur2Partitioner();
+        const int ExpectedPartition = 11; // Empty-key hash 0x106e08d9 modulo 17.
+
+        await Assert.That(partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, keyIsNull: true, 17))
+            .IsEqualTo(ExpectedPartition);
+        await Assert.That(partitioner.Partition("topic", ReadOnlySpan<byte>.Empty, keyIsNull: false, 17))
+            .IsEqualTo(ExpectedPartition);
+    }
+
+    [Test]
     public async Task Murmur2RandomPartitioner_EmptyNonNullKey_UsesMurmur2()
     {
         var partitioner = new Murmur2RandomPartitioner();
