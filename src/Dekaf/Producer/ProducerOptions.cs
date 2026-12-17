@@ -230,8 +230,8 @@ public sealed class ProducerOptions
 
     /// <summary>
     /// Linger time in milliseconds before sending a batch.
-    /// Default is 0 (immediate send), matching the Java Kafka producer default.
-    /// Use <see cref="ProducerBuilder{TKey,TValue}.ForHighThroughput"/> to set 100ms
+    /// The default is 0 ms.
+    /// Use <see cref="ProducerBuilder{TKey,TValue}.ForHighThroughput"/> to set 100 ms
     /// for throughput-oriented workloads.
     /// </summary>
     public int LingerMs
