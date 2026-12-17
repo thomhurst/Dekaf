@@ -509,4 +509,39 @@ public class CachingStringDeserializerTests
         await Assert.That(first).IsEqualTo(payload);
         await Assert.That(ReferenceEquals(first, second)).IsTrue();
     }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ConsumerBuilder_WithCachedStringValues_PreservesCustomDeserializer(bool cacheFirst)
+    {
+        var custom = new CountingStringDeserializer();
+        ConsumerBuilder<string, string> builder = Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers("localhost:9092")
+            .WithGroupId("cache-test");
+
+        await using IKafkaConsumer<string, string> consumer = cacheFirst
+            ? builder.WithCachedStringValues().WithValueDeserializer(custom).Build()
+            : builder.WithValueDeserializer(custom).WithCachedStringValues().Build();
+
+        IDeserializer<string> deserializer = GetDeserializerField(consumer, "_valueDeserializer");
+        SerializationContext context = ValueContext();
+        ReadOnlyMemory<byte> data = ToUtf8("payload");
+
+        string first = deserializer.Deserialize(data, context);
+        string second = deserializer.Deserialize(data, context);
+
+        await Assert.That(first).IsEqualTo("1:payload");
+        await Assert.That(second).IsEqualTo("2:payload");
+    }
+
+    private sealed class CountingStringDeserializer : IDeserializer<string>
+    {
+        private int _calls;
+
+        public string Deserialize(ReadOnlyMemory<byte> data, SerializationContext context)
+        {
+            return $"{++_calls}:{Encoding.UTF8.GetString(data.Span)}";
+        }
+    }
 }
