@@ -733,19 +733,20 @@ public class SerializerTests
     }
 
     [Test]
-    public async Task NullableStringSerializer_Null_ReturnsNull()
+    public async Task NullableStringSerializer_EmptyPayload_DistinguishesEmptyStringFromTombstone()
     {
         ISerde<string?> serializer = Serializers.NullableString;
-        var context = new SerializationContext
-        {
-            Topic = "test",
-            Component = SerializationComponent.Value,
-            IsNull = true
-        };
+        SerializationContext context = CreateContext();
+        ReadOnlyMemory<byte> payload = ReadOnlyMemory<byte>.Empty;
 
-        string? result = serializer.Deserialize(ReadOnlyMemory<byte>.Empty, context);
+        context.IsNull = false;
+        string? empty = serializer.Deserialize(payload, context);
 
-        await Assert.That(result).IsNull();
+        context.IsNull = true;
+        string? tombstone = serializer.Deserialize(payload, context);
+
+        await Assert.That(empty).IsEqualTo(string.Empty);
+        await Assert.That(tombstone).IsNull();
     }
 
     [Test]
