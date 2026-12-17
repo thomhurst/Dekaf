@@ -1,6 +1,7 @@
 using System.Buffers;
 using Dekaf.Protocol;
 using Dekaf.Serialization;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Unit.Serialization;
 
@@ -56,13 +57,50 @@ public class HeaderRecordStructTests
     }
 
     [Test]
-    public async Task GetValueAsArray_NonNull_ReturnsBytes()
+    public async Task GetValueAsArray_WholeArray_IsolatesWritesInBothDirections()
     {
-        byte[] data = new byte[] { 1, 2, 3 };
+        byte[] data = [1, 2, 3];
         var header = new Header("key", data);
+
+        byte[]? copy = header.GetValueAsArray();
+
+        await Assert.That(copy).IsNotNull();
+        await Assert.That(copy!).IsEquivalentTo(data, CollectionOrdering.Matching);
+
+        copy![0] = 9;
+        await Assert.That(data[0]).IsEqualTo((byte)1);
+
+        data[1] = 8;
+        await Assert.That(copy[1]).IsEqualTo((byte)2);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task GetValueAsArray_Slice_ReturnsOnlySelectedBytesInOrder(bool useMemoryManager)
+    {
+        byte[] data = [0xAA, 3, 1, 2, 0xBB];
+        using NonArrayMemoryManager? manager = useMemoryManager ? new NonArrayMemoryManager(data) : null;
+        Memory<byte> memory = manager?.Memory ?? data.AsMemory();
+        var header = new Header("key", memory.Slice(1, 3));
+
         byte[]? result = header.GetValueAsArray();
+
         await Assert.That(result).IsNotNull();
-        await Assert.That(result!).IsEquivalentTo(data);
+        byte[] expected = [3, 1, 2];
+        await Assert.That(result!).IsEquivalentTo(expected, CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task GetValueAsArray_EmptySlice_ReturnsNonNullEmptyArray()
+    {
+        byte[] data = [1, 2];
+        var header = new Header("key", data.AsMemory(1, 0));
+
+        byte[]? result = header.GetValueAsArray();
+
+        await Assert.That(result).IsNotNull();
+        await Assert.That(result!).IsEmpty();
     }
 
     [Test]
