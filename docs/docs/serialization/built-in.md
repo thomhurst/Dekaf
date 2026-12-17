@@ -13,7 +13,7 @@ Dekaf includes serializers for common types that are automatically used when you
 |------|------------|-------------|
 | `string` | `Serializers.String` | UTF-8 encoded |
 | `byte[]` | `Serializers.ByteArray` | Raw bytes |
-| `ReadOnlyMemory<byte>` | `Serializers.RawBytes` | Zero-copy bytes |
+| `ReadOnlyMemory<byte>` | `Serializers.RawBytes` | Copies bytes to the writer on serialization. Deserialization is zero-copy. |
 | `int` | `Serializers.Int32` | Big-endian 32-bit |
 | `long` | `Serializers.Int64` | Big-endian 64-bit |
 | `Guid` | `Serializers.Guid` | 16 bytes |
@@ -69,7 +69,7 @@ await producer.ProduceAsync("topic", "key", new byte[] { 1, 2, 3, 4 });
 
 ## ReadOnlyMemory Serializer
 
-Zero-copy byte handling:
+In the producer example below, `Serializers.RawBytes.Serialize` copies the bytes in `data` into the destination writer. On the consumer side, `Deserialize` returns the input `ReadOnlyMemory<byte>` without copying it. The returned memory is valid only while consuming the current message batch.
 
 ```csharp
 using Dekaf;
