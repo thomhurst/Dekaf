@@ -8,6 +8,25 @@ namespace Dekaf.Tests.Unit.SchemaRegistry;
 public sealed class AvroPocoArrayTests
 {
     [Test]
+    [Arguments(1_048_577)]
+    [Arguments(int.MaxValue)]
+    public async Task GetExpandedCollectionCapacity_RequiredCapacityAboveLimit_Throws(int requiredCapacity)
+    {
+        await Assert.That(() => AvroValueReader.GetExpandedCollectionCapacity(524_288, requiredCapacity))
+            .Throws<InvalidDataException>();
+    }
+
+    [Test]
+    [Arguments(524_288, 1_048_576)]
+    [Arguments(600_000, 600_001)]
+    public async Task GetExpandedCollectionCapacity_GrowthReachesLimit_ReturnsLimit(int currentCapacity, int requiredCapacity)
+    {
+        int capacity = AvroValueReader.GetExpandedCollectionCapacity(currentCapacity, requiredCapacity);
+
+        await Assert.That(capacity).IsEqualTo(1_048_576);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task GeneratedCodec_RoundTripsJaggedArrays(bool empty)

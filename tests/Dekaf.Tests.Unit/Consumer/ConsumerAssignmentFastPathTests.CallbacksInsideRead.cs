@@ -164,12 +164,16 @@ public sealed partial class ConsumerAssignmentFastPathTests
             AssignedResponse(1, 0, 1),
             AssignedResponse(2, 0));
         KafkaConsumer<string, string> consumer = harness.Consumer;
+        // Callback delivery wakes the heartbeat loop. Only the scripted heartbeat should
+        // update the assignment between these non-blocking polls.
+        ConsumerCoordinator coordinator = GetCoordinator(consumer);
+        await coordinator.StopHeartbeatAsync();
         MarkInitialized(consumer);
         InvokePrivate(consumer, "EnqueuePendingFetch", CreateFetch(s_partition0, baseOffset: 10));
 
         int revocations = 0;
         listener.OnRevoked = _ => revocations++;
-        await InvokeSteadyHeartbeatAsync(GetCoordinator(consumer));
+        await InvokeSteadyHeartbeatAsync(coordinator);
         await Assert.That(revocations).IsEqualTo(0);
 
         await Assert.That(async () => await consumer.ConsumeOneAsync(TimeSpan.Zero, new CancellationToken(canceled: true)))
