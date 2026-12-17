@@ -2469,7 +2469,12 @@ public sealed class BrokerSenderSendLoopTests : ScriptedProduceResponseFixture
         {
             sender.Enqueue(CreateTestBatch(valueTaskSourcePool, Topic, partition: 0, messageCount: 3));
 
-            await WaitUntilAsync(() => Volatile.Read(ref messagesSent) >= 3, cancellationToken);
+            // The listener receives messages and bytes in separate callbacks.
+            await WaitUntilAsync(
+                () => Volatile.Read(ref messagesSent) >= 3 && Volatile.Read(ref bytesSent) > 0,
+                cancellationToken);
+
+            await Assert.That(Volatile.Read(ref messagesSent)).IsEqualTo(3L);
 
             // Bytes are the batch's encoded wire size, stamped during serialization.
             await Assert.That(Volatile.Read(ref bytesSent)).IsGreaterThan(0);
