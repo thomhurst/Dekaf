@@ -168,6 +168,57 @@ public class SerializerTests
     }
 
     [Test]
+    public async Task GuidSerializer_ReadsAndWritesBigEndianBytes()
+    {
+        var value = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
+        byte[] expected = [0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF];
+
+        await AssertWireFormat(Serializers.Guid, value, expected);
+    }
+
+    [Test]
+    public async Task DoubleSerializer_ReadsAndWritesBigEndianBytes()
+    {
+        await AssertWireFormat(Serializers.Double, -1.5, [0xBF, 0xF8, 0, 0, 0, 0, 0, 0]);
+    }
+
+    [Test]
+    public async Task DoubleSerializer_PreservesNegativeZeroSignBit()
+    {
+        double result = await AssertWireFormat(Serializers.Double, -0.0, [0x80, 0, 0, 0, 0, 0, 0, 0]);
+
+        await Assert.That(double.IsNegative(result)).IsTrue();
+    }
+
+    [Test]
+    public async Task FloatSerializer_ReadsAndWritesBigEndianBytes()
+    {
+        await AssertWireFormat(Serializers.Float, -1.5f, [0xBF, 0xC0, 0, 0]);
+    }
+
+    [Test]
+    public async Task FloatSerializer_PreservesNegativeZeroSignBit()
+    {
+        float result = await AssertWireFormat(Serializers.Float, -0.0f, [0x80, 0, 0, 0]);
+
+        await Assert.That(float.IsNegative(result)).IsTrue();
+    }
+
+    private static async Task<T> AssertWireFormat<T>(ISerde<T> serializer, T value, byte[] expected)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        SerializationContext context = CreateContext();
+
+        serializer.Serialize(value, ref buffer, context);
+        T result = serializer.Deserialize(expected, context);
+
+        await Assert.That(buffer.WrittenSpan.SequenceEqual(expected)).IsTrue();
+        await Assert.That(result).IsEqualTo(value);
+
+        return result;
+    }
+
+    [Test]
     public async Task GuidSerializer_SerializesAndDeserializes()
     {
         ISerde<Guid> serializer = Serializers.Guid;
