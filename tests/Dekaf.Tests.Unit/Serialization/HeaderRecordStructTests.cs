@@ -43,6 +43,29 @@ public class HeaderRecordStructTests
     }
 
     [Test]
+    public async Task Conversions_ExplicitNull_SkipNonEmptyMemoryManagerSlice()
+    {
+        using var manager = new NonArrayMemoryManager("[héllo]"u8.ToArray());
+        byte[] expected = "héllo"u8.ToArray();
+        ReadOnlyMemory<byte> slice = manager.Memory.Slice(1, expected.Length);
+        int initialReads = manager.GetSpanCalls;
+
+        var header = new Header("key", slice, isNull: true);
+
+        await Assert.That(header.GetValueAsArray()).IsNull();
+        await Assert.That(header.GetValueAsString()).IsNull();
+        await Assert.That(header.ToString()).IsEqualTo("key=(null)");
+        await Assert.That(manager.GetSpanCalls).IsEqualTo(initialReads);
+
+        var control = new Header("key", slice, isNull: false);
+
+        await Assert.That(control.GetValueAsArray()!).IsEquivalentTo(expected, CollectionOrdering.Matching);
+        await Assert.That(control.GetValueAsString()).IsEqualTo("héllo");
+        await Assert.That(control.ToString()).IsEqualTo("key=héllo");
+        await Assert.That(manager.GetSpanCalls).IsGreaterThan(initialReads);
+    }
+
+    [Test]
     public async Task IsValueNull_NonNullValue_ReturnsFalse()
     {
         var header = new Header("key", "value"u8.ToArray());
@@ -226,8 +249,14 @@ public class HeaderRecordStructTests
 
     private sealed class NonArrayMemoryManager(byte[] bytes) : MemoryManager<byte>
     {
+        public int GetSpanCalls
+        {
+            get; private set;
+        }
+
         public override Span<byte> GetSpan()
         {
+            GetSpanCalls++;
             return bytes;
         }
 
