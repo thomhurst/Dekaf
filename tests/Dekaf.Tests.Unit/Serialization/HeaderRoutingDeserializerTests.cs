@@ -180,6 +180,32 @@ public sealed class HeaderRoutingDeserializerTests
     }
 
     [Test]
+    public async Task Deserialize_RegisteredEmptyRouteDistinguishesNullFromEmptyUsingLastHeader()
+    {
+        var router = new HeaderRoutingDeserializer<string>(
+            "event-type",
+            new PrefixDeserializer("fallback"),
+            new HeaderDeserializerRoute<string>(ReadOnlyMemory<byte>.Empty, new PrefixDeserializer("empty")));
+        var empty = new Header("event-type", Array.Empty<byte>());
+        var nullHeader = new Header("event-type", (byte[]?)null);
+        byte[] payload = "payload"u8.ToArray();
+
+        await AssertRouteAsync([empty], "empty:payload");
+        await AssertRouteAsync([nullHeader], "fallback:payload");
+        await AssertRouteAsync([empty, nullHeader], "fallback:payload");
+        await AssertRouteAsync([nullHeader, empty], "empty:payload");
+
+        async Task AssertRouteAsync(Header[] headers, string expected)
+        {
+            SerializationContext context = CreateContext();
+            context.Headers = new Headers(headers);
+
+            await Assert.That(router.Deserialize(payload, context)).IsEqualTo(expected);
+            await Assert.That(router.DeserializeWithHeaders(payload, CreateContext(), headers)).IsEqualTo(expected);
+        }
+    }
+
+    [Test]
     public async Task Deserialize_DuplicateHeadersUsesLastValue()
     {
         HeaderRoutingDeserializer<string> router = CreateRouter();
