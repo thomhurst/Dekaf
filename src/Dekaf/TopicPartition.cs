@@ -62,6 +62,12 @@ public readonly record struct TopicPartitionTimestamp(string Topic, int Partitio
     /// <summary>
     /// Creates a TopicPartitionTimestamp from a TopicPartition and DateTimeOffset.
     /// </summary>
+    /// <remarks>
+    /// This overload converts <paramref name="timestamp"/> to Unix milliseconds. Kafka interprets
+    /// -1 as <see cref="Latest"/> and -2 as <see cref="Earliest"/>. Reject calculated times before
+    /// the Unix epoch by checking for <c>timestamp.ToUnixTimeMilliseconds() &lt; 0</c>.
+    /// For a full replay, pass <see cref="Earliest"/> explicitly to the <c>long</c> overload.
+    /// </remarks>
     public TopicPartitionTimestamp(TopicPartition topicPartition, DateTimeOffset timestamp)
         : this(topicPartition.Topic, topicPartition.Partition, timestamp.ToUnixTimeMilliseconds())
     {

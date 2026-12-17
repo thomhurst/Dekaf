@@ -434,6 +434,14 @@ The result has an entry for every requested partition. If a partition has no lea
 because it does not exist or a leader election is in progress, the call retries and then throws a
 `KafkaException` that names the partition.
 
+The `TopicPartitionTimestamp(TopicPartition, DateTimeOffset)` overload also converts the time
+to Unix milliseconds. One millisecond before the Unix epoch becomes `-1` (`Latest`), so seeking
+to the returned offset skips the backlog. Two milliseconds before the epoch becomes `-2` (`Earliest`).
+
+Reject calculated times when `targetTime < DateTimeOffset.UnixEpoch` before constructing the query.
+For a full replay of retained records, request the first available offset explicitly with
+`new TopicPartitionTimestamp(partition, TopicPartitionTimestamp.Earliest)`.
+
 ### Log Truncation Recovery
 
 After broker failover, leader-epoch validation can report that a new leader's log ends before
