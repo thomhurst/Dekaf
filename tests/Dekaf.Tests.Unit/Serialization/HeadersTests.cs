@@ -872,6 +872,19 @@ public class HeadersTests
     }
 
     [Test]
+    public async Task AddIfNotNull_EmptyValue_AddsNonNullEmptyHeader()
+    {
+        var headers = new Headers();
+
+        headers.AddIfNotNull("key", "");
+
+        await Assert.That(headers.Count).IsEqualTo(1);
+        await Assert.That(headers[0].Key).IsEqualTo("key");
+        await Assert.That(headers[0].IsValueNull).IsFalse();
+        await Assert.That(headers[0].Value.Length).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task AddIfNotNull_NullValue_DoesNotAddHeader()
     {
         var headers = new Headers();
@@ -897,6 +910,19 @@ public class HeadersTests
         var headers = new Headers();
         headers.AddIfNotNullOrEmpty("key", "value");
         await Assert.That(headers.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AddIfNotNullOrEmpty_WhitespaceValue_PreservesWhitespace()
+    {
+        const string Whitespace = " \t ";
+        var headers = new Headers();
+
+        headers.AddIfNotNullOrEmpty("key", Whitespace);
+
+        await Assert.That(headers.Count).IsEqualTo(1);
+        await Assert.That(headers[0].Key).IsEqualTo("key");
+        await Assert.That(headers[0].GetValueAsString()).IsEqualTo(Whitespace);
     }
 
     [Test]
