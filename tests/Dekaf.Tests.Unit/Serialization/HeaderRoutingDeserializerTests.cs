@@ -206,6 +206,24 @@ public sealed class HeaderRoutingDeserializerTests
     }
 
     [Test]
+    [Arguments(true, "created:payload")]
+    [Arguments(false, "fallback:payload")]
+    public async Task Deserialize_IgnoresDifferentlyCasedHeaderName(bool includeExactMatch, string expected)
+    {
+        HeaderRoutingDeserializer<string> router = CreateRouter();
+        var differentCase = new Header("Event-Type", "deleted"u8.ToArray());
+        Header[] headers = includeExactMatch
+            ? [new Header("event-type", "created"u8.ToArray()), differentCase]
+            : [differentCase];
+        SerializationContext context = CreateContext();
+        context.Headers = new Headers(headers);
+        byte[] payload = "payload"u8.ToArray();
+
+        await Assert.That(router.Deserialize(payload, context)).IsEqualTo(expected);
+        await Assert.That(router.DeserializeWithHeaders(payload, CreateContext(), headers)).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task Deserialize_DuplicateHeadersUsesLastValue()
     {
         HeaderRoutingDeserializer<string> router = CreateRouter();
