@@ -247,6 +247,20 @@ public class SerializerTests
     }
 
     [Test]
+    public async Task ByteArraySerializer_DeserializeFullArray_ReturnsIndependentCopy()
+    {
+        byte[] input = [1, 2, 3];
+
+        byte[] result = Serializers.ByteArray.Deserialize(input, CreateContext());
+
+        input[0] = 4;
+        await Assert.That(result).IsEquivalentTo(new byte[] { 1, 2, 3 }, CollectionOrdering.Matching);
+
+        result[1] = 5;
+        await Assert.That(input[1]).IsEqualTo((byte)2);
+    }
+
+    [Test]
     public async Task ByteArraySerializer_NullRecord_ReturnsNull()
     {
         ISerde<byte[]> serializer = Serializers.ByteArray;
