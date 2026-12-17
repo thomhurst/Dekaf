@@ -1,5 +1,6 @@
 using System.Text;
 using Dekaf.Serialization;
+using TUnit.Assertions.Enums;
 
 namespace Dekaf.Tests.Unit.Serialization;
 
@@ -39,6 +40,23 @@ public sealed class BuiltInDeserializerFastPathTests
         await Assert.That(raw.Equals(Serializers.RawBytes.Deserialize(data, context))).IsTrue();
 
         await Assert.That(BuiltInDeserializerFastPath.TryDeserialize(data, out Ignore _)).IsTrue();
+    }
+
+    [Test]
+    public async Task TryDeserialize_RawBytes_PreservesOriginalMemorySlice()
+    {
+        byte[] buffer = [0xAA, 1, 2, 3, 0xBB];
+        ReadOnlyMemory<byte> input = buffer.AsMemory(1, 3);
+        byte[] expected = [1, 2, 3];
+        var context = new SerializationContext { Topic = "t", Component = SerializationComponent.Value };
+
+        ReadOnlyMemory<byte> direct = Serializers.RawBytes.Deserialize(input, context);
+        await Assert.That(direct.Equals(input)).IsTrue();
+        await Assert.That(direct.ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
+
+        await Assert.That(BuiltInDeserializerFastPath.TryDeserialize(input, out ReadOnlyMemory<byte> fast)).IsTrue();
+        await Assert.That(fast.Equals(input)).IsTrue();
+        await Assert.That(fast.ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
     }
 
     [Test]
