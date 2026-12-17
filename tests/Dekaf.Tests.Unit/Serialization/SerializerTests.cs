@@ -351,6 +351,23 @@ public class SerializerTests
     #region DateTime Serializer Tests
 
     [Test]
+    public async Task DateTimeSerializer_ReadsAndWritesBigEndianUtcTicks()
+    {
+        ISerde<DateTime> serializer = Serializers.DateTime;
+        var buffer = new ArrayBufferWriter<byte>();
+        SerializationContext context = CreateContext();
+        var value = new DateTime(0x0812_3456_789A_BCDE, DateTimeKind.Utc);
+        byte[] expected = [0x08, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE];
+
+        serializer.Serialize(value, ref buffer, context);
+        DateTime result = serializer.Deserialize(expected, context);
+
+        await Assert.That(buffer.WrittenSpan.SequenceEqual(expected)).IsTrue();
+        await Assert.That(result).IsEqualTo(value);
+        await Assert.That(result.Kind).IsEqualTo(DateTimeKind.Utc);
+    }
+
+    [Test]
     public async Task DateTimeSerializer_RoundTrip_MinValue()
     {
         ISerde<DateTime> serializer = Serializers.DateTime;
@@ -449,6 +466,26 @@ public class SerializerTests
     #region DateTimeOffset Serializer Tests
 
     [Test]
+    [Arguments(330, "08123456789ABCDE014A")]
+    [Arguments(-300, "08123456789ABCDEFED4")]
+    public async Task DateTimeOffsetSerializer_ReadsAndWritesBigEndianUtcTicksAndOffsetMinutes(int offsetMinutes, string hex)
+    {
+        ISerde<DateTimeOffset> serializer = Serializers.DateTimeOffset;
+        var buffer = new ArrayBufferWriter<byte>();
+        SerializationContext context = CreateContext();
+        var utc = new DateTimeOffset(0x0812_3456_789A_BCDE, TimeSpan.Zero);
+        var offset = TimeSpan.FromMinutes(offsetMinutes);
+        byte[] expected = Convert.FromHexString(hex);
+
+        serializer.Serialize(utc.ToOffset(offset), ref buffer, context);
+        DateTimeOffset result = serializer.Deserialize(expected, context);
+
+        await Assert.That(buffer.WrittenSpan.SequenceEqual(expected)).IsTrue();
+        await Assert.That(result.UtcTicks).IsEqualTo(utc.UtcTicks);
+        await Assert.That(result.Offset).IsEqualTo(offset);
+    }
+
+    [Test]
     public async Task DateTimeOffsetSerializer_RoundTrip_UtcOffset()
     {
         ISerde<DateTimeOffset> serializer = Serializers.DateTimeOffset;
@@ -528,6 +565,22 @@ public class SerializerTests
     #endregion
 
     #region TimeSpan Serializer Tests
+
+    [Test]
+    public async Task TimeSpanSerializer_ReadsAndWritesNegativeBigEndianTicks()
+    {
+        ISerde<TimeSpan> serializer = Serializers.TimeSpan;
+        var buffer = new ArrayBufferWriter<byte>();
+        SerializationContext context = CreateContext();
+        var value = TimeSpan.FromTicks(-0x0123_4567_89AB_CDEF);
+        byte[] expected = [0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x11];
+
+        serializer.Serialize(value, ref buffer, context);
+        TimeSpan result = serializer.Deserialize(expected, context);
+
+        await Assert.That(buffer.WrittenSpan.SequenceEqual(expected)).IsTrue();
+        await Assert.That(result).IsEqualTo(value);
+    }
 
     [Test]
     public async Task TimeSpanSerializer_RoundTrip_Zero()
