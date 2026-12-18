@@ -12,8 +12,12 @@ namespace Dekaf.Producer;
 /// eliminating per-message allocations in the producer hot path.
 ///
 /// Thread-safety: All completion methods (SetResult, SetException, TrySetResult, TrySetException,
-/// TrySetCanceled) use CAS on _hasCompleted and are safe to race against each other.
-/// Only the first to complete wins; subsequent calls are no-ops.
+/// TrySetCanceled) use CAS on _hasCompleted and are safe to race against each other only while
+/// the caller has not yet consumed the result. Until then the first to complete wins and
+/// subsequent calls are no-ops. Once GetResult runs, it resets _hasCompleted and returns the
+/// instance to the pool, so a completion call that arrives later succeeds and completes whichever
+/// operation re-rented the instance. Every holder must therefore stop completing a source as soon
+/// as another party may have completed it; the CAS does not protect a late completer.
 ///
 /// Ownership: a producer batch, append work item or pending append can still hold a reference
 /// to this source after the awaiting caller has stopped waiting. A source completed by the
