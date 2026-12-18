@@ -1,244 +1,182 @@
-/*
- * The homepage is always dark, whatever the site theme: it reads as a quietly running
- * topic, and the record lanes need the dark ground to show against.
- */
 .home {
-  --ink: #171412;
-  --ink-raised: #1f1b18;
-  --ink-line: #2f2924;
-  --foam: #ece6df;
-  --foam-muted: #a8a097;
-  --copper: #c8743f;
-  --sand: #c9b49a;
-  --slate: #7f97a6;
-  --dim: #26201c;
-  --dekaf-focus: #e09a68;
-  overflow-x: clip;
-  color: var(--foam);
-  background: var(--ink);
+  width: min(65rem, 90%);
+  margin: 0 auto;
+  padding: clamp(2rem, 4vw, 4rem) 0;
 }
 
-.home h1, .home h2, .home h3 { color: inherit; }
-.home a { color: var(--foam); }
-.home ::selection { color: var(--ink); background: #ecc3a5; }
-
-.container { width: min(1180px, calc(100% - 6rem)); margin-inline: auto; }
-
-/* Hero: two lanes above and two below a headline that interrupts the stream */
-.hero { display: grid; gap: 4.5rem; padding: 3.5rem 0 4rem; }
-
-.lanes {
+.intro, .row {
   display: grid;
-  gap: 10px;
-  mask-image: linear-gradient(to right, transparent 0, #000 12%, #000 88%, transparent 100%);
+  grid-template-columns: 25% minmax(0, 1fr);
 }
 
-.lane { position: relative; height: 12px; overflow: hidden; }
-.laneTrack {
-  display: flex;
-  gap: 5px;
-  width: max-content;
-  height: 100%;
-  animation: stream var(--lane-seconds) linear infinite;
+.intro {
+  grid-template-columns: 50% 1fr;
+  align-items: center;
 }
-.record { flex: none; height: 100%; border-radius: 2px; }
-.dim { background: var(--dim); }
-.hot { background: var(--copper); }
-.caramel { background: color-mix(in srgb, var(--sand) 70%, var(--ink)); }
-.steel { background: color-mix(in srgb, var(--slate) 70%, var(--ink)); }
 
-.laneLabel {
-  position: absolute;
-  top: 50%;
-  right: 4rem;
-  display: flex;
-  gap: 0.75rem;
-  padding: 0 0.75rem;
-  color: var(--foam-muted);
-  background: var(--ink);
-  font-family: var(--dekaf-font-mono);
-  font-size: 0.7rem;
+.intro h1 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  font-size: clamp(6rem, 14vw, 10rem);
   line-height: 1;
-  font-variant-numeric: tabular-nums;
-  transform: translateY(-50%);
-}
-.laneLabel span:first-child { color: var(--copper); }
-
-.heroBody { display: grid; gap: 2.25rem; }
-
-.headline {
+  letter-spacing: -.065em;
   margin: 0;
-  font-size: clamp(2.5rem, 5.6vw, 5.25rem);
-  font-weight: 650;
-  line-height: 1;
-  letter-spacing: -0.045em;
 }
 
-/*
- * "librdkafka" is taken out: the letters turn into copper records and drop into the
- * stream below, leaving the word faint so the sentence still reads. Each letter's drift
- * (--tx, --ty, --turn) is set inline.
- */
-.dropped { position: relative; display: inline-block; color: color-mix(in srgb, var(--foam) 26%, transparent); }
-.droppedLetters { position: absolute; inset: 0; display: flex; }
-.droppedLetter {
-  display: inline-block;
-  color: var(--foam);
-  border-radius: 0.05em;
-  animation: takeOut 1.6s cubic-bezier(0.55, 0, 0.75, 0.3) forwards;
-  animation-delay: calc(1s + var(--i) * 0.07s);
+.intro p {
+  max-width: 36ch;
+  font-size: clamp(1.3rem, 2.3vw, 1.75rem);
+  line-height: 1.35;
+  letter-spacing: -.035em;
+  margin-bottom: 1rem;
 }
 
-.heroFoot {
+.intro a {
+  font-weight: 600;
+  text-underline-offset: .25em;
+}
+
+.stream {
+  color: var(--dekaf-accent);
+  margin: 1rem 0 2rem;
+}
+
+.stream svg {
+  display: block;
+  width: 100%;
+  height: clamp(8rem, 19vw, 14rem);
+  margin-bottom: .5rem;
+}
+
+.pulse {
+  fill: none;
+  stroke: #ff702c;
+  stroke-width: 14;
+  stroke-linecap: round;
+  stroke-dasharray: 12 1000;
+  animation: deliver 1.4s ease-in-out forwards;
+}
+
+@keyframes deliver {
+  from { stroke-dashoffset: 12; }
+  to { stroke-dashoffset: -1000; }
+}
+
+.controls {
   display: grid;
-  grid-template-columns: minmax(0, 34rem) auto;
-  gap: 1.75rem 4rem;
-  align-items: end;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: .75rem;
+  color: var(--dekaf-muted);
+  font: .8rem/1.5 var(--dekaf-font-mono);
+}
+
+.controls button {
+  justify-self: start;
+  color: var(--dekaf-accent);
+  font-weight: 500;
+  padding-block: .5rem;
+}
+
+.controls button span { color: #e35c1c; }
+.controls button:disabled { cursor: progress; }
+.controls span[role] { text-align: right; }
+
+.row {
+  border-top: 1px solid var(--dekaf-border);
+  padding: 1.5rem 0;
+}
+
+.row h2 {
+  font-size: 1.1rem;
+  line-height: 1.7rem;
+  letter-spacing: -.025em;
+  margin: 0;
+}
+
+.install, .files {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  font: .9rem/1.7rem var(--dekaf-font-mono);
+}
+
+.install {
+  position: relative;
   justify-content: space-between;
 }
-.heroDescription { margin: 0; color: var(--foam-muted); font-size: 1.1rem; line-height: 1.65; }
-.heroActions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
-.primaryButton {
-  display: inline-flex;
-  align-items: center;
-  min-height: 46px;
-  padding: 0 1.35rem;
-  border-radius: 8px;
-  color: var(--ink) !important;
-  background: var(--foam);
-  font-weight: 600;
-}
-.primaryButton:hover { background: #ffffff; text-decoration: none; }
-.installChip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 46px;
-  padding: 0 1.1rem;
-  border: 1px solid var(--ink-line);
-  border-radius: 8px;
-  color: var(--foam-muted);
-  background: transparent;
-  font-size: 0.85rem;
+
+.install code {
+  background: none;
+  border: 0;
+  font: inherit;
+  padding: 0;
   user-select: all;
 }
 
-/* The getting-started path, drawn as a consumer reading offsets 0 to 3 */
-.log { position: relative; padding: 2rem 0 1rem; border-top: 1px solid var(--ink-line); }
-.log::before {
+.home :where(button) {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+}
+
+.install button {
+  font: 500 .9rem/1.7rem var(--dekaf-font-body);
+  color: var(--dekaf-accent);
+}
+
+.home button:hover { text-decoration: underline; text-underline-offset: .3em; }
+
+.status {
   position: absolute;
-  top: 3.6rem;
-  bottom: 2rem;
-  left: 4px;
-  width: 1px;
-  content: '';
-  background: linear-gradient(var(--copper), var(--sand) 45%, var(--slate) 80%, transparent);
+  right: 0;
+  top: 100%;
+  z-index: 1;
+  background: var(--dekaf-paper);
+  font-size: .8rem;
 }
-.entry {
+
+.files { margin-bottom: 1rem; }
+.files button { color: var(--dekaf-muted); }
+.files button[aria-pressed='true'] {
+  color: var(--dekaf-accent);
+  box-shadow: inset 0 -2px currentColor;
+  text-decoration: none;
+}
+
+.row :global(.theme-code-block) {
+  margin: 0;
+  border-radius: 4px;
+  --ifm-pre-padding: 1.4rem;
+}
+
+.guides a {
   display: grid;
-  grid-template-columns: 8rem minmax(0, 1fr);
-  gap: 2rem;
-  padding-block: 2.5rem;
-}
-.entryOffset {
-  display: flex;
-  gap: 0.85rem;
-  align-items: center;
-  height: 2.4rem;
-  color: var(--foam-muted);
-  font-family: var(--dekaf-font-mono);
-  font-size: 0.75rem;
-}
-.entryMarker { width: 9px; height: 9px; border-radius: 2px; background: var(--copper); }
-.entry:nth-child(2) .entryMarker { background: var(--sand); }
-.entry:nth-child(3) .entryMarker { background: var(--slate); }
-.entry:nth-child(4) .entryMarker { background: var(--foam-muted); }
-
-.home h2 {
-  margin: 0 0 1.25rem;
-  font-size: clamp(1.6rem, 2.6vw, 2.1rem);
-  font-weight: 650;
-  line-height: 1.15;
-  letter-spacing: -0.035em;
-}
-.entrySplit {
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-  gap: 3.5rem;
-  align-items: start;
-}
-.entrySplit > p { max-width: 26rem; margin: 0; color: var(--foam-muted); font-size: 1rem; line-height: 1.7; }
-.entrySplit code:not(pre code) { color: var(--foam); background: var(--ink-raised); border: 0; }
-.entrySplit :global(.theme-code-block) { margin: 0; border-color: var(--ink-line); }
-.entrySplit :global(.theme-code-block) pre { background: #12100e !important; }
-.entrySplit :global(.theme-code-block) > div:first-child:not(:last-child) { background: var(--ink-raised); border-color: var(--ink-line); }
-.entrySplit :global(.theme-code-block) pre code { font-size: 0.82rem; line-height: 1.8; }
-
-.guideList { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin-bottom: 2rem; }
-.guide { padding-top: 1.1rem; border-top: 1px solid var(--ink-line); }
-.guide h3 { margin-bottom: 0.4rem; font-size: 1.05rem; font-weight: 600; letter-spacing: -0.015em; }
-.guide p { color: var(--foam-muted); font-size: 0.92rem; line-height: 1.6; }
-.guide ul { margin: 0.9rem 0 0; padding: 0; list-style: none; }
-.guide li + li { margin-top: 0.4rem; }
-.guide a, .textLink {
-  font-size: 0.92rem;
-  font-weight: 500;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--copper) 70%, transparent);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
-}
-.guide a:hover, .textLink:hover { color: #e09a68; text-decoration-color: currentColor; }
-
-/* Performance, as the contents label on a bag of decaf */
-.performance {
-  display: grid;
-  grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
-  gap: 5rem;
-  align-items: center;
-  padding: 4rem 0 6rem;
-  border-top: 1px solid var(--ink-line);
-}
-.contentsLabel { margin: 0; padding: 0.7rem 1rem 0.9rem; border-radius: 4px; color: var(--ink); background: var(--foam); }
-.contentsLabel dt, .contentsLabel dd { margin: 0; }
-.labelName { padding-bottom: 0.45rem; border-bottom: 7px solid var(--ink); }
-.labelName dt { font-size: 1.9rem; font-weight: 700; letter-spacing: -0.04em; line-height: 1.1; }
-.labelName dd { font-size: 0.85rem; font-weight: 500; }
-.labelLead { display: flex; align-items: end; justify-content: space-between; gap: 1rem; padding: 0.55rem 0; border-bottom: 4px solid var(--ink); }
-.labelLead dt { font-size: 0.92rem; font-weight: 700; line-height: 1.3; }
-.labelLead dt span { display: block; color: #6e655e; font-size: 0.8rem; font-weight: 500; }
-.labelLead dd { color: #a5531f; font-size: 2.6rem; font-weight: 700; letter-spacing: -0.04em; line-height: 0.9; }
-.labelRow { display: flex; justify-content: space-between; gap: 1rem; padding: 0.4rem 0; border-bottom: 1px solid var(--ink); font-size: 0.88rem; }
-.labelRow:last-child { padding-bottom: 0; border-bottom: 0; }
-.labelRow dt { font-weight: 600; }
-.performanceCopy h2 { max-width: 22ch; }
-.performanceCopy p { max-width: 34rem; color: var(--foam-muted); font-size: 1rem; line-height: 1.7; }
-.performanceLinks { display: flex; flex-wrap: wrap; gap: 1rem 2rem; }
-
-@keyframes stream { to { transform: translateX(-50%); } }
-
-@keyframes takeOut {
-  0% { transform: none; }
-  20% { transform: translateY(-0.06em); color: var(--ink); background: var(--copper); box-shadow: 0 0 0 0.03em var(--copper); }
-  100% { transform: translate(var(--tx), var(--ty)) rotate(var(--turn)) scale(0.12); color: var(--ink); background: var(--copper); opacity: 0; }
+  grid-template-columns: 8rem 1fr auto;
+  align-items: baseline;
+  line-height: 1.7rem;
 }
 
-@media (max-width: 996px) {
-  .container { width: calc(100% - 3rem); }
-  .heroFoot { grid-template-columns: 1fr; }
-  .entry { grid-template-columns: 1fr; gap: 0.5rem; padding-left: 1.75rem; }
-  .entrySplit { grid-template-columns: 1fr; gap: 1.25rem; }
-  .guideList { grid-template-columns: 1fr; gap: 1.25rem; }
-  .performance { grid-template-columns: 1fr; gap: 3rem; }
-  .contentsLabel { max-width: 20rem; }
+.guides a + a {
+  border-top: 1px solid var(--dekaf-border);
+  margin-top: .85rem;
+  padding-top: .85rem;
 }
-@media (max-width: 560px) {
-  .container { width: calc(100% - 2rem); }
-  .hero { gap: 2.75rem; padding-block: 2.25rem 2.5rem; }
-  .heroDescription { font-size: 1rem; }
-  .laneLabel { right: 1rem; }
-  .entrySplit :global(.theme-code-block) pre code { font-size: 0.72rem; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .laneTrack { animation: none; }
-  .droppedLetters { display: none; }
+
+.guides a:hover { text-decoration: none; }
+.guides a:hover strong { text-decoration: underline; text-underline-offset: .25em; }
+.guides span:first-of-type { color: var(--dekaf-muted); font-size: .95rem; }
+
+@media (max-width: 760px) {
+  .intro, .row { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .intro h1 { font-size: clamp(5rem, 24vw, 7rem); }
+  .controls { grid-template-columns: auto 1fr; font-size: .73rem; }
+  .topic { display: none; }
+  .stream { margin-bottom: 1rem; }
+  .install, .files { font-size: .8rem; gap: 1rem; }
+  .guides a { grid-template-columns: 1fr auto; }
+  .guides span:first-of-type { grid-row: 2; }
+  .row :global(.theme-code-block) { --ifm-pre-padding: 1rem; }
 }

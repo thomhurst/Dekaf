@@ -2,18 +2,18 @@
 /** @type {import('prism-react-renderer').PrismTheme} */
 const dekafPrismTheme = {
   plain: {
-    color: '#ece6df',
-    backgroundColor: '#1d1916',
+    color: '#f0f8f3',
+    backgroundColor: '#102824',
   },
   styles: [
-    {types: ['comment', 'prolog', 'doctype', 'cdata'], style: {color: '#8f857c', fontStyle: 'italic'}},
-    {types: ['keyword', 'builtin', 'constant', 'boolean'], style: {color: '#e09a68'}},
-    {types: ['function', 'class-name', 'attr-name'], style: {color: '#9fb6c3'}},
-    {types: ['string', 'char', 'attr-value', 'number'], style: {color: '#cdb48c'}},
-    {types: ['tag', 'selector', 'variable'], style: {color: '#e6c9b0'}},
+    {types: ['comment', 'prolog', 'doctype', 'cdata'], style: {color: '#99afa8', fontStyle: 'italic'}},
+    {types: ['keyword', 'builtin', 'constant', 'boolean'], style: {color: '#81e4bc'}},
+    {types: ['function', 'class-name', 'attr-name'], style: {color: '#91cffa'}},
+    {types: ['string', 'char', 'attr-value', 'number'], style: {color: '#ffd08d'}},
+    {types: ['tag', 'selector', 'variable'], style: {color: '#e4c2ff'}},
     {types: ['inserted'], style: {color: '#a3c0aa'}},
     {types: ['deleted'], style: {color: '#e0a19b'}},
-    {types: ['changed'], style: {color: '#cdb48c'}},
+    {types: ['changed'], style: {color: '#ffd08d'}},
   ],
 };
 
@@ -49,7 +49,7 @@ function rehypeStripHeadingAnchors() {
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: 'Dekaf',
-  tagline: 'Kafka in pure C#, without librdkafka',
+  tagline: 'Apache Kafka for .NET in pure C#',
   favicon: 'img/favicon.ico',
 
   url: 'https://dekaf.tomlonghurst.dev',
@@ -115,7 +115,7 @@ const config = {
       ({
         siteTitle: 'Dekaf',
         siteDescription:
-          'High-performance, pure C# Apache Kafka client library for .NET. A zero-allocation implementation of the Kafka wire protocol with no librdkafka and no native interop.',
+          'High-performance, pure C# Apache Kafka client library for .NET. Build producers and consumers with fluent builders and async streams.',
         // Categories come from URL path segments. Under /Dekaf/docs/, deeper values give
         // every root-level page its own single-entry section, so keep the index flat and
         // let each link's title and description carry the signal.
@@ -184,9 +184,9 @@ const config = {
             label: 'Documentation',
           },
           {
-            href: 'https://tomlonghurst.dev/',
-            label: 'More libraries',
-            position: 'right',
+            to: '/docs/benchmarks',
+            label: 'Benchmarks',
+            position: 'left',
           },
           {
             href: 'https://www.nuget.org/packages/Dekaf',
@@ -200,7 +200,7 @@ const config = {
           },
           {
             href: 'https://github.com/sponsors/thomhurst',
-            label: '❤️ Sponsor',
+            label: 'Sponsor',
             position: 'right',
           },
         ],

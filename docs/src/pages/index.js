@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useState} from 'react';
 import Link from '@docusaurus/Link';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
@@ -30,225 +30,108 @@ await foreach (var message in consumer.ConsumeAsync())
     Console.WriteLine(message.Value);
 }`;
 
-/*
- * Each hero lane is one partition. Records get deterministic widths and tones so the
- * server render and the client render agree. The track holds the sequence twice and
- * slides by half its width, which loops without a seam.
- */
-const lanes = [
-  {partition: 0, seconds: 90, base: 48112, rate: 1},
-  {partition: 1, seconds: 70, base: 33071, rate: 2},
-  {partition: 2, seconds: 110, base: 51204, rate: 1},
-  {partition: 3, seconds: 80, base: 29988, rate: 2},
-];
-
-function makeRecords(seed, count = 44) {
-  let state = seed * 7919 + 104729;
-  const next = () => {
-    state = (state * 9301 + 49297) % 233280;
-    return state / 233280;
-  };
-  return Array.from({length: count}, () => {
-    const roll = next();
-    const tone = roll < 0.12 ? 'hot' : roll < 0.26 ? 'caramel' : roll < 0.38 ? 'steel' : 'dim';
-    return {tone, width: 14 + Math.round(next() * 72)};
-  });
+// The curves converge at each end. Use the same path for the printed
+// lines and the message so the two stay aligned at every viewport size.
+function strand(index) {
+  const t = index / 32;
+  return `M10 110
+    C140 110 ${145 + 90 * t} ${-115 + 440 * t} ${295 + 90 * t} 110
+    S${495 + 95 * t} ${250 - 280 * t} ${655 + 80 * t} 110
+    S890 110 990 110`;
 }
 
-function useTickingOffsets() {
-  const [ticks, setTicks] = useState(0);
-  useEffect(() => {
+const strands = Array.from({length: 33}, (_, index) => strand(index));
+
+function MessageStream() {
+  const [sending, setSending] = useState(false);
+  const [count, setCount] = useState(0);
+
+  function receive() {
+    setSending(false);
+    setCount(value => value + 1);
+  }
+
+  function send() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      return undefined;
+      receive();
+    } else {
+      setSending(true);
     }
-    const id = window.setInterval(() => setTicks(value => value + 1), 900);
-    return () => window.clearInterval(id);
-  }, []);
-  return ticks;
-}
+  }
 
-function Lane({lane, ticks}) {
-  const records = makeRecords(lane.partition + 1);
   return (
-    <div className={styles.lane} style={{'--lane-seconds': `${lane.seconds}s`}}>
-      <div className={styles.laneTrack}>
-        {[...records, ...records].map((record, index) => (
-          <span className={`${styles.record} ${styles[record.tone]}`} style={{width: record.width}} key={index} />
-        ))}
-      </div>
-      <span className={styles.laneLabel}>
-        <span>p{lane.partition}</span>
-        <span>{(lane.base + ticks * lane.rate).toLocaleString('en-US')}</span>
-      </span>
-    </div>
-  );
-}
-
-const droppedWord = 'librdkafka';
-
-function Hero() {
-  const ticks = useTickingOffsets();
-  return (
-    <header className={styles.hero}>
-      <div className={styles.lanes} aria-hidden="true">
-        {lanes.slice(0, 2).map(lane => <Lane lane={lane} ticks={ticks} key={lane.partition} />)}
-      </div>
-
-      <div className={`${styles.container} ${styles.heroBody}`}>
-        <Heading as="h1" className={styles.headline}>
-          Kafka in pure C#,
-          <br />without{' '}
-          <span className={styles.dropped}>
-            {droppedWord}
-            <span className={styles.droppedLetters} aria-hidden="true">
-              {[...droppedWord].map((letter, index) => (
-                <span
-                  className={styles.droppedLetter}
-                  style={{'--i': index, '--tx': `${(0.2 + index * 0.32).toFixed(2)}em`, '--ty': `${(2.5 + (index % 3) * 0.12).toFixed(2)}em`, '--turn': `${index % 2 ? 9 : -9}deg`}}
-                  key={index}>
-                  {letter}
-                </span>
-              ))}
-            </span>
-          </span>.
-        </Heading>
-        <div className={styles.heroFoot}>
-          <p className={styles.heroDescription}>
-            Dekaf is an Apache Kafka client for .NET. Unlike Confluent.Kafka, which wraps the
-            native librdkafka library, it implements the Kafka wire protocol in C#, so there is
-            nothing native to ship and no interop layer to cross.
-          </p>
-          <div className={styles.heroActions}>
-            <Link className={styles.primaryButton} to="/docs/getting-started">Start building</Link>
-            <code className={styles.installChip}>dotnet add package Dekaf</code>
-          </div>
-        </div>
-      </div>
-
-      <div className={styles.lanes} aria-hidden="true">
-        {lanes.slice(2).map(lane => <Lane lane={lane} ticks={ticks} key={lane.partition} />)}
-      </div>
-    </header>
-  );
-}
-
-const guides = [
-  {
-    title: 'Send with confidence',
-    description: 'Batching, idempotence, and transactions.',
-    links: [
-      ['Producer guide', '/docs/producer/basics'],
-      ['Delivery guarantees', '/docs/producer/transactions'],
-    ],
-  },
-  {
-    title: 'Keep consumers moving',
-    description: 'Consumer groups, rebalances, and offset control.',
-    links: [
-      ['Consumer guide', '/docs/consumer/basics'],
-      ['Consumer groups', '/docs/consumer/consumer-groups'],
-    ],
-  },
-  {
-    title: 'Make it your stack',
-    description: 'Serializers, compression, and the .NET services you already use.',
-    links: [
-      ['Dependency injection', '/docs/dependency-injection'],
-      ['Serialization', '/docs/serialization/built-in'],
-    ],
-  },
-];
-
-function Entry({offset, title, children, id}) {
-  return (
-    <section className={styles.entry} aria-labelledby={id}>
-      <div className={styles.entryOffset} aria-hidden="true">
-        <span className={styles.entryMarker} />
-        offset {offset}
-      </div>
-      <div className={styles.entryBody}>
-        <Heading as="h2" id={id}>{title}</Heading>
-        {children}
+    <section className={styles.stream} aria-label="Simulated message delivery">
+      <svg viewBox="0 -50 1000 320" preserveAspectRatio="none" aria-hidden="true">
+        <g stroke="currentColor" fill="none">
+          {strands.map(path => <path key={path} d={path} vectorEffect="non-scaling-stroke" />)}
+        </g>
+        <g fill="currentColor">
+          <circle cx="10" cy="110" r="7" />
+          <circle cx="990" cy="110" r="7" />
+        </g>
+        {sending && (
+          <path className={styles.pulse} d={strands[count % 2 ? 28 : 4]} pathLength="1000"
+            onAnimationEnd={receive} />
+        )}
+      </svg>
+      <div className={styles.controls}>
+        <button type="button" onClick={send} disabled={sending}>
+          <span aria-hidden="true">▶</span> Send message
+        </button>
+        <span className={styles.topic}>Demo · greetings</span>
+        <span role="status">
+          {sending ? 'Sending…' : count ? `Received: Hello, Kafka! · offset ${count - 1}` : 'Consumer waiting'}
+        </span>
       </div>
     </section>
   );
 }
 
-function ReadTheLog() {
+const install = 'dotnet add package Dekaf';
+
+function Install() {
+  const [status, setStatus] = useState('');
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(install);
+      setStatus('Copied!');
+    } catch {
+      setStatus('Select the command to copy it manually');
+    }
+  }
+
   return (
-    <div className={`${styles.container} ${styles.log}`}>
-      <Entry offset={0} title="Add the package." id="install-heading">
-        <div className={styles.entrySplit}>
-          <p>One NuGet package with assets for .NET 11, .NET 10, and .NET Standard 2.0. Nothing
-            native ships with it.</p>
-          <CodeBlock language="bash">dotnet add package Dekaf</CodeBlock>
-        </div>
-      </Entry>
-      <Entry offset={1} title="Produce a message." id="produce-heading">
-        <div className={styles.entrySplit}>
-          <p>Build a producer from a broker address, then await the broker's acknowledgement.
-            Fluent builders guide you to a valid configuration.</p>
-          <CodeBlock language="csharp" title="Producer.cs">{producerCode}</CodeBlock>
-        </div>
-      </Entry>
-      <Entry offset={2} title="Read it back." id="consume-heading">
-        <div className={styles.entrySplit}>
-          <p>Join a consumer group and read records as an async stream with
-            {' '}<code>await foreach</code>.</p>
-          <CodeBlock language="csharp" title="Consumer.cs">{consumerCode}</CodeBlock>
-        </div>
-      </Entry>
-      <Entry offset={3} title="Keep reading." id="guides-heading">
-        <div className={styles.guideList}>
-          {guides.map(guide => (
-            <article className={styles.guide} key={guide.title}>
-              <Heading as="h3">{guide.title}</Heading>
-              <p>{guide.description}</p>
-              <ul>
-                {guide.links.map(([label, to]) => <li key={to}><Link to={to}>{label}</Link></li>)}
-              </ul>
-            </article>
-          ))}
-        </div>
-        <Link className={styles.textLink} to="/docs/">Browse all documentation</Link>
-      </Entry>
+    <div className={styles.install}>
+      <code>{install}</code>
+      <button type="button" onClick={copy} title="Copy install command" aria-label="Copy install command"
+        onBlur={() => setStatus('')} onMouseLeave={() => setStatus('')}>
+        Copy
+      </button>
+      <span className={styles.status} role="status">{status}</span>
     </div>
   );
 }
 
-const contents = [
-  ['librdkafka', 'Not included'],
-  ['Native libraries', 'None'],
-  ['P/Invoke interop', 'None'],
+const guides = [
+  ['Producers', 'Batching, acknowledgements and transactions', '/docs/producer/basics'],
+  ['Consumers', 'Consumer groups, partitions and offsets', '/docs/consumer/basics'],
+  ['Hosting', 'Run a consumer as a .NET background service', '/docs/hosted-services'],
+  ['Performance', 'Tune throughput, latency and memory use', '/docs/performance'],
 ];
 
-function Performance() {
+function Example() {
+  const [producer, setProducer] = useState(true);
+
   return (
-    <section className={`${styles.container} ${styles.performance}`} aria-labelledby="performance-heading">
-      <dl className={styles.contentsLabel} aria-label="What's in Dekaf">
-        <div className={styles.labelName}>
-          <dt>Dekaf</dt>
-          <dd>100% C# Kafka client</dd>
+    <section className={styles.row}>
+      <Heading as="h2">Example</Heading>
+      <div>
+        <div className={styles.files}>
+          <button type="button" aria-pressed={producer} onClick={() => setProducer(true)}>Producer.cs</button>
+          <button type="button" aria-pressed={!producer} onClick={() => setProducer(false)}>Consumer.cs</button>
         </div>
-        <div className={styles.labelLead}>
-          <dt>Allocations per message<span>on the hot path</span></dt>
-          <dd>0 B</dd>
-        </div>
-        {contents.map(([name, value]) => (
-          <div className={styles.labelRow} key={name}>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className={styles.performanceCopy}>
-        <Heading as="h2" id="performance-heading">Less work for the runtime. More room for your messages.</Heading>
-        <p>Spans, pooled buffers, and ValueTask keep allocations off the hot path.
-          Explore the benchmarks and the decisions behind the performance.</p>
-        <div className={styles.performanceLinks}>
-          <Link className={styles.textLink} to="/docs/benchmarks">See the benchmarks</Link>
-          <Link className={styles.textLink} to="/docs/performance">Performance guide</Link>
-        </div>
+        <CodeBlock language="csharp">{producer ? producerCode : consumerCode}</CodeBlock>
       </div>
     </section>
   );
@@ -256,11 +139,33 @@ function Performance() {
 
 export default function Home() {
   return (
-    <Layout title="Pure C# Kafka Client" description="Dekaf is a high-performance, pure C# Apache Kafka client for .NET.">
-      <main className={`${styles.home} dekaf-home`}>
-        <Hero />
-        <ReadTheLog />
-        <Performance />
+    <Layout title="Apache Kafka for .NET" description="Dekaf is a high-performance Apache Kafka client written in pure C# for .NET.">
+      <main className={styles.home}>
+        <header className={styles.intro}>
+          <Heading as="h1">Dekaf</Heading>
+          <div>
+            <p>A high-performance Apache Kafka client for .NET, written in pure C#.</p>
+            <Link to="/docs/getting-started">Get started <span aria-hidden="true">→</span></Link>
+          </div>
+        </header>
+        <MessageStream />
+        <section className={styles.row}>
+          <Heading as="h2">Install</Heading>
+          <Install />
+        </section>
+        <Example />
+        <section className={styles.row}>
+          <Heading as="h2">Guides</Heading>
+          <div className={styles.guides}>
+            {guides.map(([title, description, to]) => (
+              <Link key={title} to={to}>
+                <strong>{title}</strong>
+                <span>{description}</span>
+                <span aria-hidden="true">→</span>
+              </Link>
+            ))}
+          </div>
+        </section>
       </main>
     </Layout>
   );

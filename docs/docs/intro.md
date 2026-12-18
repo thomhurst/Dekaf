@@ -1,41 +1,30 @@
 ---
 sidebar_position: 1
 slug: /
-description: "Dekaf is a high-performance, pure C# Apache Kafka client for .NET, implemented from the wire protocol up with no librdkafka or other native dependency."
+description: "Dekaf is a high-performance, pure C# Apache Kafka client for .NET."
 ---
 
 # Introduction
 
-**Dekaf** is a high-performance, pure C# Apache Kafka client for .NET. The name is a play on "decaf".
+**Dekaf** is a high-performance, pure C# Apache Kafka client for .NET. Use fluent builders to configure a producer, read messages with `await foreach`, or run a consumer inside a hosted service.
 
-## Why Build Another Kafka Client?
-
-Unlike libraries that wrap librdkafka (a C library), Dekaf is **pure C# from the wire protocol to the API**:
-
-- **No native dependencies**—it runs anywhere .NET runs
-- **Zero-allocation hot paths**—we use `Span<T>`, `ref struct`, and object pooling throughout
-- **Full debuggability**—when something breaks, you stay in C# land
-- **Modern API**—built for how we actually write .NET code in 2024
+[Get started](./getting-started) with a local broker and send your first message.
 
 ## What You Get
 
-### Performance Without Compromise
-
-We sweat the details so you don't have to:
+### Performance
 
 - `Span<T>` and `ref struct` keep allocations out of hot paths
 - Object pooling for anything we can't avoid allocating
 - `ValueTask` where operations might complete synchronously
 - Channel-based batching for efficient message handling
 
-### Modern .NET, Not Legacy Patterns
-
-We use the same patterns you're using in your own code:
+### .NET APIs
 
 - Nullable reference types (no more guessing what can be null)
 - `IAsyncEnumerable<T>` for streaming consumption
 - `KafkaClient` root objects when producers, consumers, and admin clients should share connections and memory budgeting
-- `ConfigureAwait(false)` everywhere (we're a library, we know the rules)
+- `ConfigureAwait(false)` everywhere
 - Fluent builders that guide you to valid configurations
 
 ### Full Kafka Protocol Support
