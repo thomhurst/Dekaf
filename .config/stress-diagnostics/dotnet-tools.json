@@ -24,7 +24,7 @@
       "rollForward": false
     },
     "dotnet-gcdump": {
-      "version": "10.0.750501",
+      "version": "11.0.756701",
       "commands": [
         "dotnet-gcdump"
       ],
