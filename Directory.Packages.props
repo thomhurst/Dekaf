@@ -45,7 +45,7 @@
     <PackageVersion Include="OpenTelemetry" Version="1.22.0" />
     <PackageVersion Include="OpenTelemetry.Api" Version="1.22.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
-    <PackageVersion Include="Polyfill" Version="12.0.0" />
+    <PackageVersion Include="Polyfill" Version="12.1.0" />
     <PackageVersion Include="protobuf-net" Version="3.4.68" />
     <PackageVersion Include="protobuf-net.Reflection" Version="3.4.68" />
     <PackageVersion Include="Reservoir" Version="1.11.0" />
