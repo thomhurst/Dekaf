@@ -9264,9 +9264,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         // preparation, the metadata fetch or an async serializer is pending rejects this record
         // at the append commit point.
         using Activity? activityScope = activity;
-        ProducerThreadCache cache = GetOrCreateCache();
+        // This method awaits, so it can continue on another thread while the caller's thread keeps
+        // producing. Only the header workspace, which is claimed and returned atomically, may use
+        // the caller's cache after that. Everything else reads the current thread's cache.
+        ProducerThreadCache headerWorkspaceCache = GetOrCreateCache();
         Headers? serializationHeaders = PrepareAsyncSerializationHeaders(
-            headers, cache, out Headers.Checkpoint headerCheckpoint, out bool rentedHeaderWorkspace);
+            headers, headerWorkspaceCache, out Headers.Checkpoint headerCheckpoint, out bool rentedHeaderWorkspace);
         try
         {
             SerializerPreparationLease preparationLease = preparation.IsCompletedSuccessfully
@@ -9278,7 +9281,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
             // Metadata: thread-local cache, then manager cache, then bounded fetch
             // (mirrors FireAsyncSlow).
             TopicInfo? topicInfo;
-            if (!TryGetCachedTopicInfo(message.Topic, cache, out topicInfo) &&
+            if (!TryGetCachedTopicInfo(message.Topic, out topicInfo) &&
                 !_metadataManager.TryGetCachedTopicMetadata(message.Topic, out topicInfo))
             {
                 topicInfo = await GetTopicForFireAsync(message.Topic).ConfigureAwait(false);
@@ -9298,7 +9301,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 throw metadataException;
             }
 
-            UpdateCachedTopicInfo(message.Topic, topicInfo, cache);
+            UpdateCachedTopicInfo(message.Topic, topicInfo);
 
             bool keyIsNull = message.Key is null;
             bool valueIsNull = message.Value is null;
@@ -9336,7 +9339,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
                 bool appendResult = await AppendSerializedToAccumulatorAsync(
                     message.Topic, key, keyIsNull, value, valueIsNull,
                     serializationHeaders, message.Partition, explicitTimestampMs,
-                    topicInfo, deliveryHandler, transactionalGeneration, cache).ConfigureAwait(false);
+                    topicInfo, deliveryHandler, transactionalGeneration).ConfigureAwait(false);
 
                 if (!appendResult)
                 {
@@ -9390,7 +9393,7 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         finally
         {
             RestoreAsyncSerializationHeaders(
-                serializationHeaders, in headerCheckpoint, cache, rentedHeaderWorkspace);
+                serializationHeaders, in headerCheckpoint, headerWorkspaceCache, rentedHeaderWorkspace);
             headers?.RemoveDeferredTraceContext(activity);
         }
     }
@@ -9412,13 +9415,12 @@ public sealed partial class KafkaProducer<TKey, TValue> :
         long? explicitTimestampMs,
         TopicInfo topicInfo,
         Action<RecordMetadata, Exception?>? callback,
-        int transactionalGeneration,
-        ProducerThreadCache cache)
+        int transactionalGeneration)
     {
         ReadOnlySpan<byte> keySpan = key.Span;
         int partition = ResolvePartition(
             topic, explicitPartition, keySpan, keyIsNull, topicInfo.PartitionCount, out int batchCompletionPartitionCount);
-        long timestampMs = explicitTimestampMs ?? GetFastTimestampMs(cache);
+        long timestampMs = explicitTimestampMs ?? GetFastTimestampMs(GetOrCreateCache());
 
         return AppendSerializedAsync(
             topic, partition, timestampMs, keySpan, keyIsNull, value.Span, valueIsNull,
