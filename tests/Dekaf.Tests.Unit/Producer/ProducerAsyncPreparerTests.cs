@@ -393,6 +393,63 @@ public class ProducerAsyncPreparerTests
         await Assert.That(valueSerializer.ObservedSchemaId).IsEqualTo(17);
     }
 
+    // The producer keeps per-thread state (cached topic, cached timestamp). A FireAsync call that
+    // finishes on another thread must not touch the state of the thread that started it, because
+    // that thread can be producing to another topic at the same time.
+    [Test]
+    public async Task FireAsync_CompletesOnAnotherThread_DoesNotChangeTheCallersThreadCache()
+    {
+        var preparation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var valueSerializer = new PreparingSerializer(_ => new ValueTask(preparation.Task));
+        await using KafkaProducer<string, string> producer = CreateProducer(Serializers.String, valueSerializer);
+        await ReadyProducerAsync(producer);
+        SeedProducerMetadata(producer);
+
+        var started = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callersCache = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var finished = new ManualResetEventSlim();
+
+        // A dedicated thread starts with an empty cache and, because it blocks until the record is
+        // appended, cannot run the continuation itself.
+        var caller = new Thread(() =>
+        {
+            try
+            {
+                started.SetResult(producer.FireAsync(NewMessage()).AsTask());
+                finished.Wait();
+                callersCache.SetResult(GetThreadCache());
+            }
+            catch (Exception exception)
+            {
+                started.TrySetException(exception);
+                callersCache.TrySetException(exception);
+            }
+        })
+        {
+            IsBackground = true
+        };
+        caller.Start();
+
+        bool pendingBeforePreparation;
+        try
+        {
+            Task fire = await started.Task;
+            pendingBeforePreparation = !fire.IsCompleted;
+            preparation.SetResult();
+            await fire;
+        }
+        finally
+        {
+            finished.Set();
+        }
+
+        object cache = (await callersCache.Task)!;
+        await Assert.That(pendingBeforePreparation).IsTrue();
+        await Assert.That(producer.RecordAccumulator.BufferedBytes).IsGreaterThan(0L);
+        await Assert.That(GetField<string?>(cache, "CachedTopicName")).IsNull();
+        await Assert.That(GetField<long>(cache, "CachedTimestampMs")).IsEqualTo(0L);
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -553,6 +610,13 @@ public class ProducerAsyncPreparerTests
                 }
             ]
         });
+    }
+
+    private static object? GetThreadCache()
+    {
+        return typeof(KafkaProducer<string, string>)
+            .GetField("s_threadCache", BindingFlags.NonPublic | BindingFlags.Static)!
+            .GetValue(null);
     }
 
     private static T GetField<T>(object target, string name)
