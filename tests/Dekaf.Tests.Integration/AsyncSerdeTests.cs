@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Text;
 using Dekaf.Consumer;
 using Dekaf.Producer;
@@ -15,6 +16,8 @@ namespace Dekaf.Tests.Integration;
 [Category("Serialization")]
 public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(kafka)
 {
+    private const string HeldValue = "held";
+
     /// <summary>
     /// Simulates an IO-dependent envelope-encryption serde: every operation awaits an async "key
     /// fetch" before transforming the payload. Also counts invocations so tests can prove the
@@ -95,6 +98,51 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
             if (Volatile.Read(ref _prepared) == 0)
             {
                 throw new InvalidOperationException("Serialize ran before asynchronous preparation.");
+            }
+
+            Serializers.String.Serialize(value, ref destination, context);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the preparation of every record for one topic pending until the test releases it. Every
+    /// other topic is prepared synchronously. Also counts where the held records are serialized, so a
+    /// test can prove they continued on another thread.
+    /// </summary>
+    private sealed class HeldTopicSerializer(string heldTopic) : ISerializer<string>, IAsyncSerializerPreparer<string>
+    {
+        private TaskCompletionSource? _hold;
+        private int _heldOnThreadPool;
+
+        public int HeldOnThreadPool => Volatile.Read(ref _heldOnThreadPool);
+
+        public void Hold()
+        {
+            Volatile.Write(ref _hold, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        }
+
+        public void Release()
+        {
+            Interlocked.Exchange(ref _hold, null)?.SetResult();
+        }
+
+        public ValueTask PrepareAsync(
+            string value,
+            SerializationContext context,
+            CancellationToken cancellationToken = default)
+        {
+            return context.Topic == heldTopic && Volatile.Read(ref _hold) is { } hold
+                ? new ValueTask(hold.Task)
+                : default;
+        }
+
+        public void Serialize<TWriter>(string value, ref TWriter destination, SerializationContext context)
+            where TWriter : IBufferWriter<byte>
+            , allows ref struct
+        {
+            if (value == HeldValue && Thread.CurrentThread.IsThreadPoolThread)
+            {
+                Interlocked.Increment(ref _heldOnThreadPool);
             }
 
             Serializers.String.Serialize(value, ref destination, context);
@@ -290,6 +338,123 @@ public class AsyncSerdeTests(KafkaTestContainer kafka) : KafkaIntegrationTest(ka
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Value.Value).IsEqualTo("prepared-value");
+    }
+
+    /// <summary>
+    /// The producer caches the last topic's metadata per thread. A FireAsync call that continues on
+    /// another thread must not write to the cache of the thread that started it: that thread can be
+    /// producing to a topic with a different partition count, and a mixed-up cache sends its records
+    /// to the wrong partition (PR #5299).
+    /// </summary>
+    /// <remarks>
+    /// The mix-up needs two threads to write the same cache within a few instructions, which no public
+    /// hook can force. Each round therefore overlaps the two writes, and the test repeats the round.
+    /// It cannot fail by chance: correct routing does not depend on timing.
+    /// </remarks>
+    [Test]
+    public async Task AsyncPreparer_FireAsync_ContinuesOnAnotherThread_KeepsKeysOnTheirPartitions()
+    {
+        const int Rounds = 20_000;
+        string heldTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 3);
+        string inlineTopic = await KafkaContainer.CreateTestTopicAsync(partitions: 12);
+        string[] keys = [.. Enumerable.Range(0, 32).Select(i => $"key-{i}")];
+        var serializer = new HeldTopicSerializer(heldTopic);
+
+        await using IKafkaProducer<string, string> producer = await Kafka.CreateProducer<string, string>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .WithValueSerializer(serializer)
+            .WithLoggerFactory(GlobalTestSetup.GetLoggerFactory())
+            .BuildAsync();
+
+        // Learn where each key belongs while nothing is held and only one call runs at a time.
+        int[] heldPartitions = await GetPartitionsAsync(heldTopic);
+        int[] inlinePartitions = await GetPartitionsAsync(inlineTopic);
+        await Assert.That(heldPartitions.Distinct().Count()).IsEqualTo(3);
+        await Assert.That(inlinePartitions.Max()).IsGreaterThanOrEqualTo(3);
+
+        var misrouted = new ConcurrentQueue<string>();
+        var allDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Starts at 1 so that it cannot reach zero before the caller thread has sent everything.
+        int outstanding = 1;
+
+        // A dedicated thread, because the thread pool must run the held calls' continuations.
+        var callerDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var caller = new Thread(() =>
+        {
+            try
+            {
+                int inlineIndex = 0;
+                for (int round = 0; round < Rounds; round++)
+                {
+                    serializer.Hold();
+                    Task held = Fire(heldTopic, HeldValue, heldPartitions, round % keys.Length).AsTask();
+                    serializer.Release();
+
+                    do
+                    {
+                        Fire(inlineTopic, "inline", inlinePartitions, inlineIndex++ % keys.Length).AsTask().GetAwaiter().GetResult();
+                    }
+                    while (!held.IsCompleted);
+
+                    held.GetAwaiter().GetResult();
+                }
+
+                callerDone.SetResult();
+            }
+            catch (Exception exception)
+            {
+                callerDone.SetException(exception);
+            }
+        })
+        {
+            IsBackground = true
+        };
+        caller.Start();
+
+        await callerDone.Task.WaitAsync(TimeSpan.FromMinutes(2));
+        CompleteOne();
+        await producer.FlushAsync();
+        await allDelivered.Task.WaitAsync(TimeSpan.FromMinutes(2));
+
+        await Assert.That(serializer.HeldOnThreadPool).IsEqualTo(Rounds);
+        await Assert.That(misrouted).IsEmpty();
+
+        async Task<int[]> GetPartitionsAsync(string topic)
+        {
+            int[] partitions = new int[keys.Length];
+            for (int i = 0; i < keys.Length; i++)
+            {
+                partitions[i] = (await producer.ProduceAsync(topic, keys[i], "expected")).Partition;
+            }
+
+            return partitions;
+        }
+
+        ValueTask Fire(string topic, string value, int[] partitions, int keyIndex)
+        {
+            Interlocked.Increment(ref outstanding);
+            return producer.FireAsync(
+                new ProducerMessage<string, string> { Topic = topic, Key = keys[keyIndex], Value = value },
+                (metadata, error) =>
+                {
+                    if (error is not null || metadata.Partition != partitions[keyIndex])
+                    {
+                        misrouted.Enqueue(
+                            $"{topic}/{keys[keyIndex]}: expected partition {partitions[keyIndex]}, " +
+                            (error?.Message ?? $"got {metadata.Partition}"));
+                    }
+
+                    CompleteOne();
+                });
+        }
+
+        void CompleteOne()
+        {
+            if (Interlocked.Decrement(ref outstanding) == 0)
+            {
+                allDelivered.SetResult();
+            }
+        }
     }
 
     [Test]
