@@ -114,6 +114,44 @@ public sealed class PartitionedBatchMarkProcessedTests
     }
 
     [Test]
+    public async Task KeyOrdered_MarkAdvancesCommitWhileInputStaysBusy()
+    {
+        const int LastOffset = 20;
+        // Key a marks its record and keeps running. Each key b handler returns synchronously after
+        // queueing the next record, so the dispatcher never runs out of input to read.
+        PartitionLane<string, string> lane = CreateLane([Record(0, "a"), Record(1, "b")]);
+        TaskCompletionSource<long?> commitWhileBusy = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = NewSignal();
+        lane.Start(CreateProcessor(Path.Key, (context, messages, token) =>
+        {
+            long offset = messages[0].Offset;
+            if (offset == 0)
+            {
+                context.MarkProcessed(messages[0]);
+                return new ValueTask(release.Task.WaitAsync(token));
+            }
+
+            if (offset == LastOffset)
+            {
+                commitWhileBusy.TrySetResult(lane.GetCommitOffset()?.Offset);
+            }
+            else if (!lane.TryEnqueueForTest(Record(offset + 1, "b")))
+            {
+                throw new InvalidOperationException("The record did not fit.");
+            }
+
+            return default;
+        }));
+
+        long? commit = await commitWhileBusy.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        release.TrySetResult();
+        await Assert.That(await lane.StopAsync(PartitionStopPolicy.Drain, TimeSpan.FromSeconds(10))).IsNull();
+        // Every record before the last one had completed.
+        await Assert.That(commit).IsEqualTo(LastOffset);
+        await Assert.That(lane.GetCommitOffset()!.Value.Offset).IsEqualTo(LastOffset + 1);
+    }
+
+    [Test]
     public async Task KeyOrdered_FailedHandlerKeepsMarksForReplay()
     {
         // Key a fails after marking 0 but not 2, key b completes 1 and 3, and key c waits for more records.

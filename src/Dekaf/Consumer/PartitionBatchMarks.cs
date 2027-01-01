@@ -7,20 +7,26 @@ namespace Dekaf.Consumer;
 /// too late never touches the next batch's reused storage.
 /// </summary>
 /// <remarks>
-/// Lock this instance for every access while it is open. After <see cref="Close"/> only the coordinator
-/// uses it. Nothing here runs per record unless the handler marks records.
+/// Lock this instance for every access to the marks while it is open. After <see cref="Close"/> only the
+/// coordinator uses them. The first mark claims the batch atomically, so a batch whose handler marks
+/// nothing opens and closes without the lock, and nothing here runs per record.
 /// </remarks>
 internal sealed class PartitionBatchMarks<TKey, TValue>(
     TopicPartition partition,
     PartitionRecordBatch<TKey, TValue> batch,
     AutomaticPartitionProgress progress)
 {
+    private const int Closed = 0;
+    private const int Opened = 1;
+    // A handler thread claimed the batch for marking, so closing it must take the lock.
+    private const int Marking = 2;
+
     private readonly IPartitionBatchDelivery? _delivery = batch.Delivery;
     private bool[] _marked = [];
     // Marked records the coordinator has not unlinked yet, so it never scans the batch for them.
     private int[] _pending = [];
     private int _pendingCount;
-    private bool _open;
+    private int _state;
     // The first record this batch has not published as contiguous progress.
     private int _next;
     private long _recordsBefore;
@@ -38,15 +44,21 @@ internal sealed class PartitionBatchMarks<TKey, TValue>(
     internal void Open(long recordsBefore = 0)
     {
         _recordsBefore = recordsBefore;
-        Volatile.Write(ref _open, true);
+        Volatile.Write(ref _state, Opened);
     }
 
     /// <summary>Stops accepting marks. Returns whether the handler marked any record.</summary>
     internal bool Close()
     {
+        // Only a handler thread changes an open batch, and only to claim it for marking.
+        if (Interlocked.CompareExchange(ref _state, Closed, Opened) != Marking)
+        {
+            return false;
+        }
+
         lock (this)
         {
-            _open = false;
+            Volatile.Write(ref _state, Closed);
             return Count != 0;
         }
     }
@@ -92,7 +104,8 @@ internal sealed class PartitionBatchMarks<TKey, TValue>(
         lock (this)
         {
             // The handler already returned, which completed the record or gave it up.
-            if (!Volatile.Read(ref _open))
+            if (Volatile.Read(ref _state) != Marking
+                && Interlocked.CompareExchange(ref _state, Marking, Opened) != Opened)
             {
                 return;
             }

@@ -172,6 +172,12 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
                             _failure?.Throw();
                         }
 
+                        // Nor may it hold back commits past records an active handler marked.
+                        if (Volatile.Read(ref _markedWorkers) is not null)
+                        {
+                            DrainMarks();
+                        }
+
                         _processingToken.ThrowIfCancellationRequested();
                         // A busy dispatcher cannot start another batch. Check deadlines
                         // after the next completion or before waiting for input.
