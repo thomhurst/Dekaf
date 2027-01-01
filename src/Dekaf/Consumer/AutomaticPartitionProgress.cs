@@ -1,7 +1,8 @@
 namespace Dekaf.Consumer;
 
-// Automatic handlers have one completion coordinator. Readers may run concurrently.
-// The sequence protects the offset/epoch/count triple without an object per publication.
+// Automatic handlers have one completion coordinator, and batch handlers can mark records from
+// any thread. Readers may run concurrently. The sequence is odd while one writer publishes: it
+// protects the offset/epoch/count triple without an object per publication.
 internal sealed class AutomaticPartitionProgress(TopicPartition partition, TransactionReadGate? readGate = null)
 {
     private int _sequence;
@@ -9,6 +10,8 @@ internal sealed class AutomaticPartitionProgress(TopicPartition partition, Trans
     private int _leaderEpoch = -1;
     private long _completedRecords;
     private long _lastProcessedOffset = -1;
+    // Written by handler threads, so the coordinator's own field keeps a single writer.
+    private long _lastMarkedOffset = -1;
     private long _completedRecordTotal = -1;
 
     /// <summary>
@@ -26,7 +29,7 @@ internal sealed class AutomaticPartitionProgress(TopicPartition partition, Trans
     {
         get
         {
-            long offset = Volatile.Read(ref _lastProcessedOffset);
+            long offset = Math.Max(Volatile.Read(ref _lastProcessedOffset), Volatile.Read(ref _lastMarkedOffset));
             return offset >= 0 ? offset : null;
         }
     }
@@ -42,20 +45,54 @@ internal sealed class AutomaticPartitionProgress(TopicPartition partition, Trans
         }
     }
 
+    /// <summary>Records an offset a handler marked before it returned. Callable from any thread.</summary>
+    internal void RecordMarked(long offset)
+    {
+        long current = Volatile.Read(ref _lastMarkedOffset);
+        while (offset > current)
+        {
+            long observed = Interlocked.CompareExchange(ref _lastMarkedOffset, offset, current);
+            if (observed == current)
+            {
+                return;
+            }
+
+            current = observed;
+        }
+    }
+
+    /// <summary>Advances the commit offset. Callable from any thread; an offset behind it has no effect.</summary>
     /// <param name="offset">The commit offset.</param>
     /// <param name="leaderEpoch">The leader epoch of the last completed record.</param>
     /// <param name="completedRecords">How many records the lane delivered below <paramref name="offset"/>; all of them completed.</param>
     internal void Publish(long offset, int leaderEpoch, long completedRecords)
     {
-        if (offset <= _offset)
+        if (offset <= Volatile.Read(ref _offset))
         {
             return;
         }
 
-        Interlocked.Increment(ref _sequence);
-        Volatile.Write(ref _leaderEpoch, leaderEpoch);
-        Volatile.Write(ref _completedRecords, completedRecords);
-        Volatile.Write(ref _offset, offset);
+        var spinner = new SpinWait();
+        while (true)
+        {
+            int sequence = Volatile.Read(ref _sequence);
+            if ((sequence & 1) == 0
+                && Interlocked.CompareExchange(ref _sequence, sequence + 1, sequence) == sequence)
+            {
+                break;
+            }
+
+            spinner.SpinOnce();
+        }
+
+        // Another writer can have published a later offset since the first check.
+        if (offset > _offset)
+        {
+            Volatile.Write(ref _leaderEpoch, leaderEpoch);
+            Volatile.Write(ref _completedRecords, completedRecords);
+            Volatile.Write(ref _offset, offset);
+        }
+
         Interlocked.Increment(ref _sequence);
         readGate?.NotifyProgress();
     }

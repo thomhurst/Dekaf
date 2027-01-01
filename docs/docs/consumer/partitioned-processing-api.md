@@ -240,6 +240,34 @@ Batch handlers receive up to `MaxHandlerBatchSize` records. In key-ordered mode,
 each batch contains records for one key lane. Records in a handler or batch are
 marked processed only after the callback completes successfully.
 
+Call `partition.MarkProcessed(message)` when a handler can finish part of a batch
+and then has to give up the rest. If the handler throws, the records it marked
+stay processed and can be committed, so they are not delivered again. Returning
+still marks every remaining record:
+
+```csharp
+await consumer.RunPartitionedBatchesAsync(
+    async (partition, messages, ct) =>
+    {
+        foreach (var message in messages)
+        {
+            // Stops waiting, and gives up the unmarked records, when the partition stops.
+            await WaitForDatabaseAsync(partition.StopRequestedToken);
+            await ProcessOrderAsync(message.Value, ct);
+            partition.MarkProcessed(message);
+        }
+    },
+    cancellationToken: stoppingToken);
+```
+
+A commit covers only offsets without a gap before them, as for a partition
+processor. You can mark records in any order and from several threads, but only
+records of the current batch: a call after the handler finished has no effect.
+Finish everything for a record before marking it.
+
+With `CommitCompletedInTransaction`, giving up any record aborts the open
+transaction, so the records marked in it are processed again.
+
 By default, handlers start as soon as records are available. Set
 `MaxHandlerBatchWait = TimeSpan.FromMilliseconds(5)` to wait up to five
 milliseconds from the first record of each batch. Each key waits independently

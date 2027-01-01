@@ -230,6 +230,45 @@ public sealed partial class PartitionedConsumerRuntimeTests
     }
 
     [Test]
+    public async Task Transactional_RevokedBatchHandlerThatGivesUp_AbortsMarkedRecordsToo()
+    {
+        var partition = new TopicPartition("topic-a", 0);
+        var consumer = new TestConsumer();
+        consumer.SetAssignment(partition);
+        var transactions = new FakeTransactions();
+        TaskCompletionSource parked = NewCompletionSource();
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        PartitionedProcessingOptions options = TransactionalOptions(transactions, TimeSpan.FromMinutes(5));
+        Task runTask = consumer.RunPartitionedBatchesAsync(
+            async (context, messages, _) =>
+            {
+                foreach (ConsumeResult<string, string> message in messages)
+                {
+                    // Output of record 1 is already in the transaction, but the record is not complete.
+                    transactions.Produce(message.Offset);
+                    if (message.Offset == 1)
+                    {
+                        parked.TrySetResult();
+                        await Task.Delay(Timeout.Infinite, context.StopRequestedToken).ConfigureAwait(false);
+                    }
+
+                    context.MarkProcessed(message);
+                }
+            },
+            options,
+            cts.Token).AsTask();
+
+        consumer.Enqueue(CreateResult(partition, 0), CreateResult(partition, 1));
+        await parked.Task.WaitAsync(cts.Token).ConfigureAwait(false);
+        await consumer.RevokeFromCoordinatorAsync(partition).ConfigureAwait(false);
+
+        await transactions.WaitForAbortAsync(cts.Token).ConfigureAwait(false);
+        await StopRuntimeAsync(cts, runTask).ConfigureAwait(false);
+        await Assert.That(transactions.CommittedCount).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Transactional_LostPartition_AbortsTransaction()
     {
         var lost = new TopicPartition("topic-a", 0);

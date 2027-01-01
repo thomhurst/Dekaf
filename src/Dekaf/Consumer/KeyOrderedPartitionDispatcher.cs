@@ -30,6 +30,8 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     private readonly Action _inputReadyCallback;
     private ConfiguredValueTaskAwaitable<bool>.ConfiguredValueTaskAwaiter _inputAwaiter;
     private Worker? _completedWorkers;
+    // Active workers whose batch handler marked records since the coordinator last looked.
+    private Worker? _markedWorkers;
     private AutomaticPartitionProgress? _progress;
     private KeyOrderedReplay? _replay;
     // Consumer-wide limits. Records stay counted in the buffer budget until a worker takes them.
@@ -140,6 +142,11 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             while (true)
             {
                 DrainCompletions();
+                if (Volatile.Read(ref _markedWorkers) is not null)
+                {
+                    DrainMarks();
+                }
+
                 _failure?.Throw();
                 _processingToken.ThrowIfCancellationRequested();
                 FinishInputWait();
@@ -735,6 +742,9 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
     private void ReleaseWorker(Worker worker, bool succeeded)
     {
         bool frontierChanged = false;
+        // Null for record handlers. Closing it first keeps a late mark off the reused storage.
+        PartitionBatchMarks<TKey, TValue>? marks = worker.Batch.Context?.Marks;
+        bool anyMarked = marks is not null && marks.Close();
         for (int index = 0; index < worker.Batch.Count; index++)
         {
             int slot = worker.Indices[index];
@@ -743,37 +753,20 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             // On failure keep the EOF flag until CaptureReplay walks the unfinished list.
             pending.OwnsStorage = false;
             record.ReleaseStorage();
-            if (!succeeded)
+            // A failed handler still completed the records it marked. An EOF marker in such a
+            // batch must not hold back the records marked around it.
+            if (!succeeded && !(anyMarked && (marks!.IsMarked(index) || record.IsPartitionEof)))
             {
                 continue;
             }
 
-            if (!record.IsPartitionEof)
+            if (pending.Unlinked)
             {
-                _progress?.MarkProcessed(record.Offset);
-                _completedRecordTotal++;
-            }
-
-            // Unlink a completed record in constant time. The next unfinished
-            // record remembers its delivered predecessor, including compacted
-            // offset gaps. Completed payloads never occupy the pending budget.
-            if (pending.PreviousPending >= 0)
-            {
-                _records[pending.PreviousPending].NextPending = pending.NextPending;
+                pending.Unlinked = false;
             }
             else
             {
-                _head = pending.NextPending;
-                frontierChanged = true;
-            }
-
-            if (pending.NextPending >= 0)
-            {
-                _records[pending.NextPending].PreviousPending = pending.PreviousPending;
-            }
-            else
-            {
-                _tail = pending.PreviousPending;
+                frontierChanged |= CompletePending(ref pending);
             }
 
             // Enqueue overwrites all other metadata.
@@ -783,6 +776,7 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             _used--;
         }
 
+        marks?.Reset();
         worker.Batch.Clear();
         worker.Awaiter = default;
         _activeWorkers--;
@@ -840,6 +834,75 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
             lane.Tail = -1;
             ReturnLane(lane);
             Volatile.Write(ref _laneCount, StorageCount);
+        }
+
+        if (frontierChanged)
+        {
+            PublishCommit();
+        }
+    }
+
+    /// <summary>Counts a completed record and unlinks it. Returns whether it was the oldest unfinished one.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool CompletePending(ref PendingRecord pending)
+    {
+        if (!pending.Record.IsPartitionEof)
+        {
+            _progress?.MarkProcessed(pending.Record.Offset);
+            _completedRecordTotal++;
+        }
+
+        // Unlink a completed record in constant time. The next unfinished
+        // record remembers its delivered predecessor, including compacted
+        // offset gaps. Completed payloads never occupy the pending budget.
+        bool oldest = pending.PreviousPending < 0;
+        if (oldest)
+        {
+            _head = pending.NextPending;
+        }
+        else
+        {
+            _records[pending.PreviousPending].NextPending = pending.NextPending;
+        }
+
+        if (pending.NextPending >= 0)
+        {
+            _records[pending.NextPending].PreviousPending = pending.PreviousPending;
+        }
+        else
+        {
+            _tail = pending.PreviousPending;
+        }
+
+        return oldest;
+    }
+
+    /// <summary>
+    /// Completes the records that active batch handlers marked, so the commit offset passes them
+    /// while the handlers still run. Their storage slots stay in use until the handlers finish.
+    /// </summary>
+    private void DrainMarks()
+    {
+        bool frontierChanged = false;
+        Worker? worker = Interlocked.Exchange(ref _markedWorkers, null);
+        while (worker is not null)
+        {
+            Worker? next = worker.NextMarked;
+            PartitionBatchMarks<TKey, TValue> marks = worker.Batch.Context!.Marks;
+            lock (marks)
+            {
+                worker.NextMarked = null;
+                worker.MarkQueued = false;
+                // Empty when the handler finished first: releasing its worker completed the records.
+                foreach (int index in marks.TakePending())
+                {
+                    ref PendingRecord pending = ref _records[worker.Indices[index]];
+                    frontierChanged |= CompletePending(ref pending);
+                    pending.Unlinked = true;
+                }
+            }
+
+            worker = next;
         }
 
         if (frontierChanged)
@@ -978,6 +1041,8 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         internal int PreviousPending;
         internal int NextPending;
         internal bool OwnsStorage;
+        // A handler marked this record before returning. It left the pending list but still owns its slot.
+        internal bool Unlinked;
     }
 
     private class KeyLane
@@ -1000,8 +1065,14 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         }
     }
 
-    private sealed class Worker
+    private sealed class Worker : IPartitionBatchDelivery
+#if NET
+        , IThreadPoolWorkItem
+#endif
     {
+#if !NET
+        private static readonly WaitCallback s_signalCallback = static state => ((AsyncAutoResetSignal)state!).Signal();
+#endif
         private readonly KeyOrderedPartitionDispatcher<TKey, TValue> _dispatcher;
         internal readonly PartitionRecordBatch<TKey, TValue> Batch;
         internal int[] Indices;
@@ -1009,14 +1080,63 @@ internal sealed partial class KeyOrderedPartitionDispatcher<TKey, TValue>
         internal ConfiguredValueTaskAwaitable.ConfiguredValueTaskAwaiter Awaiter;
         internal KeyLane? Lane;
         internal Worker? NextCompleted;
+        // Both are guarded by the batch's marks. A queued worker links only once.
+        internal Worker? NextMarked;
+        internal bool MarkQueued;
 
         internal Worker(KeyOrderedPartitionDispatcher<TKey, TValue> dispatcher, int batchSize)
         {
             _dispatcher = dispatcher;
-            Batch = new PartitionRecordBatch<TKey, TValue>(batchSize);
+            Batch = new PartitionRecordBatch<TKey, TValue>(batchSize)
+            {
+                Delivery = this
+            };
             Indices = new int[Math.Min(batchSize, 16)];
             _callback = Complete;
         }
+
+        // A single lane completes in delivery order, so its batch publishes its own marks exactly.
+        public bool TracksMarks => !_dispatcher._singleLane;
+
+        public void GetPosition(int index, out long previousOffset, out long recordsBefore)
+        {
+            // These fields never change while the handler owns the record. Growing the
+            // storage copies them, so an older array read here holds the same values.
+            ref PendingRecord pending = ref _dispatcher._records[Indices[index]];
+            previousOffset = pending.PreviousOffset;
+            recordsBefore = pending.PreviousRecords;
+        }
+
+        public void OnMarked()
+        {
+            if (MarkQueued)
+            {
+                return;
+            }
+
+            MarkQueued = true;
+            Worker? head;
+            do
+            {
+                head = Volatile.Read(ref _dispatcher._markedWorkers);
+                NextMarked = head;
+            } while (Interlocked.CompareExchange(ref _dispatcher._markedWorkers, this, head) != head);
+
+            // The signal resumes the coordinator inline, which can start other handlers.
+            // Never run those inside this handler's call.
+#if NET
+            ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false);
+#else
+            ThreadPool.UnsafeQueueUserWorkItem(s_signalCallback, _dispatcher._signal);
+#endif
+        }
+
+#if NET
+        void IThreadPoolWorkItem.Execute()
+        {
+            _dispatcher._signal.Signal();
+        }
+#endif
 
         internal void Register()
         {
