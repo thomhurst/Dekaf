@@ -7,8 +7,10 @@
 
   <PropertyGroup Condition="'$(PublishAot)' == 'true'">
     <DefineConstants>$(DefineConstants);NATIVEAOT</DefineConstants>
-    <!-- Full integration publish roots tests that intentionally exercise reflection-based APIs. -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2026;IL2104;IL3050;IL3053</WarningsNotAsErrors>
+    <!-- Third-party packages raise the per-assembly summaries IL2104 and IL3053. IL2026 and IL3050 name
+         a call in our own code, so they stay errors: pass IsEquivalentTo a typed comparer, and suppress
+         the warning at the call site in a test that uses reflection on purpose. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104;IL3053</WarningsNotAsErrors>
   </PropertyGroup>
 
   <ItemGroup>

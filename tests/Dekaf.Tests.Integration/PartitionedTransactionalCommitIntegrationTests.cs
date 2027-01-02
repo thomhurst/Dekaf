@@ -203,7 +203,7 @@ public sealed class PartitionedTransactionalCommitIntegrationTests(KafkaTestCont
             }
 
             long[] expected = seek ? [1, 2] : [0];
-            await Assert.That(await handled.Task.WaitAsync(timeout.Token)).IsEquivalentTo(expected);
+            await Assert.That(await handled.Task.WaitAsync(timeout.Token)).IsEquivalentTo(expected, EqualityComparer<long>.Default);
             if (!seek)
             {
                 // Handler entry precedes offset commit. Let the periodic commit finish before shutdown.

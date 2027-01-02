@@ -6,7 +6,18 @@ temp_root="$(mktemp -d)"
 ryuk_image="testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0"
 eventhubs_image="mcr.microsoft.com/azure-messaging/eventhubs-emulator:2.2.1@sha256:be413f0d59541621879e6d197d73f64f3b3ac5fa45861641fdc1430252b8b44b"
 azurite_image="mcr.microsoft.com/azure-storage/azurite:3.36.0@sha256:76b8127d608fab8287a14a4bfeb9a5502cdcffb4bf1e86f09f324ebb0e70edba"
-trap 'rm -rf "$temp_root"' EXIT
+watchdog_log="$temp_root/watchdog.log"
+
+# The watchdog tests time out on purpose, so their output goes to a file. On failure it is printed
+# with a prefix: GitHub runs a workflow command such as ::error:: only at the start of a line.
+cleanup() {
+  local status=$?
+  if [ "$status" -ne 0 ] && [ -s "$watchdog_log" ]; then
+    sed 's/^/watchdog| /' "$watchdog_log" >&2 || true
+  fi
+  rm -rf "$temp_root"
+}
+trap cleanup EXIT
 
 # Run against the actual prebuilt executable in CI. Use the production runner
 # so discovery and execution cannot drift to different filters.
@@ -168,8 +179,9 @@ status=0
 PATH="$temp_root/watchdog-bin:$PATH" \
   INTEGRATION_WATCHDOG_CATEGORY_SECONDS=1 \
   INTEGRATION_WATCHDOG_POLL_SECONDS=1 \
-  bash scripts/run-integration-categories.sh aot "Serialization,Producer" || status=$?
+  bash scripts/run-integration-categories.sh aot "Serialization,Producer" > "$watchdog_log" 2>&1 || status=$?
 [ "$status" -eq 124 ]
+grep -q '^::error::Category Serialization hit its watchdog deadline after ' "$watchdog_log"
 grep -Fq -- '-batch' "$WATCHDOG_CALLS_FILE"
 grep -Fq 'thread apply all bt' "$WATCHDOG_CALLS_FILE"
 grep -q '^gcore -o TestResults/Serialization/core ' "$WATCHDOG_CALLS_FILE"
@@ -186,9 +198,11 @@ status=0
 PATH="$temp_root/watchdog-bin:$PATH" \
   INTEGRATION_WATCHDOG_DEADLINE_EPOCH="$(date +%s)" \
   INTEGRATION_WATCHDOG_CATEGORY_SECONDS=600 \
-  bash scripts/run-integration-categories.sh aot "Consumer" || status=$?
+  bash scripts/run-integration-categories.sh aot "Consumer" > "$watchdog_log" 2>&1 || status=$?
 [ "$status" -eq 124 ]
+grep -q '^::error::Category Consumer hit its watchdog deadline after ' "$watchdog_log"
 ls TestResults/Consumer/native-stacks-*.txt >/dev/null
+: > "$watchdog_log"
 printf '%s\n' "$fake_runner" > "$temp_root/artifacts/aot/integration/Dekaf.Tests.Integration"
 
 grep -Fq "\"$ryuk_image\"" "$repo_root/.github/workflows/ci.yml"

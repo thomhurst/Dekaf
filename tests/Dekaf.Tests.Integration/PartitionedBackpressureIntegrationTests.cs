@@ -76,7 +76,7 @@ public sealed class PartitionedBackpressureIntegrationTests(KafkaTestContainer k
 
         timeout.Token.ThrowIfCancellationRequested();
         await Assert.That(stop.IsCancellationRequested).IsTrue();
-        await Assert.That(offsets).IsEquivalentTo(new long[] { 0, 1, 2, 3 }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(offsets).IsEquivalentTo(new long[] { 0, 1, 2, 3 }, EqualityComparer<long>.Default, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
