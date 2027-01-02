@@ -311,6 +311,60 @@ public sealed class ConsumerNetworkFaultTests(TransactionFaultKafkaContainer kaf
     }
 
     [Test]
+    public async Task Fetch_WithoutPrefetching_RecoveredDisconnectIsNotLoggedAtError()
+    {
+        using var testTimeout = new CancellationTokenSource(s_testTimeout);
+        CancellationToken cancellationToken = testTimeout.Token;
+        string topic = await kafka.CreateTestTopicAsync();
+        await SeedAsync(topic, ["first"], cancellationToken);
+
+        var fetchFailed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var logs = new CapturingLoggerProvider(entry =>
+        {
+            if (IsFetchFailure(entry))
+            {
+                fetchFailed.TrySetResult();
+            }
+        });
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
+
+        await using IKafkaConsumer<string, string> consumer = await Kafka.CreateConsumer<string, string>()
+            .WithBootstrapServers(kafka.ConsumerBootstrapServers)
+            .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+            .WithQueuedMinMessages(1)
+            .WithLoggerFactory(loggerFactory)
+            .BuildAsync(cancellationToken);
+        consumer.Assign(new TopicPartition(topic, 0));
+
+        ConsumeResult<string, string> first = await ConsumeNextAsync(consumer, TimeSpan.FromSeconds(60), cancellationToken);
+        await Assert.That(first.Value).IsEqualTo("first");
+
+        Task<ConsumeResult<string, string>> second = ConsumeNextAsync(consumer, TimeSpan.FromSeconds(90), cancellationToken);
+        try
+        {
+            await kafka.DisableLaneAsync(ToxiproxyLane.Consumer, cancellationToken);
+            await fetchFailed.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+        }
+        finally
+        {
+            await kafka.HealNetworkFaultsAsync(CancellationToken.None);
+        }
+
+        await SeedAsync(topic, ["second"], cancellationToken);
+        await Assert.That((await second).Value).IsEqualTo("second");
+
+        // The outage may outlast several attempts, so later failures may warn.
+        LogLevel[] levels = logs.Entries.Where(IsFetchFailure).Select(static entry => entry.LogLevel).ToArray();
+        await Assert.That(levels[0]).IsEqualTo(LogLevel.Information);
+        await Assert.That(levels).DoesNotContain(LogLevel.Error);
+
+        static bool IsFetchFailure(CapturedLogEntry entry)
+        {
+            return entry.Message.StartsWith("Failed to fetch from broker", StringComparison.Ordinal);
+        }
+    }
+
+    [Test]
     public async Task CloseAsync_CoordinatorResponsesBlackHoled_StillLeavesSoASuccessorNeedNotWaitOutTheSession()
     {
         using var testTimeout = new CancellationTokenSource(s_testTimeout);

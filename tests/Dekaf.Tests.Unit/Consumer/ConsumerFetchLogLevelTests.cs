@@ -187,6 +187,74 @@ public sealed class ConsumerFetchLogLevelTests
         await Assert.That(failures[0].Level).IsEqualTo(LogLevel.Error);
     }
 
+    [Test]
+    public async Task DirectFetchConnectionClosedByBroker_LogsInformationThenWarnsOnRepeat()
+    {
+        await using var fixture = new Fixture();
+        fixture.FailWith(
+            new KafkaException(ErrorCode.NetworkException, "Connection closed by remote peer (EOF)", isRetriable: true));
+
+        await fixture.DirectFetchAsync();
+        await fixture.DirectFetchAsync();
+        await fixture.DirectFetchAsync();
+
+        LogLevel[] levels = fixture.Logs("Failed to fetch").Select(static entry => entry.Level).ToArray();
+        await Assert.That(levels).IsEquivalentTo(
+            [LogLevel.Information, LogLevel.Warning, LogLevel.Warning],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task DirectFetchConnectionReset_AfterSuccessfulFetch_LogsInformationAgain()
+    {
+        await using var fixture = new Fixture();
+        fixture.FailWith(new SocketException((int)SocketError.ConnectionReset));
+        await fixture.DirectFetchAsync();
+
+        fixture.Respond(Success());
+        await fixture.DirectFetchAsync();
+
+        fixture.FailWith(new IOException("reset"));
+        await fixture.DirectFetchAsync();
+
+        LogLevel[] levels = fixture.Logs("Failed to fetch").Select(static entry => entry.Level).ToArray();
+        await Assert.That(levels).IsEquivalentTo(
+            [LogLevel.Information, LogLevel.Information],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task DirectFetchConnectionReset_AfterCanceledPoll_StillWarnsOnRepeat()
+    {
+        await using var fixture = new Fixture();
+        fixture.FailWith(new IOException("reset"));
+        await fixture.DirectFetchAsync();
+
+        fixture.FailWith(new OperationCanceledException());
+        await fixture.DirectFetchAsync(new CancellationToken(canceled: true));
+
+        fixture.FailWith(new IOException("reset"));
+        await fixture.DirectFetchAsync();
+
+        LogLevel[] levels = fixture.Logs("Failed to fetch").Select(static entry => entry.Level).ToArray();
+        await Assert.That(levels).IsEquivalentTo(
+            [LogLevel.Information, LogLevel.Warning],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task DirectFetchNonTransportFailure_StillLogsError()
+    {
+        await using var fixture = new Fixture();
+        fixture.FailWith(new InvalidOperationException("unexpected"));
+
+        await fixture.DirectFetchAsync();
+
+        (LogLevel Level, string Message)[] failures = fixture.Logs("Failed to fetch");
+        await Assert.That(failures.Length).IsEqualTo(1);
+        await Assert.That(failures[0].Level).IsEqualTo(LogLevel.Error);
+    }
+
     private static FetchResponse TopLevelError(ErrorCode errorCode)
     {
         return new FetchResponse { ErrorCode = errorCode, Responses = [] };
@@ -346,13 +414,38 @@ public sealed class ConsumerFetchLogLevelTests
             object? result = method.Invoke(
                 _consumer,
                 [BrokerId, new List<TopicPartition> { new(Topic, 0) }, GetFetchBufferEpoch(), CancellationToken.None]);
-            List<PendingFetchData>? pendingItems = await (ValueTask<List<PendingFetchData>?>)result!;
-            if (pendingItems is not null)
+            DisposeItems(await (ValueTask<List<PendingFetchData>?>)result!);
+        }
+
+        /// <summary>One broker fetch as the consume loop runs it when prefetching is off.</summary>
+        public async Task DirectFetchAsync(CancellationToken cancellationToken = default)
+        {
+            MethodInfo method = typeof(KafkaConsumer<string, string>)
+                .GetMethod("FetchFromBrokerWithErrorHandlingAsync", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new InvalidOperationException("FetchFromBrokerWithErrorHandlingAsync method not found");
+
+            object? result = method.Invoke(
+                _consumer,
+                [
+                    BrokerId,
+                    new List<TopicPartition> { new(Topic, 0) },
+                    GetFetchBufferEpoch(),
+                    cancellationToken,
+                    cancellationToken
+                ]);
+            DisposeItems(await (Task<List<PendingFetchData>?>)result!);
+        }
+
+        private static void DisposeItems(List<PendingFetchData>? pendingItems)
+        {
+            if (pendingItems is null)
             {
-                foreach (PendingFetchData pending in pendingItems)
-                {
-                    pending.Dispose();
-                }
+                return;
+            }
+
+            foreach (PendingFetchData pending in pendingItems)
+            {
+                pending.Dispose();
             }
         }
 
