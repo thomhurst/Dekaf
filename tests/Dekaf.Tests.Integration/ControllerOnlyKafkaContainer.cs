@@ -9,6 +9,10 @@ namespace Dekaf.Tests.Integration;
 
 public sealed class ControllerOnlyKafkaContainer : IAsyncInitializer, IAsyncDisposable
 {
+    // Fixed and below the container's outgoing port range (32768 and up). Inside that range, any
+    // socket in the container can take the port before Kafka binds it, and Kafka then exits.
+    private const int ControllerPort = 9093;
+
     private int _hostPort;
     private IContainer? _container;
 
@@ -36,9 +40,9 @@ public sealed class ControllerOnlyKafkaContainer : IAsyncInitializer, IAsyncDisp
         string config = $"""
             process.roles=controller
             node.id=1
-            controller.quorum.voters=1@localhost:{_hostPort}
+            controller.quorum.voters=1@localhost:{ControllerPort}
             controller.listener.names=CONTROLLER
-            listeners=CONTROLLER://0.0.0.0:{_hostPort}
+            listeners=CONTROLLER://0.0.0.0:{ControllerPort}
             advertised.listeners=CONTROLLER://{BootstrapControllers}
             listener.security.protocol.map=CONTROLLER:PLAINTEXT
             log.dirs=/tmp/controller-logs
@@ -46,7 +50,7 @@ public sealed class ControllerOnlyKafkaContainer : IAsyncInitializer, IAsyncDisp
 
         return new ContainerBuilder($"apache/kafka:{KafkaContainerDefault.ImageTag}")
             .WithName($"dekaf-controller-only-{Guid.NewGuid():N}")
-            .WithPortBinding(_hostPort, _hostPort)
+            .WithPortBinding(_hostPort, ControllerPort)
             .WithEnvironment("KAFKA_HEAP_OPTS", "-Xmx384m -Xms384m")
             .WithResourceMapping(Encoding.UTF8.GetBytes(config), FilePath.Of("/tmp/controller.properties"))
             .WithEntrypoint("/bin/bash")
@@ -58,7 +62,7 @@ public sealed class ControllerOnlyKafkaContainer : IAsyncInitializer, IAsyncDisp
             // Kafka 4.0 logs the features as "Features(...)", later versions as
             // "FinalizedFeatures[...]".
             .WithWaitStrategy(Wait.ForUnixContainer()
-                .UntilInternalTcpPortIsAvailable(_hostPort)
+                .UntilInternalTcpPortIsAvailable(ControllerPort)
                 .UntilMessageIsLogged(@"Loaded new metadata \w*Features[\[(]metadataVersion="))
             .Build();
     }
