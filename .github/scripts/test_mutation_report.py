@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -229,7 +230,7 @@ class MutationReportTests(unittest.TestCase):
             self.assertIn("'--no-reuse' || '--reuse'", run_step)
 
     def run_mutation_step(self, mutato, budget_minutes):
-        """Run the workflow's own script with a stand-in for `dotnet`; return (exit code, outputs, history saved)."""
+        """Run the workflow's own script with a stand-in for `dotnet`; return (exit code, outputs, files it wrote)."""
         workflow_path = Path(__file__).parents[1] / "workflows" / "mutation-tests.yml"
         workflow = workflow_path.read_text(encoding="utf-8")
         script = workflow.split("- name: Run mutation tests", 1)[1]
@@ -263,14 +264,12 @@ class MutationReportTests(unittest.TestCase):
                 text=True,
                 timeout=60,
             )
-            output = root / "output"
-            outputs = output.read_text(encoding="utf-8") if output.exists() else ""
-            return result.returncode, outputs, (root / "history").exists()
+            files = {path.name: path.read_text(encoding="utf-8") for path in root.iterdir()}
+            return result.returncode, files.get("output", ""), files
 
     @unittest.skipUnless(sys.platform == "linux", "runs the workflow script with the runner's timeout")
     def test_budget_stop_lets_mutato_save_its_history(self):
-        exit_code, outputs, history_saved = self.run_mutation_step(
-            """
+        mutato = """
             import pathlib, signal, sys, time
 
             def stop(*_):
@@ -280,12 +279,21 @@ class MutationReportTests(unittest.TestCase):
                 sys.exit(130)
 
             signal.signal(signal.SIGINT, stop)
+            pathlib.Path("ready").write_text(str(time.monotonic()))
             time.sleep(30)
-            """,
-            budget_minutes="0.02",
-        )
+            """
+        budget_seconds = 1.2
+        while True:
+            started = time.monotonic()
+            exit_code, outputs, files = self.run_mutation_step(mutato, budget_minutes=str(budget_seconds / 60))
+            # The budget starts after `started`, so a stand-in that was ready within it got the signal.
+            # On a slower runner the signal can come too early, which says nothing: allow more time.
+            # The step's 60-second limit ends the loop.
+            if "ready" in files and float(files["ready"]) - started < budget_seconds:
+                break
+            budget_seconds *= 4
 
-        self.assertEqual((0, "complete=false\n", True), (exit_code, outputs, history_saved))
+        self.assertEqual((0, "complete=false\n", True), (exit_code, outputs, "history" in files))
 
     @unittest.skipUnless(sys.platform == "linux", "runs the workflow script with the runner's timeout")
     def test_killed_run_fails_the_step(self):
