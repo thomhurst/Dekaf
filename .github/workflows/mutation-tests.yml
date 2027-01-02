@@ -101,23 +101,43 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ steps.previous-run.outputs.run_id }}
 
-      # The run history lets a run reuse steady verdicts and try last run's killer
-      # first. A GitHub cache can't be overwritten, so each run attempt (a re-run
-      # included) saves under its own key and the next restores the newest one for
-      # its campaign.
-      - name: Restore Mutato run history
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # The run history lets a run reuse steady survivors and try last run's killer
+      # first. It is an artifact, not a cache: this repository's caches exceed
+      # GitHub's 10 GB limit, so a cache is evicted before the next weekly run.
+      # A failed download fails the leg: starting over would also replace the
+      # longer history with a shorter one.
+      # Mutato 0.9.4 reuses by default; 0.9.10 and later do so only with --reuse.
+      - name: Find previous Mutato run history
+        id: previous-history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: mutato-history-${{ matrix.campaign }}
+        run: |
+          run_id=$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${ARTIFACT_NAME}&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | reverse | .[0].workflow_run.id // empty')
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Download previous Mutato run history
+        if: steps.previous-history.outputs.run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          path: ${{ runner.temp }}/mutato-cache
-          key: mutato-history-${{ matrix.campaign }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            mutato-history-${{ matrix.campaign }}-
+          name: mutato-history-${{ matrix.campaign }}
+          path: ${{ runner.temp }}/mutato-cache/history
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.previous-history.outputs.run_id }}
 
       # A first run of a large file can outlast the job: RecordAccumulator.cs alone
       # has about 3,400 mutants. timeout sends SIGINT (Ctrl-C) to the run's process
       # group before the job limit; Mutato then finishes the mutants in flight and
-      # writes its partial report and run history (exit 130), and the next run
-      # resumes from that history instead of starting over.
+      # writes its partial report and run history, timeout exits with 124, and the
+      # next run resumes from that history instead of starting over.
+      #
+      # Do not add --kill-after or --foreground. ubuntu-latest has the uutils
+      # timeout: with --kill-after it kills `dotnet tool run` right after SIGINT and
+      # exits with 137, while Mutato is still writing its history. --foreground
+      # signals only `dotnet tool run`, which does not pass SIGINT on to Mutato.
+      # The step's timeout-minutes stops a run that ignores SIGINT.
       #
       # Some RecordAccumulator mutants allocate without bound until their time runs
       # out, and several warm workers doing that at once exhaust the runner's memory
@@ -127,6 +147,7 @@ jobs:
       # Mutato has no per-worker setting, so the cap also covers the build, which fits.
       - name: Run mutation tests
         id: mutato
+        timeout-minutes: 150 # BUDGET_MINUTES plus 10 minutes to finish and save
         env:
           DOTNET_GCHeapHardLimit: '0xC0000000'
           MUTATO_CACHE_DIR: ${{ runner.temp }}/mutato-cache
@@ -134,7 +155,7 @@ jobs:
           BUDGET_MINUTES: '140'
         run: |
           set +e
-          timeout --signal=INT --kill-after=10m "${BUDGET_MINUTES}m" \
+          timeout --signal=INT "${BUDGET_MINUTES}m" \
             dotnet tool run mutato --plain \
               --json "artifacts/mutation/${{ matrix.campaign }}/mutation-report.json" \
               --html "artifacts/mutation/${{ matrix.campaign }}/mutation-report.html" \
@@ -151,12 +172,18 @@ jobs:
               exit "$status" ;;
           esac
 
+      # Skipped when the run never started, so a failed download cannot replace the
+      # history. Only the history: the rest of the directory is about 100 MB of precompiled
+      # test assemblies, which a run rebuilds in about a minute.
       - name: Save Mutato run history
-        if: always()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: always() && steps.mutato.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          path: ${{ runner.temp }}/mutato-cache
-          key: mutato-history-${{ matrix.campaign }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: mutato-history-${{ matrix.campaign }}
+          path: ${{ runner.temp }}/mutato-cache/history
+          if-no-files-found: warn
+          overwrite: true # a re-run attempt replaces the first attempt's history
+          retention-days: 90
 
       - name: Report trend and enforce large-drop gate
         env:
