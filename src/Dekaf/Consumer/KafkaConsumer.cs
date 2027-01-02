@@ -2555,6 +2555,9 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         _fetchPartitionOrderStates = new();
     private readonly StuckFetchPositionTracker _stuckFetchPositionTracker = new(MaxConsecutiveEmptyParsedFetches);
     private readonly PrefetchFailureTracker _prefetchFailureTracker;
+    // Failures per broker since its last completed direct (non-prefetch) fetch; selects the log level.
+    // Null until the first failure, so a healthy fetch only reads the field.
+    private ConcurrentDictionary<int, int>? _directFetchFailures;
 
     // Lock ordering (always acquire in this order to prevent deadlocks):
     //   1. _initLock          — guards one-time initialization; never held while acquiring other locks
@@ -7430,10 +7433,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     }
 
     /// <summary>
-    /// The level for one failed broker fetch the prefetch loop retries. A lost connection (a reset,
-    /// or the broker closing it) is routine during broker churn and the next attempt reconnects, so
-    /// only a repeat before any successful fetch warns. A terminal failure is logged once at Error
-    /// by the fatal error that wraps it, so the failure itself goes to Debug.
+    /// The level for one failed broker fetch the prefetch loop retries. A terminal failure is logged
+    /// once at Error by the fatal error that wraps it, so the failure itself goes to Debug.
     /// </summary>
     internal static LogLevel GetPrefetchFromBrokerFailureLevel(Exception exception, bool deterministic, PrefetchFailureDecision decision)
     {
@@ -7442,12 +7443,24 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
             return LogLevel.Debug;
         }
 
-        if (deterministic || !TransportFailureClassifier.IsConnectionFailure(exception))
+        return deterministic
+            ? LogLevel.Error
+            : GetFetchFromBrokerFailureLevel(exception, decision.ConsecutiveFailures);
+    }
+
+    /// <summary>
+    /// The level for one failed broker fetch the consumer retries, with or without prefetching. A
+    /// lost connection (a reset, or the broker closing it) is routine during broker churn and the
+    /// next attempt reconnects, so only a repeat before any successful fetch warns.
+    /// </summary>
+    internal static LogLevel GetFetchFromBrokerFailureLevel(Exception exception, int consecutiveFailures)
+    {
+        if (!TransportFailureClassifier.IsConnectionFailure(exception))
         {
             return LogLevel.Error;
         }
 
-        return decision.ConsecutiveFailures == 1 ? LogLevel.Information : LogLevel.Warning;
+        return consecutiveFailures == 1 ? LogLevel.Information : LogLevel.Warning;
     }
 
     internal static LogLevel GetPrefetchLoopFailureLevel(Exception exception)
@@ -16280,16 +16293,19 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     {
         try
         {
-            return await FetchFromBrokerAsync(
+            List<PendingFetchData>? pendingItems = await FetchFromBrokerAsync(
                     brokerId,
                     partitions,
                     fetchBufferEpoch,
                     linkedToken)
                 .ConfigureAwait(false);
+            Volatile.Read(ref _directFetchFailures)?.TryRemove(brokerId, out _);
+            return pendingItems;
         }
         catch (OperationCanceledException) when (consumeCancellationToken.IsCancellationRequested)
         {
-            // Consume cancellation requested, exit silently
+            // Consume cancellation requested, exit silently. The failure count stays: a poll that
+            // timed out during an outage is not a successful fetch.
             return null;
         }
         catch (Exception ex) when (IsFatalPrefetchError(ex))
@@ -16302,7 +16318,11 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
         {
             RecordPartitionFetchFailures(partitions, 0, partitions.Count, fetchBufferEpoch);
             ClearPreferredReadReplicasForBroker(brokerId, partitions);
-            LogFetchFromBrokerError(ex, brokerId);
+            int consecutiveFailures = LazyInitializer
+                .EnsureInitialized(ref _directFetchFailures, static () => new ConcurrentDictionary<int, int>())!
+                .AddOrUpdate(brokerId, 1, static (_, count) => count + 1);
+            LogLevel logLevel = GetFetchFromBrokerFailureLevel(ex, consecutiveFailures);
+            LogFetchFromBrokerError(ex, brokerId, logLevel);
             return null;
         }
     }
@@ -20720,8 +20740,8 @@ public sealed partial class KafkaConsumer<TKey, TValue> :
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pattern subscription refresh failed; keeping the current {Count} matched topics and retrying in {RetryMs} ms")]
     private partial void LogPatternSubscriptionRefreshFailed(Exception exception, int count, long retryMs);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to fetch from broker {BrokerId}")]
-    private partial void LogFetchFromBrokerError(Exception exception, int brokerId);
+    [LoggerMessage(Message = "Failed to fetch from broker {BrokerId}")]
+    private partial void LogFetchFromBrokerError(Exception exception, int brokerId, LogLevel logLevel);
 
     private void LogFetchSessionError(int brokerId, ErrorCode error, FetchSessionHandler? fetchSessionHandler)
     {
