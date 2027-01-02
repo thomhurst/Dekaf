@@ -172,7 +172,7 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
                 await run;
             }
 
-            await Assert.That(await first.Task.WaitAsync(deadline.Token)).IsEquivalentTo(Enumerable.Range(0, 10));
+            await Assert.That(await first.Task.WaitAsync(deadline.Token)).IsEquivalentTo(Enumerable.Range(0, 10), EqualityComparer<int>.Default);
         }
         finally
         {
@@ -412,7 +412,7 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
             }
         }
 
-        await Assert.That(seen.ToArray()).IsEquivalentTo(new long[] { 0, 2, 1, 3 });
+        await Assert.That(seen.ToArray()).IsEquivalentTo(new long[] { 0, 2, 1, 3 }, EqualityComparer<long>.Default);
         await Assert.That(await consumer.GetCommittedOffsetAsync(new TopicPartition(topic, 0), deadline.Token))
             .IsEqualTo(4);
     }
