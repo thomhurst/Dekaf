@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Reflection;
 using System.Text;
 using Dekaf.Compression;
@@ -246,6 +247,34 @@ public class ZstdCompressionCodecTests
         compressed[^4] ^= 0xFF;
 
         await Assert.That(() => Decompress(codec, compressed)).ThrowsExactly<InvalidDataException>();
+    }
+
+    [Test]
+    [Arguments(16u, false)]
+    [Arguments(16u, true)]
+    [Arguments((uint)int.MaxValue, false)]
+    [Arguments((uint)int.MaxValue, true)]
+    [Arguments(0xB5284060u, false)]
+    [Arguments(0xB5284060u, true)]
+    [Arguments(uint.MaxValue, false)]
+    [Arguments(uint.MaxValue, true)]
+    public async Task ZstdCompressionCodec_Decompress_SkippableFramePastTheSource_ThrowsInvalidData(uint declaredSize, bool segmented)
+    {
+        byte[] payload = [0x5B, 0x2A, 0x4D, 0x18, 0, 0, 0, 0, 0x2F, 0xFD, 0x01, 0x82, 0x01, 0x00];
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(4), declaredSize);
+        var source = new ReadOnlySequence<byte>(payload);
+        if (segmented)
+        {
+            // Split inside the declared size.
+            var first = new TestMemorySegment(payload.AsMemory(0, 6));
+            TestMemorySegment last = first.Append(payload.AsMemory(6));
+            source = new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
+        }
+
+        var codec = new ZstdCompressionCodec();
+
+        await Assert.That(() => codec.Decompress(source, new ArrayBufferWriter<byte>()))
+            .ThrowsExactly<InvalidDataException>();
     }
 
     private sealed class RecordingBufferWriter(int maxSpanLength) : IBufferWriter<byte>

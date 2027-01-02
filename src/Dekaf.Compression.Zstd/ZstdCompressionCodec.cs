@@ -343,8 +343,9 @@ public sealed class ZstdCompressionCodec : ICompressionCodecWithLevel
         long frameStart = 0;
         while (true)
         {
-            int available = (int)Math.Min(source.Length - frameStart, MaximumFrameHeaderSize);
-            if (available < 8)
+            // A skippable frame can declare up to 4 GiB, so what is left can be below int's range.
+            long remaining = source.Length - frameStart;
+            if (remaining < 8)
             {
                 break;
             }

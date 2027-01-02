@@ -32,6 +32,7 @@ public class RecordBatchFuzzCorpusTests
         "snappy-corrupt",
         "snappy-valid",
         "zstd-corrupt",
+        "zstd-oversized-skippable-frame",
         "zstd-valid"
     ];
 
