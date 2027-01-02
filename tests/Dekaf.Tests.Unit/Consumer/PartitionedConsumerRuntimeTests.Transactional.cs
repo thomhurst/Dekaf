@@ -236,10 +236,14 @@ public sealed partial class PartitionedConsumerRuntimeTests
         var consumer = new TestConsumer();
         consumer.SetAssignment(partition);
         var transactions = new FakeTransactions();
-        TaskCompletionSource parked = NewCompletionSource();
+        var parked = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        PartitionedProcessingOptions options = TransactionalOptions(transactions, TimeSpan.FromMinutes(5));
+        PartitionedProcessingOptions options = TransactionalOptions(
+            transactions,
+            TimeSpan.FromMinutes(5),
+            maxHandlerBatchSize: 2,
+            maxHandlerBatchWait: TimeSpan.FromMinutes(1));
         Task runTask = consumer.RunPartitionedBatchesAsync(
             async (context, messages, _) =>
             {
@@ -249,7 +253,7 @@ public sealed partial class PartitionedConsumerRuntimeTests
                     transactions.Produce(message.Offset);
                     if (message.Offset == 1)
                     {
-                        parked.TrySetResult();
+                        parked.TrySetResult(messages.Count);
                         await Task.Delay(Timeout.Infinite, context.StopRequestedToken).ConfigureAwait(false);
                     }
 
@@ -260,7 +264,10 @@ public sealed partial class PartitionedConsumerRuntimeTests
             cts.Token).AsTask();
 
         consumer.Enqueue(CreateResult(partition, 0), CreateResult(partition, 1));
-        await parked.Task.WaitAsync(cts.Token).ConfigureAwait(false);
+        int batchSize = await parked.Task.WaitAsync(cts.Token).ConfigureAwait(false);
+
+        // Record 0 is marked in the same batch that gives up record 1.
+        await Assert.That(batchSize).IsEqualTo(2);
         await consumer.RevokeFromCoordinatorAsync(partition).ConfigureAwait(false);
 
         await transactions.WaitForAbortAsync(cts.Token).ConfigureAwait(false);
@@ -592,7 +599,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
         IOffsetCommitObserver? observer = null,
         PartitionedProcessingControl? control = null,
         TimeSpan? stopTimeout = null,
-        Action<PartitionedTransactionOutcome>? onTransactionCompleted = null)
+        Action<PartitionedTransactionOutcome>? onTransactionCompleted = null,
+        int maxHandlerBatchSize = 1,
+        TimeSpan maxHandlerBatchWait = default)
     {
         return new()
         {
@@ -604,7 +613,9 @@ public sealed partial class PartitionedConsumerRuntimeTests
             Ordering = ordering,
             MaxConcurrentHandlersPerPartition = maxConcurrentHandlersPerPartition,
             CommitObserver = observer,
-            OnTransactionCompleted = onTransactionCompleted
+            OnTransactionCompleted = onTransactionCompleted,
+            MaxHandlerBatchSize = maxHandlerBatchSize,
+            MaxHandlerBatchWait = maxHandlerBatchWait
         };
     }
 
