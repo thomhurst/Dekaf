@@ -15,6 +15,9 @@
     <ProjectReference Include="..\Dekaf\Dekaf.csproj" />
     <ProjectReference Include="..\Dekaf.Extensions.HealthChecks\Dekaf.Extensions.HealthChecks.csproj" />
     <PackageReference Include="Aspire.Hosting" />
+    <!-- Not used directly: lifts Aspire.Hosting's vulnerable YamlDotNet here and, through the package dependency, in
+         applications. Remove once Aspire.Hosting depends on 18.1.2 or later. -->
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
 </Project>

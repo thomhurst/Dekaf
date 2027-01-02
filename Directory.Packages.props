@@ -114,5 +114,7 @@
   <ItemGroup>
     <!-- Transitive pin: the e_sqlite3 versions EF Core's Sqlite provider pulls in carry GHSA-2m69-gcr7-jv3q. -->
     <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+    <!-- Transitive pin: Aspire.Hosting 17.0.2 pulls in YamlDotNet 18.1.0, which carries GHSA-r5w3-c3gf-w53h (patched in 18.1.2). -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>
