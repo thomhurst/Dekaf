@@ -191,6 +191,83 @@ public sealed class PartitionedDispatchIntegrationTests(KafkaTestContainer kafka
     }
 
     [Test]
+    [Arguments(PartitionedProcessingOrder.Key)]
+    [Arguments(PartitionedProcessingOrder.Partition)]
+    public async Task MarkedBatchRecords_AreNotDeliveredToNextOwner(PartitionedProcessingOrder order)
+    {
+        string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);
+        string groupId = $"batch-mark-{Guid.NewGuid():N}";
+        await using IKafkaProducer<int, int> producer = await Kafka.CreateProducer<int, int>()
+            .WithBootstrapServers(KafkaContainer.BootstrapServers)
+            .BuildAsync();
+        for (int index = 0; index < 10; index++)
+        {
+            await producer.ProduceAsync(new ProducerMessage<int, int> { Topic = topic, Key = 1, Value = index });
+        }
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var options = new PartitionedProcessingOptions
+        {
+            Ordering = order,
+            MaxHandlerBatchSize = 10,
+            MaxHandlerBatchWait = TimeSpan.FromSeconds(5),
+            CommitPolicy = PartitionCommitPolicy.CommitCompletedOnRevoke,
+            StopPolicy = PartitionStopPolicy.Drain
+        };
+        TaskCompletionSource parked = NewSignal();
+        await RunUntilAsync(async (context, batch, _) =>
+        {
+            for (int index = 0; index < 5; index++)
+            {
+                context.MarkProcessed(batch[index]);
+            }
+
+            parked.TrySetResult();
+            await Task.Delay(Timeout.Infinite, context.StopRequestedToken);
+        }, parked.Task);
+
+        var redelivered = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await RunUntilAsync((_, batch, _) =>
+        {
+            redelivered.TrySetResult(batch[0].Offset);
+            return default;
+        }, redelivered.Task);
+        await Assert.That(await redelivered.Task).IsEqualTo(5L);
+
+        async Task RunUntilAsync(PartitionBatchProcessor<int, int> handler, Task reached)
+        {
+            await using IKafkaConsumer<int, int> consumer = await Kafka.CreateConsumer<int, int>()
+                .WithBootstrapServers(KafkaContainer.BootstrapServers)
+                .WithGroupId(groupId)
+                .WithAutoOffsetReset(AutoOffsetReset.Earliest)
+                .WithOffsetCommitMode(OffsetCommitMode.Manual)
+                .BuildAsync();
+            consumer.Subscribe(topic);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+            Task run = consumer.RunPartitionedBatchesAsync(handler, options, stop.Token).AsTask();
+            try
+            {
+                await Task.WhenAny(reached, run).WaitAsync(deadline.Token);
+                if (run.IsCompleted)
+                {
+                    await run;
+                }
+            }
+            finally
+            {
+                await stop.CancelAsync();
+                try
+                {
+                    await run.WaitAsync(TimeSpan.FromSeconds(15));
+                }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested)
+                {
+                }
+            }
+        }
+    }
+
+    [Test]
     public async Task BatchWait_IgnoreReplaysSparseKeyWithoutRepeatingFailedBatch()
     {
         string topic = await KafkaContainer.CreateTestTopicAsync(partitions: 1);

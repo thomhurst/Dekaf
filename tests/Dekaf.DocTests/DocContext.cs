@@ -182,6 +182,10 @@ public static class DocContext
     {
         return ValueTask.CompletedTask;
     }
+    public static ValueTask WaitForDatabaseAsync(CancellationToken cancellationToken)
+    {
+        return ValueTask.CompletedTask;
+    }
     public static ValueTask ProcessOrderAsync<T>(T value)
     {
         return ValueTask.CompletedTask;

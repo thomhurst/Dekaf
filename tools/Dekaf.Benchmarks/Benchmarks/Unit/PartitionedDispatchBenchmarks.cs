@@ -19,6 +19,7 @@ public class PartitionedDispatchBenchmarks
     private readonly long[] _lastByKey = new long[RecordCount];
     private ConsumeResult<int, int>[] _records = null!;
     private PartitionProcessor<int, int> _processor = null!;
+    private Action<PartitionBatchProcessorContext<int, int>, ConsumeResult<int, int>>? _markProcessed;
     private TaskCompletionSource? _release;
     private int _handled;
 
@@ -54,7 +55,16 @@ public class PartitionedDispatchBenchmarks
         }
 
         bool batches = Scenario is DispatchScenario.PartitionBatches
-            or DispatchScenario.KeyBatchesRepeated or DispatchScenario.KeyBatchesDistinct or DispatchScenario.KeyBatchesWithWait;
+            or DispatchScenario.KeyBatchesRepeated or DispatchScenario.KeyBatchesDistinct or DispatchScenario.KeyBatchesWithWait
+            or DispatchScenario.KeyBatchesMarked;
+        if (Scenario == DispatchScenario.KeyBatchesMarked)
+        {
+            // Older revisions cannot run this case. Fail there instead of measuring different work.
+            MethodInfo mark = typeof(PartitionBatchProcessorContext<int, int>).GetMethod("MarkProcessed")
+                ?? throw new NotSupportedException("This revision cannot mark single records of a batch.");
+            _markProcessed = mark.CreateDelegate<Action<PartitionBatchProcessorContext<int, int>, ConsumeResult<int, int>>>();
+        }
+
         MethodInfo factory = typeof(PartitionedConsumerExtensions).GetMethod(
             batches ? "CreateBatchProcessor" : "CreateRecordProcessor", BindingFlags.NonPublic | BindingFlags.Static)!
             .MakeGenericMethod(typeof(int), typeof(int));
@@ -101,8 +111,9 @@ public class PartitionedDispatchBenchmarks
 
         bool suspended = !processing.IsCompleted && _handled != 0;
         _release?.TrySetResult();
-        // A timed drain can resume on its queued wake before the handler signals completion.
-        if (SuspendFirstHandler && Scenario != DispatchScenario.KeyBatchesWithWait && !processing.IsCompleted)
+        // A timed drain or a mark can resume on its queued wake before the handler signals completion.
+        if (SuspendFirstHandler && Scenario is not (DispatchScenario.KeyBatchesWithWait or DispatchScenario.KeyBatchesMarked)
+            && !processing.IsCompleted)
         {
             throw new InvalidOperationException("The suspended dispatch did not resume inline.");
         }
@@ -138,6 +149,7 @@ public class PartitionedDispatchBenchmarks
         for (int index = 0; index < records.Count; index++)
         {
             Observe(records[index]);
+            _markProcessed?.Invoke(context, records[index]);
         }
 
         return first && _release is not null ? new ValueTask(_release.Task) : default;
@@ -164,7 +176,8 @@ public class PartitionedDispatchBenchmarks
         KeyRecordsDistinct,
         KeyBatchesRepeated,
         KeyBatchesDistinct,
-        KeyBatchesWithWait
+        KeyBatchesWithWait,
+        KeyBatchesMarked
     }
 }
 

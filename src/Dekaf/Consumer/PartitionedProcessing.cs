@@ -255,9 +255,9 @@ public static class PartitionedConsumerExtensions
         PartitionedProcessingOptions options,
         CancellationToken cancellationToken)
     {
-        var handlerContext = new PartitionBatchProcessorContext<TKey, TValue>(context);
         var batch = new PartitionRecordBatch<TKey, TValue>(options.MaxHandlerBatchSize);
         AutomaticPartitionProgress progress = context.EnableAutomaticCompletion();
+        var handlerContext = new PartitionBatchProcessorContext<TKey, TValue>(context, batch, progress);
         AsyncHandlerSlotWaiter? slot = context.CreateHandlerSlotWaiter();
         long completedRecords = 0L;
 
@@ -271,6 +271,7 @@ public static class PartitionedConsumerExtensions
             }
 
             PartitionRecordBatch<TKey, TValue> records = batch;
+            bool succeeded = false;
             try
             {
                 while (batch.Count < options.MaxHandlerBatchSize && context.TryReadMessage(out ConsumeResult<TKey, TValue> message))
@@ -291,7 +292,9 @@ public static class PartitionedConsumerExtensions
                     continue;
                 }
 
+                handlerContext.Marks.Open(completedRecords);
                 await processor(handlerContext, records, cancellationToken).ConfigureAwait(false);
+                succeeded = true;
 
                 long completedOffset = -1L;
                 int leaderEpoch = -1;
@@ -313,6 +316,13 @@ public static class PartitionedConsumerExtensions
             }
             finally
             {
+                if (handlerContext.Marks.Close() && !succeeded)
+                {
+                    // Marks above a gap are completed records too, although no commit covers them.
+                    progress.SetCompletedRecordTotal(completedRecords + handlerContext.Marks.Count);
+                }
+
+                handlerContext.Marks.Reset();
                 for (int i = 0; i < records.Count; i++)
                 {
                     records[i].ReleaseStorage();
@@ -351,13 +361,19 @@ public static class PartitionedConsumerExtensions
         IEqualityComparer<TKey>? keyComparer,
         CancellationToken cancellationToken)
     {
-        var handlerContext = new PartitionBatchProcessorContext<TKey, TValue>(context);
         var dispatcher = new KeyOrderedPartitionDispatcher<TKey, TValue>(
             context,
             options.MaxHandlerBatchSize,
             options.Ordering == PartitionedProcessingOrder.Key ? options.MaxConcurrentHandlersPerPartition : 1,
             options.MaxBufferedRecordsPerPartition,
-            (records, token) => processor(handlerContext, records, token),
+            (records, token) =>
+            {
+                // Each worker reuses its batch storage, so its handler context is created once.
+                var batch = (PartitionRecordBatch<TKey, TValue>)records;
+                PartitionBatchProcessorContext<TKey, TValue> handlerContext = batch.Context ??= new PartitionBatchProcessorContext<TKey, TValue>(context, batch, context.AutomaticProgress!);
+                handlerContext.Marks.Open();
+                return processor(handlerContext, batch, token);
+            },
             options.Ordering == PartitionedProcessingOrder.Key ? keyComparer : null,
             automaticCompletion: true,
             options.MaxHandlerBatchWait,
@@ -525,6 +541,9 @@ public sealed class PartitionProcessorContext<TKey, TValue>
         return _lane.EnableAutomaticCompletion();
     }
 
+    /// <summary>Gets the progress of an automatic processor, or null before it starts.</summary>
+    internal AutomaticPartitionProgress? AutomaticProgress => _lane.AutomaticProgress;
+
     /// <summary>Gets the consumer-wide handler limit, or null when handlers are not limited across lanes.</summary>
     internal HandlerSlotLimiter? HandlerSlots => _lane.HandlerSlots;
 
@@ -642,9 +661,18 @@ public sealed class PartitionBatchProcessorContext<TKey, TValue>
 {
     private readonly PartitionProcessorContext<TKey, TValue> _partition;
 
-    internal PartitionBatchProcessorContext(PartitionProcessorContext<TKey, TValue> partition)
+    internal PartitionBatchProcessorContext(
+        PartitionProcessorContext<TKey, TValue> partition,
+        PartitionRecordBatch<TKey, TValue> batch,
+        AutomaticPartitionProgress progress)
     {
         _partition = partition;
+        Marks = new PartitionBatchMarks<TKey, TValue>(partition.TopicPartition, batch, progress);
+    }
+
+    internal PartitionBatchMarks<TKey, TValue> Marks
+    {
+        get;
     }
 
     /// <summary>
@@ -669,6 +697,31 @@ public sealed class PartitionBatchProcessorContext<TKey, TValue>
     /// the records it did not complete are replayed from the committed offset.
     /// </remarks>
     public CancellationToken StopRequestedToken => _partition.StopRequestedToken;
+
+    /// <summary>
+    /// Marks a message of the current batch as processed and eligible for commit before the handler returns.
+    /// </summary>
+    /// <remarks>
+    /// Use it when a handler can finish part of its batch and then give up the rest. A commit still covers
+    /// only offsets without a gap before them. If the handler throws, the messages it marked stay processed;
+    /// if it returns, every remaining message of the batch is marked too. Finish all work for a message
+    /// before marking it.
+    /// <para>
+    /// With <see cref="PartitionCommitPolicy.CommitCompletedInTransaction"/>, giving up any message aborts
+    /// the open transaction, so the messages marked in it are processed again.
+    /// </para>
+    /// <para>
+    /// This method is safe to call from several threads. Marking a message twice, marking a message outside
+    /// the current batch, or calling this after the handler finished has no effect.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// The message belongs to another partition or an earlier delivery of the partition.
+    /// </exception>
+    public void MarkProcessed(ConsumeResult<TKey, TValue> message)
+    {
+        Marks.MarkProcessed(in message);
+    }
 
     /// <summary>
     /// Commits the last contiguous offset completed for this partition.
@@ -4463,6 +4516,8 @@ internal sealed class PartitionLane<TKey, TValue> : IOutstandingRecordSource
                 : null;
         }
     }
+
+    internal AutomaticPartitionProgress? AutomaticProgress => Volatile.Read(ref _automaticProgress);
 
     internal AutomaticPartitionProgress EnableAutomaticCompletion()
     {

@@ -7,6 +7,18 @@ internal sealed class PartitionRecordBatch<TKey, TValue>(int capacity) : IReadOn
 {
     private ConsumeResult<TKey, TValue>[] _records = new ConsumeResult<TKey, TValue>[Math.Min(capacity, 16)];
 
+    /// <summary>The batch handler's context for this storage, or null for record handlers.</summary>
+    internal PartitionBatchProcessorContext<TKey, TValue>? Context
+    {
+        get; set;
+    }
+
+    /// <summary>The records' delivery positions, or null when each batch follows the previous one.</summary>
+    internal IPartitionBatchDelivery? Delivery
+    {
+        get; init;
+    }
+
     public int Count
     {
         get; private set;
@@ -20,6 +32,12 @@ internal sealed class PartitionRecordBatch<TKey, TValue>(int capacity) : IReadOn
                 ? _records[index]
                 : throw new ArgumentOutOfRangeException(nameof(index));
         }
+    }
+
+    /// <summary>Reads a record below <see cref="Count"/> without copying it.</summary>
+    internal ref readonly ConsumeResult<TKey, TValue> At(int index)
+    {
+        return ref _records[index];
     }
 
     internal void Add(in ConsumeResult<TKey, TValue> record)
