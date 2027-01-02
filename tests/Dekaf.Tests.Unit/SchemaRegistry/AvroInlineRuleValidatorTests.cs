@@ -375,10 +375,11 @@ public partial class AvroInlineRuleValidatorTests
 
         ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(manyPayload, 18, failFast: true));
-        _ = MeasureFailedValidationAllocation(validator, singlePayload);
-        _ = MeasureFailedValidationAllocation(validator, manyPayload);
-        long singleAllocated = MeasureFailedValidationAllocation(validator, singlePayload);
-        long manyAllocated = MeasureFailedValidationAllocation(validator, manyPayload);
+        AvroValueRulePlan plan = CreateRulePlan(schema);
+        _ = MeasureFailFastTraversalAllocation(plan, singlePayload);
+        _ = MeasureFailFastTraversalAllocation(plan, manyPayload);
+        long singleAllocated = MeasureFailFastTraversalAllocation(plan, singlePayload);
+        long manyAllocated = MeasureFailFastTraversalAllocation(plan, manyPayload);
 
         await Assert.That(exception.Violations).HasSingleItem();
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("positive");
@@ -661,10 +662,11 @@ public partial class AvroInlineRuleValidatorTests
 
         ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(manyPayload, 18, failFast: true));
-        _ = MeasureFailedValidationAllocation(validator, singlePayload);
-        _ = MeasureFailedValidationAllocation(validator, manyPayload);
-        long singleAllocated = MeasureFailedValidationAllocation(validator, singlePayload);
-        long manyAllocated = MeasureFailedValidationAllocation(validator, manyPayload);
+        AvroValueRulePlan plan = CreateRulePlan(schema);
+        _ = MeasureFailFastTraversalAllocation(plan, singlePayload);
+        _ = MeasureFailFastTraversalAllocation(plan, manyPayload);
+        long singleAllocated = MeasureFailFastTraversalAllocation(plan, singlePayload);
+        long manyAllocated = MeasureFailFastTraversalAllocation(plan, manyPayload);
 
         await Assert.That(exception.Violations).HasSingleItem();
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("positive");
@@ -789,10 +791,11 @@ public partial class AvroInlineRuleValidatorTests
 
         ValidationRulesFailedException exception = Assert.Throws<ValidationRulesFailedException>(() =>
             validator.Validate(manyPayload, 18, failFast: true));
-        _ = MeasureFailedValidationAllocation(validator, singlePayload);
-        _ = MeasureFailedValidationAllocation(validator, manyPayload);
-        long singleAllocated = MeasureFailedValidationAllocation(validator, singlePayload);
-        long manyAllocated = MeasureFailedValidationAllocation(validator, manyPayload);
+        AvroValueRulePlan plan = CreateRulePlan(schema);
+        _ = MeasureFailFastTraversalAllocation(plan, singlePayload);
+        _ = MeasureFailFastTraversalAllocation(plan, manyPayload);
+        long singleAllocated = MeasureFailFastTraversalAllocation(plan, singlePayload);
+        long manyAllocated = MeasureFailFastTraversalAllocation(plan, manyPayload);
 
         await Assert.That(exception.Violations).HasSingleItem();
         await Assert.That(exception.Violations[0].Rule.Name).IsEqualTo("positive");
@@ -3017,25 +3020,36 @@ public partial class AvroInlineRuleValidatorTests
         return stream.ToArray();
     }
 
-    private static long MeasureFailedValidationAllocation(
-        AvroInlineRuleValidator validator,
+    /// <summary>
+    /// Measures a fail-fast traversal up to the point where <see cref="AvroInlineRuleValidator.Validate"/>
+    /// throws. First-chance exception handlers run on the throwing thread, so a throw inside the window
+    /// charges their allocations to the validator. Mutato's handler records each exception in a
+    /// process-wide table, and growing that table costs hundreds of kilobytes.
+    /// </summary>
+    private static long MeasureFailFastTraversalAllocation(
+        AvroValueRulePlan plan,
         ReadOnlyMemory<byte> payload)
     {
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        bool failed = false;
-        try
-        {
-            validator.Validate(payload, 18, failFast: true);
-        }
-        catch (ValidationRulesFailedException)
-        {
-            failed = true;
-        }
+        List<ValidationRuleError>? violations = null;
+        var path = new AvroValidationPath(new char[256]);
+        var reader = new AvroValidationReader(payload);
 
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        plan.Validate(ref reader, now: 0, failFast: true, ref violations, ref path);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        return failed
+        path.Dispose();
+
+        return violations is { Count: 1 }
             ? allocated
-            : throw new InvalidOperationException("Expected inline validation to fail.");
+            : throw new InvalidOperationException("Expected exactly one fail-fast violation.");
+    }
+
+    private static AvroValueRulePlan CreateRulePlan(AvroSchema schema)
+    {
+        var plans = new Dictionary<AvroSchema, AvroValueRulePlan>(AvroSchemaReferenceComparer.Instance);
+        var plan = AvroValueRulePlan.Create(schema, plans);
+        AvroValueRulePlan.Complete(plans);
+        return plan;
     }
 
     private static byte[] CreateWireBytes(int schemaId, ReadOnlySpan<byte> payload)
